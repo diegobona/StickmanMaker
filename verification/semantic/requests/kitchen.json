@@ -1,0 +1,169 @@
+{
+  "hash": "8b5ce2e954d2185837e8ca4287b14b7790ceb343f9fdf73e39fc65c2e25bf320",
+  "version": "semantic-v2",
+  "model": "deepseek-flash",
+  "ms": 1624,
+  "usage": {
+    "input": 1027,
+    "output": 587,
+    "hit": 512
+  },
+  "beats": [
+    {
+      "start": 0,
+      "cue": 1,
+      "ref": 4,
+      "object": "apple",
+      "action": "reach",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 5,
+      "cue": 6,
+      "ref": 4,
+      "object": "apple",
+      "action": "place",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "down",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 11,
+      "cue": 13,
+      "ref": 15,
+      "object": "banana",
+      "action": "reach",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 16,
+      "cue": 17,
+      "ref": 15,
+      "object": "banana",
+      "action": "place",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "down",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 22,
+      "cue": 24,
+      "ref": -1,
+      "object": "",
+      "action": "think",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "room",
+      "camera": "close"
+    },
+    {
+      "start": 28,
+      "cue": 29,
+      "ref": -1,
+      "object": "",
+      "action": "think",
+      "expression": "worried",
+      "outcome": "negated",
+      "direction": "none",
+      "setting": "room",
+      "camera": "close"
+    },
+    {
+      "start": 35,
+      "cue": 36,
+      "ref": 38,
+      "object": "backpack",
+      "action": "open",
+      "expression": "worried",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 39,
+      "cue": 39,
+      "ref": 38,
+      "object": "backpack",
+      "action": "inspect",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "room",
+      "camera": "close"
+    },
+    {
+      "start": 43,
+      "cue": 43,
+      "ref": 10,
+      "object": "table",
+      "action": "inspect",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "down",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 47,
+      "cue": 48,
+      "ref": 33,
+      "object": "keys",
+      "action": "show",
+      "expression": "o",
+      "outcome": "goal_met",
+      "direction": "down",
+      "setting": "room",
+      "camera": "close"
+    },
+    {
+      "start": 55,
+      "cue": 56,
+      "ref": -1,
+      "object": "",
+      "action": "react",
+      "expression": "joy",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 57,
+      "cue": 57,
+      "ref": 33,
+      "object": "keys",
+      "action": "reach",
+      "expression": "smile",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 61,
+      "cue": 62,
+      "ref": 65,
+      "object": "door",
+      "action": "move",
+      "expression": "smile",
+      "outcome": "goal_met",
+      "direction": "right",
+      "setting": "room",
+      "camera": "wide"
+    }
+  ]
+}

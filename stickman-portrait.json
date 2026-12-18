@@ -1,0 +1,76 @@
+{
+  "version": "stickman.movie/v1",
+  "canvas": {
+    "width": 540,
+    "height": 960,
+    "fps": 30
+  },
+  "scenes": [
+    {
+      "id": "shot-1",
+      "backdrop": "office",
+      "groundY": 678,
+      "durationMs": 2400,
+      "actors": [
+        {
+          "id": "creator",
+          "x": 270,
+          "scale": 2.1,
+          "color": "#182030",
+          "accessory": "hat",
+          "accentColor": "#f25331",
+          "actions": [
+            {
+              "action": "type-at-desk",
+              "durationMs": 2400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shot-2",
+      "backdrop": "office",
+      "groundY": 678,
+      "durationMs": 2400,
+      "actors": [
+        {
+          "id": "creator",
+          "x": 270,
+          "scale": 2.1,
+          "color": "#182030",
+          "accessory": "hat",
+          "accentColor": "#f25331",
+          "actions": [
+            {
+              "action": "facepalm",
+              "durationMs": 2400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shot-3",
+      "backdrop": "office",
+      "groundY": 678,
+      "durationMs": 2400,
+      "actors": [
+        {
+          "id": "creator",
+          "x": 270,
+          "scale": 2.1,
+          "color": "#182030",
+          "accessory": "hat",
+          "accentColor": "#f25331",
+          "actions": [
+            {
+              "action": "cheer",
+              "durationMs": 2400
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

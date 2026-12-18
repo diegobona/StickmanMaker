@@ -1,0 +1,6 @@
+FROM stickman-studio:speech
+COPY *.py ./
+COPY story ./story
+COPY preview-cache ./preview-cache
+ENV STICKMAN_PREVIEW_LIBRARY=1
+COPY vendor/engine/stage.cjs ./vendor/engine/stage.cjs

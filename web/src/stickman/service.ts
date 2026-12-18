@@ -1,0 +1,547 @@
+import { resolveAccount, requireCurrentScope } from '../commerce/accounts.ts'
+import type { BillingEnv } from '../commerce/billing.ts'
+import { bytes, hex, mac, now, same, CommerceError, sql, type Database } from '../commerce/db.ts'
+import { bindEnvironment, localPreview } from '../commerce/worker.ts'
+import { availableCredits } from '../commerce/tasks.ts'
+import { fromRow, latestCast, saveCast } from './cast.ts'
+import { create } from './create.ts'
+import { prepareScenes, type ImageEnv } from './backdrops.ts'
+import { requestPlan, type DirectorEnv } from './director.ts'
+
+type BlobData = {
+  size: number
+  body: ReadableStream<Uint8Array>
+  arrayBuffer(): Promise<ArrayBuffer>
+  text(): Promise<string>
+}
+type Bucket = {
+  put(key: string, data: ReadableStream<Uint8Array> | ArrayBuffer | string): Promise<unknown>
+  get(key: string, options?: { range: { offset: number; length: number } }): Promise<BlobData | null>
+  delete(keys: string[]): Promise<void>
+  head(key: string): Promise<{ size: number } | null>
+  list(opts: { prefix: string }): Promise<{ objects: { key: string }[] }>
+}
+type Stub = { fetch(request: Request): Promise<Response> }
+type Ticket = { id: string; version: 1 }
+type Queue = { send(ticket: Ticket): Promise<void> }
+type Bindings = {
+  STICKMAN_VOICE?: string
+  STICKMAN_BUCKET?: Bucket
+  STICKMAN_QUEUE?: Queue
+  STICKMAN_RENDERER?: { idFromName(name: string): unknown; get(id: unknown): Stub }
+}
+type Message = {
+  body: unknown
+  ack(): void
+  retry(options?: { delaySeconds: number }): void
+  attempts?: number
+}
+type Env = BillingEnv & Bindings & DirectorEnv & ImageEnv
+const json = (value: unknown, status = 200) =>
+  Response.json(value, { status, headers: { 'cache-control': 'private, no-store' } })
+const missing = () => json({ error: 'not_found' }, 404)
+const formats = new Map([
+  ['film.mp4', 'video/mp4'],
+  ['captions.srt', 'application/x-subrip'],
+  ['cover.jpg', 'image/jpeg'],
+  ['shots.jpg', 'image/jpeg'],
+  ['timeline.json', 'application/json'],
+  ['report.json', 'application/json'],
+])
+const root = (account: string, id: string) => 'accounts/' + account + '/stickman/' + id + '/'
+const idPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
+const prefix = '/api/stickman/'
+const active = `FROM sm_jobs j JOIN sm_revisions r ON r.id=j.revision_id AND r.account_id=j.account_id
+  JOIN sm_projects p ON p.id=r.project_id AND p.account_id=j.account_id
+  WHERE p.deleted IS NULL AND j.account_id=?`
+
+export async function stickmanHttp(request: Request, env: Env) {
+  try {
+    const url = new URL(request.url)
+    const route = url.pathname.slice(prefix.length)
+    const bucket = env.STICKMAN_BUCKET
+    if (!bucket || !env.STICKMAN_QUEUE) return missing()
+    const { db } = await bindEnvironment(request, env)
+    const scope = await resolveAccount(request, env)
+    const signedDownload =
+      request.method === 'GET' && /^jobs\/[^/]+\/[^/]+$/.test(route) && url.searchParams.has('sig')
+    if (!signedDownload) requireCurrentScope(request, scope)
+    if (scope.source !== 'session') return missing()
+    const owner = scope.accountId
+    if (route === 'balance' && request.method === 'GET') {
+      const amount = await availableCredits(db, scope)
+      return json({ seconds: amount?.units ?? 0, voice: env.STICKMAN_VOICE, localPlanner: env.STICKMAN_LLM_ENABLED !== 'true' })
+    }
+    if (request.method === 'POST' && request.headers.get('origin') !== url.origin) return missing()
+    if (route === 'characters' && scope.role === 'owner' && localPreview(request, env)) {
+      if (request.method === 'GET') return json(await latestCast(db, owner))
+      if (request.method === 'POST') return json(await saveCast(db, scope, request))
+    }
+    if (
+      route === 'create' &&
+      request.method === 'POST' &&
+      localPreview(request, env) &&
+      env.STICKMAN_VOICE === 'af_heart'
+    ) {
+      if (scope.role !== 'owner') return missing()
+      const task = await create(db, scope, request)
+      if (task.state === 'queued') await env.STICKMAN_QUEUE.send({ id: task.id, version: 1 }).catch(() => {})
+      return json(task, task.created ? 202 : 200)
+    }
+    if (route.startsWith('cancel/') && request.method === 'POST' && scope.role === 'owner') {
+      const result = await sql(
+        db,
+        `UPDATE sm_jobs SET state='cancelled',lease_until=NULL
+        WHERE id=? AND account_id=? AND state IN ('queued','rendering') RETURNING id`,
+        route.slice(7),
+        owner,
+      ).first()
+      return result ? json(result) : missing()
+    }
+    // Offline fixture ingestion is only available on a loopback development build.
+    if (route === 'replay' && request.method === 'POST' && localPreview(request, env)) {
+      if (request.headers.get('origin') !== url.origin || scope.role !== 'owner') return missing()
+      const length = Number(request.headers.get('content-length'))
+      if (!length || length > 33 * 1024 * 1024) return json({ error: 'size' }, 413)
+      const form = await request.formData()
+      const speech = form.get('voice')
+      const input = form.get('input')
+      if (
+        typeof input !== 'string' ||
+        new TextEncoder().encode(input).length > 65536 ||
+        !speech ||
+        typeof speech === 'string' ||
+        speech.size > 32 * 1024 * 1024
+      )
+        return json({ error: 'input' }, 400)
+      const { text, words } = JSON.parse(input)
+      if (
+        typeof text !== 'string' ||
+        text.length > 2000 ||
+        !Array.isArray(words) ||
+        !words.length ||
+        words.length > 160
+      )
+        return json({ error: 'script' }, 400)
+      const id = crypto.randomUUID(),
+        project = crypto.randomUUID(),
+        rev = crypto.randomUUID()
+      const base = root(owner, id)
+      try {
+        const fixture = JSON.parse(input)
+        delete fixture.cast
+        await bucket.put(base + 'input.json', JSON.stringify(fixture))
+        await bucket.put(base + 'voice.wav', speech.stream())
+        await db.batch([
+          sql(
+            db,
+            "INSERT OR IGNORE INTO sm_characters VALUES (?, 'default', 1, ?)",
+            owner,
+            JSON.stringify({ preset: 'red-cap' }),
+          ),
+          sql(
+            db,
+            'INSERT INTO sm_projects (id,account_id,title) VALUES (?,?,?)',
+            project,
+            owner,
+            text.slice(0, 70),
+          ),
+          sql(db, "INSERT INTO sm_revisions VALUES (?,?,?,1,?,'default',1)", rev, owner, project, text),
+          sql(
+            db,
+            "INSERT INTO sm_jobs (id,account_id,revision_id,kind,version,state) VALUES (?,?,?,'stickman',1,'queued')",
+            id,
+            owner,
+            rev,
+          ),
+        ])
+      } catch (e) {
+        await bucket.delete([base + 'input.json', base + 'voice.wav'])
+        throw e
+      }
+      await env.STICKMAN_QUEUE.send({ id, version: 1 })
+      return json({ id, project, state: 'queued' }, 202)
+    }
+    if (route.startsWith('delete/') && request.method === 'POST' && scope.role === 'owner') {
+      const id = route.slice(7)
+      const project = await sql(
+        db,
+        `UPDATE sm_projects SET deleted=unixepoch()
+        WHERE account_id=? AND deleted IS NULL AND id=(
+          SELECT r.project_id FROM sm_jobs j JOIN sm_revisions r ON r.id=j.revision_id
+          WHERE j.account_id=? AND j.id=? AND j.state IN ('ready','failed','cancelled'))
+        AND NOT EXISTS(SELECT 1 FROM sm_jobs j JOIN sm_revisions r ON r.id=j.revision_id
+          WHERE r.project_id=sm_projects.id AND j.state IN ('queued','rendering')) RETURNING id`,
+        owner,
+        owner,
+        id,
+      ).first<{ id: string }>()
+      if (!project) return missing()
+      const members = await sql(
+        db,
+        `SELECT j.id FROM sm_jobs j JOIN sm_revisions r ON r.id=j.revision_id
+        WHERE j.account_id=? AND r.project_id=?`,
+        owner,
+        project.id,
+      ).all<{ id: string }>()
+      for (const job of members.results) {
+        const objects = await bucket.list({ prefix: root(owner, job.id) })
+        if (objects.objects.length) await bucket.delete(objects.objects.map((x) => x.key))
+      }
+      return json({ deleted: true })
+    }
+    if (request.method !== 'GET') return missing()
+    if (route === 'projects') {
+      const rows = await sql(
+        db,
+        'SELECT j.id,p.id AS project,p.title,j.state,j.stage,j.submitted ' +
+          active +
+          ' ORDER BY j.submitted DESC LIMIT 50',
+        owner,
+      ).all()
+      return json(rows.results)
+    }
+    const [kind, id, tail, ...extra] = route.split('/')
+    const name = tail === 'asset' ? url.searchParams.get('name') : tail
+    if (tail === 'asset' && !name) return missing()
+    if (kind !== 'jobs' || !idPattern.test(id) || extra.length) return missing()
+    const row = await sql(
+      db,
+      'SELECT j.id,p.id AS project,j.state,j.stage,j.error,j.version,r.script,r.character_version AS characterVersion ' + active + ' AND j.id=?',
+      owner,
+      id,
+    ).first<{ state: string }>()
+    if (!row) return missing()
+    const sign = async (file: string, until: number) =>
+      hex(
+        await mac(
+          bytes(env.COMMERCE_AUTH_SECRET!),
+          JSON.stringify(['download', scope.credential, owner, scope.scopeVersion, id, file, until]),
+        ),
+      )
+    if (!name) {
+      const { results: shots } = await sql(
+        db,
+        'SELECT scene,begin_ms,end_ms FROM sm_shots WHERE account_id=? AND job_id=? ORDER BY position',
+        owner,
+        id,
+      ).all()
+      const links: Record<string, string> = {}
+      if (row.state === 'ready') {
+        const until = now() + 300
+        const artifacts = await sql(
+          db,
+          'SELECT name FROM sm_artifacts WHERE account_id=? AND job_id=?',
+          owner,
+          id,
+        ).all<{ name: string }>()
+        for (const { name: file } of artifacts.results) {
+          if (!formats.has(file)) continue
+          links[file] =
+            prefix +
+            'jobs/' +
+            id +
+            '/asset?name=' +
+            encodeURIComponent(file) +
+            '&until=' +
+            until +
+            '&sig=' +
+            (await sign(file, until))
+        }
+      }
+      return json({ ...row, shots, links })
+    }
+    const type = formats.get(name)
+    if (!type || row.state !== 'ready') return missing()
+    if (signedDownload) {
+      const until = Number(url.searchParams.get('until'))
+      if (
+        !Number.isSafeInteger(until) ||
+        until <= now() ||
+        until > now() + 300 ||
+        !same(url.searchParams.get('sig') ?? '', await sign(name, until))
+      )
+        return missing()
+    }
+    const ref = await sql(
+      db,
+      'SELECT object_key FROM sm_artifacts WHERE account_id=? AND job_id=? AND name=?',
+      owner,
+      id,
+      name,
+    ).first<{ object_key: string }>()
+    if (!ref?.object_key.startsWith(root(owner, id))) return missing()
+    const common = {
+      'Content-Type': type,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'private, no-store, no-transform',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    }
+    const range = request.headers.get('range')
+    if (range) {
+      const info = await bucket.head(ref.object_key)
+      if (!info) return missing()
+      const total = info.size
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range)
+      const invalid = () =>
+        new Response(null, { status: 416, headers: { ...common, 'Content-Range': 'bytes */' + total } })
+      if (!match || (!match[1] && !match[2])) return invalid()
+      const start = match[1] ? Number(match[1]) : Math.max(0, total - Number(match[2]))
+      const end = match[1] && match[2] ? Math.min(total - 1, Number(match[2])) : total - 1
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= total)
+        return invalid()
+      const length = end - start + 1
+      const partial = await bucket.get(ref.object_key, { range: { offset: start, length } })
+      if (!partial) return missing()
+      return new Response(partial.body, {
+        status: 206,
+        headers: {
+          ...common,
+          'Content-Length': String(length),
+          'Content-Range': 'bytes ' + start + '-' + end + '/' + total,
+        },
+      })
+    }
+    const file = await bucket.get(ref.object_key)
+    if (!file) return missing()
+    return new Response(file.body, { headers: { ...common, 'Content-Length': String(file.size) } })
+  } catch (e) {
+    if (e instanceof CommerceError) return json({ error: e.code }, e.status)
+    if (e instanceof SyntaxError) return json({ error: 'invalid_input' }, 400)
+    console.error(
+      'Stickman API',
+      e instanceof Error ? e.name : 'failure',
+      import.meta.env?.DEV && e instanceof Error ? e.message.slice(0, 120) : '',
+    )
+    return json({ error: 'unavailable' }, 503)
+  }
+}
+
+function valid(v: unknown): v is Ticket {
+  if (!v || typeof v !== 'object') return false
+  const item = v as Record<string, unknown>
+  return (
+    Object.keys(item).length === 2 &&
+    item.version === 1 &&
+    typeof item.id === 'string' &&
+    idPattern.test(item.id)
+  )
+}
+
+async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
+  const { STICKMAN_BUCKET: bucket, STICKMAN_RENDERER: pool } = env
+  if (!bucket || !pool) throw Error('renderer_unavailable')
+  const { id, version } = ticket
+  const attempt = crypto.randomUUID().replaceAll('-', '')
+  const job = await sql(
+    db,
+    `UPDATE sm_jobs SET state='rendering',attempt=?,stage='preparing',tries=tries+1, lease_until=unixepoch()+900
+    WHERE id=? AND version=? AND kind='stickman' AND (state='queued' OR (state='rendering' AND lease_until<=unixepoch()))
+    RETURNING account_id AS owner, charge_id AS charge, revision_id AS revision,audio_key AS audio,output_key AS output,tries`,
+    attempt,
+    id,
+    version,
+  ).first<{
+    owner: string
+    charge: string | null
+    revision: string
+    audio: string | null
+    output: string | null
+    tries: number
+  }>()
+  if (!job) return
+  const owner = job.owner
+  const base = root(owner, id)
+  const stub = pool.get(pool.idFromName('renderer-0'))
+  const call = async (name: string, method: string, body?: ArrayBuffer, offset = 0) => {
+    const r = await stub.fetch(
+      new Request('http://renderer/v1/' + attempt + '/' + name, {
+        method,
+        body,
+        headers: { 'X-Offset': String(offset) },
+      }),
+    )
+    if (!r.ok) throw Error('container_' + r.status)
+    return r
+  }
+  const checkpoint = async (stage: string, audio?: string, output?: string) => {
+    const step = await sql(
+      db,
+      `UPDATE sm_jobs SET stage=?,audio_key=COALESCE(?,audio_key),output_key=COALESCE(?,output_key)
+      WHERE id=? AND attempt=? AND state='rendering' AND lease_until>unixepoch() RETURNING id`,
+      stage,
+      audio ?? null,
+      output ?? null,
+      id,
+      attempt,
+    ).first()
+    if (!step) throw Error('inactive')
+  }
+  async function upload(name: string, source: string) {
+    let offset = 0
+    while(offset < 33554432) {
+      const part = await bucket!.get(source + name, { range: { offset, length: 4194304 } })
+      if (!part) throw Error('source_missing')
+      const buffer = await part.arrayBuffer()
+      if (!buffer.byteLength || buffer.byteLength > 4194304 || part.size > 33554432) throw Error('bad_size')
+      await call(name, 'PUT', buffer, offset)
+      offset += buffer.byteLength
+      if (offset >= part.size) return
+    }
+    throw Error('bad_size')
+  }
+  const pending: string[] = []
+  let sources: {plate:string;source:string}[] | undefined
+  async function storeFile(name: string) {
+    const file = await call(name, 'GET')
+    const size = Number(file.headers.get('content-length'))
+    if (!file.body || !size || size > 100 * 1024 * 1024) throw Error('output_size')
+    const key = base + attempt + '/' + name
+    if(name==='report.json' && sources){
+      const report=await file.json() as {missingBackgrounds?:string[]}
+      await bucket!.put(key,JSON.stringify({...report,sceneSources:sources.map(({plate,source})=>({
+        plate,source,used:!report.missingBackgrounds?.includes(plate)
+      }))}))
+    }else await bucket!.put(key, file.body)
+    pending.push(key)
+  }
+  try {
+    if (!job.output) {
+      if (job.charge && !job.audio) {
+        await checkpoint('speech')
+        const data = await sql(
+          db,
+          `SELECT r.script AS text, c.version, c.spec FROM sm_revisions r JOIN sm_characters c
+           ON c.account_id=r.account_id AND c.id=r.character_id AND c.version=r.character_version
+           WHERE r.account_id=? AND r.id=?`,
+          owner,
+          job.revision,
+        ).first<{ text: string; version: number; spec: string }>()
+        if (!data || env.STICKMAN_VOICE !== 'af_heart') throw Error('source_missing')
+        // Only the initial lease can spend one text request. All later leases re-use
+        // the audio checkpoint or fall back locally, including after an interrupted call.
+        let storyboard: Awaited<ReturnType<typeof requestPlan>> | { error: string } | undefined
+        if (env.STICKMAN_LLM_ENABLED === 'true') {
+          storyboard = job.tries === 1
+            ? await requestPlan(env, String(data.text)).catch(() => ({ error: 'provider_unavailable' }))
+            : { error: 'lease_retry' }
+        }
+        const input = JSON.stringify({ text: data.text, storyboard, cast: fromRow(data) })
+        await call('input.json', 'PUT', new TextEncoder().encode(input).buffer)
+        await call('speech', 'POST')
+        await storeFile('input.json')
+        await storeFile('voice.wav')
+        await checkpoint('backdrops', attempt)
+        pending.length = 0
+      } else {
+        const source = job.audio ? base + job.audio + '/' : base
+        for (const file of ['input.json', 'voice.wav']) await upload(file, source)
+        await checkpoint('backdrops')
+      }
+      // A replay cannot spend. Only an authenticated, reserved creation can opt in.
+      sources=await prepareScenes({db,bucket,owner,id,attempt,call,
+        env:job.charge?env:{}}).catch(()=>undefined)
+      await checkpoint('animation')
+      const report = (await (await call('render', 'POST')).json()) as { frames: number; seconds: number }
+      if (report.frames !== 900 || report.seconds !== 30) throw Error('qc')
+      await checkpoint('saving')
+      for (const name of formats.keys()) await storeFile(name)
+      await checkpoint('verifying', undefined, attempt)
+      pending.length = 0
+    }
+    const output = base + (job.output ?? attempt) + '/'
+    const args = []
+    for (const name of formats.keys()) {
+      const key = output + name
+      const file = await bucket.head(key)
+      if (!file?.size) throw Error('output_size')
+      args.push(sql(db, 'INSERT INTO sm_artifacts VALUES (?,?,?,?,?)', owner, id, name, key, file.size))
+    }
+    const plan = await bucket.get(output + 'timeline.json')
+    if (!plan) throw Error('timeline')
+    const { shots } = JSON.parse(await plan.text()) as { shots: { scene: string; at: number; end: number }[] }
+    for (const [n, shot] of shots.entries())
+      args.push(
+        sql(
+          db,
+          'INSERT INTO sm_shots VALUES (?,?,?,?,?,?)',
+          owner,
+          id,
+          n,
+          shot.scene,
+          Math.round(shot.at * 1000),
+          Math.round(shot.end * 1000),
+        ),
+      )
+    // A stale attempt must abort the whole batch, including its artifact references.
+    args.unshift(
+      sql(
+        db,
+        `UPDATE sm_jobs SET state=CASE WHEN attempt=? AND state='rendering' AND lease_until>unixepoch()
+      THEN 'ready' ELSE NULL END,stage='ready', lease_until=NULL WHERE id=? AND account_id=?`,
+        attempt,
+        id,
+        owner,
+      ),
+    )
+    await db.batch(args)
+  } catch (e) {
+    if (e instanceof Error && e.message === 'inactive') {
+      if (pending.length) await bucket.delete(pending)
+      return
+    }
+    if (job.tries >= 4) last = true
+    if (e instanceof Error && ['container_409', 'container_422'].includes(e.message)) last = true
+    const reason =
+      e instanceof Error &&
+      /^(container_\d+|source_missing|bad_size|qc|output_size|timeline)$/.test(e.message)
+        ? e.message
+        : 'render_failed'
+    console.warn(
+      'Stickman queue',
+      reason,
+      import.meta.env?.DEV && e instanceof Error ? e.message.slice(0, 160) : '',
+    )
+    await sql(
+      db,
+      "UPDATE sm_jobs SET state=?,error=?,lease_until=NULL WHERE id=? AND attempt=? AND state='rendering'",
+      last ? 'failed' : 'queued',
+      last ? reason : null,
+      id,
+      attempt,
+    ).run()
+    if (pending.length) await bucket.delete(pending)
+    if (!last) throw e
+  } finally {
+    if (!job.output) await call('job', 'DELETE').catch(() => {})
+  }
+}
+
+export async function sweepJobs(env: Env) {
+  const db = env.COMMERCE_DB
+  if (!db || !env.STICKMAN_QUEUE) return
+  const jobs = await sql(
+    db,
+    `SELECT id FROM sm_jobs WHERE
+    (state='queued' AND submitted<unixepoch()-60) OR
+    (state='rendering' AND lease_until<=unixepoch()) ORDER BY submitted LIMIT 20`,
+  ).all<{ id: string }>()
+  for (const job of jobs.results) await env.STICKMAN_QUEUE.send({ id: job.id, version: 1 })
+}
+
+export async function processStickman(batch: { messages: Message[] }, env: Env) {
+  for (const message of batch.messages) {
+    if (!valid(message.body)) {
+      message.ack()
+      continue
+    }
+    try {
+      if (!env.COMMERCE_DB) throw Error('missing db')
+      await render(env, env.COMMERCE_DB, message.body, (message.attempts ?? 1) >= 4)
+      message.ack()
+    } catch {
+      message.retry({ delaySeconds: 10 })
+    }
+  }
+}

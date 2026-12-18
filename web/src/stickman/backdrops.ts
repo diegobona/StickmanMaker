@@ -1,0 +1,123 @@
+import {digest,hex,sql,type Database} from '../commerce/db.ts'
+import {descriptions,endpoint,generate,model,size,valid,type Evidence} from './images.ts'
+
+export type ImageEnv = {
+ STICKMAN_IMAGE_ENABLED?:string
+ STICKMAN_IMAGE_BASE_URL?:string
+ STICKMAN_IMAGE_MODEL?:string
+ STICKMAN_IMAGE_SIZE?:string
+ STICKMAN_IMAGE_API_KEY?:string
+}
+type Store={
+ get(name:string):Promise<{size:number;arrayBuffer():Promise<ArrayBuffer>}|null>
+ put(name:string,body:ArrayBuffer):Promise<unknown>
+}
+type Run={
+ db:Database;bucket:Store;env:ImageEnv;owner:string;id:string;attempt:string
+ call:(name:string,method:string,body?:ArrayBuffer,offset?:number)=>Promise<Response>
+ send?:typeof fetch
+}
+type Entry={plate:string;source:string;hash?:string}
+const checksum=async(data:ArrayBuffer)=>hex(await crypto.subtle.digest('SHA-256',data))
+const cachePath=(owner:string,prompt:string,sha:string)=>'accounts/'+owner+'/backgrounds/'+prompt+'/'+sha+'.img'
+const live="state='rendering' AND lease_until>unixepoch()"
+async function reserve(ctx:Run,plate:string,hash:string){
+ // One atomic statement fences stale leases, repeat deliveries and concurrent attempts.
+ const {db,id,attempt,owner}=ctx
+ const row=await sql(db,`INSERT OR IGNORE INTO sm_image_attempts(account_id,job_id,slot,plate,prompt_hash,lease)
+   SELECT account_id,id,(SELECT count(*)+1 FROM sm_image_attempts WHERE job_id=j.id),?,?,attempt
+   FROM sm_jobs j WHERE account_id=? AND id=? AND attempt=? AND ${live}
+   AND (SELECT count(*) FROM sm_image_attempts WHERE job_id=j.id)<6 RETURNING slot`,
+   plate,hash,owner,id,attempt).first()
+ return !!row
+}
+
+async function cached(ctx:Run,hash:string){
+ const row=await sql(ctx.db,'SELECT content_hash AS sha FROM sm_image_cache WHERE account_id=? AND prompt_hash=?',ctx.owner,hash).first<{sha:string}>()
+ if(!row)return
+ const obj=await ctx.bucket.get(cachePath(ctx.owner,hash,row.sha))
+ if(!obj||obj.size>8388608)return null
+ const data=await obj.arrayBuffer()
+ if(await checksum(data)!==row.sha||!valid(new Uint8Array(data)))return null
+ return data
+}
+async function acquire(ctx:Run,plate:string,hash:string,prompt:string,key:string,timeout:number){
+ const {db,id,owner,attempt}=ctx
+ const evidence:Evidence={}
+ let state='unavailable',image:ArrayBuffer|undefined
+ try{
+  const bytes=await generate({key,inline:true},prompt,ctx.send??fetch,evidence,timeout)
+  if(!valid(bytes))throw Error('invalid')
+  const data=bytes.buffer
+  const sha=await checksum(data)
+  await ctx.bucket.put(cachePath(owner,hash,sha),data)
+  const stored=await sql(db,`INSERT INTO sm_image_cache(account_id,prompt_hash,content_hash)
+    SELECT account_id,?,? FROM sm_jobs WHERE account_id=? AND id=? AND attempt=? AND ${live}
+    ON CONFLICT(account_id,prompt_hash) DO UPDATE SET content_hash=excluded.content_hash,created=unixepoch() RETURNING content_hash`,
+    hash,sha,owner,id,attempt).first()
+  if(stored){state='stored';image=data}
+  else state='interrupted'
+ }catch(error){
+  if(error instanceof Error){
+   if(error.name==='TimeoutError'||error.name==='AbortError')state='timeout'
+   else if(error.message==='unverified_origin')state='download_blocked'
+   else if(error.message==='invalid'||error instanceof SyntaxError)state='invalid'
+   else if(error.message==='rejected')state='rejected'
+  }
+ }
+ await sql(db,`UPDATE sm_image_attempts SET state=?,provider_id=?,delivery_host=?,finished=unixepoch()
+  WHERE job_id=? AND account_id=? AND lease=? AND plate=? AND state='reserved'`,
+  state,evidence.request??null,evidence.host??null,id,owner,attempt,plate).run()
+ return {image,state}
+}
+
+export async function prepareScenes(ctx:Run){
+ const {call,db,id,owner,attempt,env}=ctx
+ const until=Date.now()+180000
+ const result:Entry[]=[]
+ const inventory=await (await call('backdrops','POST')).json() as {requested:string[];missing:string[]}
+ const {requested,missing}=inventory
+ if(!Array.isArray(requested)||!Array.isArray(missing)||requested.length>descriptions.size||
+    new Set(requested).size!==requested.length||requested.some(x=>!descriptions.has(x))||
+    missing.some(x=>!requested.slice(0,6).includes(x)))throw Error('inventory')
+ // Do not retry an ambiguous request even after a crash. A previously committed asset can be reused.
+ await sql(db,`UPDATE sm_image_attempts SET state='interrupted',finished=unixepoch()
+   WHERE job_id=? AND account_id=? AND state='reserved' AND lease<>?
+   AND EXISTS(SELECT 1 FROM sm_jobs WHERE account_id=? AND id=? AND attempt=? AND ${live})`,id,owner,attempt,owner,id,attempt).run()
+ const key=env.STICKMAN_IMAGE_API_KEY?.trim()
+ const enabled=env.STICKMAN_IMAGE_ENABLED==='true'&&env.STICKMAN_IMAGE_MODEL===model&&
+  env.STICKMAN_IMAGE_BASE_URL===endpoint&&env.STICKMAN_IMAGE_SIZE===size
+ const queue=[...new Set(missing)]
+ for(const [i,plate] of requested.entries()){
+  if(!missing.includes(plate))result.push({plate,source:i<6?'library':'limit'})
+ }
+ async function fill(plate:string):Promise<Entry>{
+  const prompt=descriptions.get(plate)!
+  const hash=await digest(JSON.stringify([model,size,prompt]))
+  let image=await cached(ctx,hash)
+  if(image===null)return {plate,source:'corrupt'}
+  let source='cache'
+  if(!image){
+   if(!enabled||!key)return {plate,source:'disabled'}
+   const remaining=until-Date.now()
+   if(remaining<1000)return {plate,source:'deadline'}
+   if(!await reserve(ctx,plate,hash))return {plate,source:'already_attempted'}
+   const delivery=await acquire(ctx,plate,hash,prompt,key,Math.min(remaining,120000))
+   if(!delivery.image)return {plate,source:delivery.state}
+   image=delivery.image
+   source='generated'
+  }
+  for(let start=0;start<image.byteLength;start+=4194304){
+   await call(plate+'.img','PUT',image.slice(start,start+4194304),start)
+  }
+  return {plate,source,hash}
+ }
+ const work=async()=>{
+  while(queue.length){
+   const plate=queue.shift()!
+   try{result.push(await fill(plate))}catch{result.push({plate,source:'fallback'})}
+  }
+ }
+ await Promise.all([work(),work()])
+ return result.sort((a,b)=>requested.indexOf(a.plate)-requested.indexOf(b.plate))
+}

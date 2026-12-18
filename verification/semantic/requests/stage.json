@@ -1,0 +1,145 @@
+{
+  "hash": "3f337d8d5270cdb502a03778a79b13ae31bc4ba26b917280ada901450c2c80fb",
+  "version": "semantic-v2",
+  "model": "deepseek-flash",
+  "ms": 1277,
+  "usage": {
+    "input": 1020,
+    "output": 509,
+    "hit": 512
+  },
+  "beats": [
+    {
+      "start": 0,
+      "cue": 1,
+      "ref": 3,
+      "object": "guitar",
+      "action": "hold",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "studio",
+      "camera": "medium"
+    },
+    {
+      "start": 7,
+      "cue": 9,
+      "ref": 3,
+      "object": "guitar",
+      "action": "work",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "studio",
+      "camera": "medium"
+    },
+    {
+      "start": 13,
+      "cue": 16,
+      "ref": 18,
+      "object": "audience",
+      "action": "react",
+      "expression": "scared",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "studio",
+      "camera": "wide"
+    },
+    {
+      "start": 19,
+      "cue": 20,
+      "ref": -1,
+      "object": "",
+      "action": "think",
+      "expression": "worried",
+      "outcome": "goal_missed",
+      "direction": "none",
+      "setting": "studio",
+      "camera": "close"
+    },
+    {
+      "start": 23,
+      "cue": 24,
+      "ref": 3,
+      "object": "guitar",
+      "action": "stop",
+      "expression": "worried",
+      "outcome": "negated",
+      "direction": "none",
+      "setting": "studio",
+      "camera": "medium"
+    },
+    {
+      "start": 29,
+      "cue": 30,
+      "ref": 30,
+      "object": "hands",
+      "action": "stop",
+      "expression": "scared",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "studio",
+      "camera": "close"
+    },
+    {
+      "start": 32,
+      "cue": 33,
+      "ref": -1,
+      "object": "",
+      "action": "breathe",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "studio",
+      "camera": "close"
+    },
+    {
+      "start": 38,
+      "cue": 38,
+      "ref": 42,
+      "object": "strings",
+      "action": "inspect",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "down",
+      "setting": "studio",
+      "camera": "close"
+    },
+    {
+      "start": 43,
+      "cue": 45,
+      "ref": 3,
+      "object": "guitar",
+      "action": "use",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "studio",
+      "camera": "medium"
+    },
+    {
+      "start": 49,
+      "cue": 50,
+      "ref": 3,
+      "object": "guitar",
+      "action": "use",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "studio",
+      "camera": "medium"
+    },
+    {
+      "start": 51,
+      "cue": 57,
+      "ref": 62,
+      "object": "room",
+      "action": "react",
+      "expression": "joy",
+      "outcome": "goal_met",
+      "direction": "none",
+      "setting": "studio",
+      "camera": "wide"
+    }
+  ]
+}

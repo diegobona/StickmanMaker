@@ -1,0 +1,4 @@
+*
+!*.py
+!local-voice/
+!local-voice/**

@@ -1,0 +1,145 @@
+{
+  "hash": "afd45510f4482b0231b5dfb9e824eb0306ed1942b84dc81465489ad641fe73fe",
+  "version": "semantic-v2",
+  "model": "deepseek-flash",
+  "ms": 1539,
+  "usage": {
+    "input": 1022,
+    "output": 501,
+    "hit": 512
+  },
+  "beats": [
+    {
+      "start": 0,
+      "cue": 1,
+      "ref": 4,
+      "object": "seed",
+      "action": "place",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "down",
+      "setting": "room",
+      "camera": "close"
+    },
+    {
+      "start": 8,
+      "cue": 9,
+      "ref": 7,
+      "object": "pot",
+      "action": "stop",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 10,
+      "cue": 13,
+      "ref": 7,
+      "object": "pot",
+      "action": "inspect",
+      "expression": "worried",
+      "outcome": "goal_missed",
+      "direction": "none",
+      "setting": "room",
+      "camera": "close"
+    },
+    {
+      "start": 16,
+      "cue": 18,
+      "ref": 7,
+      "object": "pot",
+      "action": "reach",
+      "expression": "worried",
+      "outcome": "negated",
+      "direction": "down",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 21,
+      "cue": 23,
+      "ref": 25,
+      "object": "soil",
+      "action": "inspect",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "down",
+      "setting": "room",
+      "camera": "close"
+    },
+    {
+      "start": 28,
+      "cue": 29,
+      "ref": 31,
+      "object": "glass",
+      "action": "reach",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "right",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 32,
+      "cue": 32,
+      "ref": 35,
+      "object": "water",
+      "action": "use",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "down",
+      "setting": "room",
+      "camera": "close"
+    },
+    {
+      "start": 39,
+      "cue": 40,
+      "ref": 7,
+      "object": "pot",
+      "action": "move",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "right",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 45,
+      "cue": 48,
+      "ref": 50,
+      "object": "sprout",
+      "action": "grow",
+      "expression": "joy",
+      "outcome": "goal_met",
+      "direction": "up",
+      "setting": "room",
+      "camera": "close"
+    },
+    {
+      "start": 53,
+      "cue": 54,
+      "ref": 7,
+      "object": "pot",
+      "action": "hold",
+      "expression": "smile",
+      "outcome": "negated",
+      "direction": "none",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 59,
+      "cue": 63,
+      "ref": -1,
+      "object": "",
+      "action": "think",
+      "expression": "smile",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "room",
+      "camera": "close"
+    }
+  ]
+}

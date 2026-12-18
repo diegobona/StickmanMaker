@@ -1,0 +1,10 @@
+# Studio/locked.json checks these files byte-for-byte, even on Windows.
+Studio/engine/** text eol=lf
+Studio/engine/assets/*.ttf binary
+Studio/model/tokenizer.json text eol=lf
+Studio/model/*.onnx binary
+Studio/produce.py text eol=lf
+*.whl binary
+*.png binary
+*.wav binary
+*.sh text eol=lf

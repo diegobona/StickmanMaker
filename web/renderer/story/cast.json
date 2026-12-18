@@ -1,0 +1,17 @@
+{
+  "palettes": {
+    "coral": ["#ff6035", "#d93f24"],
+    "lagoon": ["#14b5a4", "#096967"],
+    "denim": ["#4086ef", "#264b9c"],
+    "plum": ["#a96bda", "#693d99"],
+    "honey": ["#f5ac29", "#b86418"]
+  },
+  "hats": ["cap", "beanie", "plain"],
+  "voices": {"af_heart": "Heart", "af_bella": "Bella", "am_michael": "Michael", "am_echo": "Echo"},
+  "defaults": {
+    "lead": {"hat": "cap", "color": "coral", "glasses": false},
+    "guest": {"hat": "beanie", "color": "lagoon", "glasses": true},
+    "voice": "af_heart",
+    "dialogue": false
+  }
+}

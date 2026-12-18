@@ -1,0 +1,14 @@
+*
+!*.py
+!requirements.txt
+!package.json
+!package-lock.json
+!vendor
+!vendor/**
+!deps
+!deps/*.whl
+!story
+!story/**
+!preview-cache
+!preview-cache/index.json
+!preview-cache/*.img

@@ -1,0 +1,157 @@
+{
+  "hash": "8d70c3fbf58900f67fe4595716968e6762519412d02d3b9b7fcbd39e670b5ef8",
+  "version": "semantic-v2",
+  "model": "deepseek-flash",
+  "ms": 3228,
+  "usage": {
+    "input": 1023,
+    "output": 569,
+    "hit": 512
+  },
+  "beats": [
+    {
+      "start": 0,
+      "cue": 1,
+      "ref": 1,
+      "object": "laptop",
+      "action": "hold",
+      "expression": "worried",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "desk",
+      "camera": "medium"
+    },
+    {
+      "start": 6,
+      "cue": 8,
+      "ref": 1,
+      "object": "laptop",
+      "action": "inspect",
+      "expression": "worried",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "desk",
+      "camera": "close"
+    },
+    {
+      "start": 10,
+      "cue": 11,
+      "ref": 14,
+      "object": "charger",
+      "action": "reach",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "right",
+      "setting": "desk",
+      "camera": "medium"
+    },
+    {
+      "start": 15,
+      "cue": 16,
+      "ref": 20,
+      "object": "bag",
+      "action": "inspect",
+      "expression": "worried",
+      "outcome": "goal_missed",
+      "direction": "down",
+      "setting": "desk",
+      "camera": "medium"
+    },
+    {
+      "start": 21,
+      "cue": 22,
+      "ref": 24,
+      "object": "desk",
+      "action": "inspect",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "down",
+      "setting": "desk",
+      "camera": "medium"
+    },
+    {
+      "start": 26,
+      "cue": 26,
+      "ref": 28,
+      "object": "drawer",
+      "action": "open",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "down",
+      "setting": "desk",
+      "camera": "close"
+    },
+    {
+      "start": 29,
+      "cue": 29,
+      "ref": 28,
+      "object": "drawer",
+      "action": "inspect",
+      "expression": "worried",
+      "outcome": "goal_missed",
+      "direction": "down",
+      "setting": "desk",
+      "camera": "close"
+    },
+    {
+      "start": 30,
+      "cue": 32,
+      "ref": 34,
+      "object": "cable",
+      "action": "inspect",
+      "expression": "o",
+      "outcome": "neutral",
+      "direction": "down",
+      "setting": "desk",
+      "camera": "medium"
+    },
+    {
+      "start": 38,
+      "cue": 39,
+      "ref": 34,
+      "object": "cable",
+      "action": "use",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "center",
+      "setting": "desk",
+      "camera": "close"
+    },
+    {
+      "start": 44,
+      "cue": 45,
+      "ref": 1,
+      "object": "laptop",
+      "action": "inspect",
+      "expression": "smile",
+      "outcome": "goal_met",
+      "direction": "center",
+      "setting": "desk",
+      "camera": "close"
+    },
+    {
+      "start": 49,
+      "cue": 50,
+      "ref": -1,
+      "object": "",
+      "action": "think",
+      "expression": "worried",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "desk",
+      "camera": "medium"
+    },
+    {
+      "start": 56,
+      "cue": 58,
+      "ref": 34,
+      "object": "cable",
+      "action": "show",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "down",
+      "setting": "desk",
+      "camera": "wide"
+    }
+  ]
+}

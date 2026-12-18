@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>火柴人动画 · 首版评片</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf8f3;color:#242221;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}main{max-width:1260px;margin:auto;padding:28px}
+header{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:2px solid #272423;padding-bottom:16px;margin-bottom:24px}
+h1,h2,p{margin:0}h1{font-size:26px}h2{font-size:23px}small,footer{font-size:13px;color:#68625b}b{color:#922d23}button,a{cursor:pointer;font:inherit;text-decoration:none;color:inherit}button{text-align:left;border:0;background:transparent;border-radius:8px;transition:background .16s}
+section{display:grid;grid-template-columns:minmax(220px, .76fr) minmax(285px,1.2fr) minmax(340px,1.44fr);gap:22px;align-items:start}
+nav button{display:flex;align-items:center;width:100%;padding:9px;gap:10px}nav img{width:36px;height:52px;object-fit:cover;border-radius:4px}nav span{font-weight:600;font-size:14px}small{display:block;font-weight:400}button:hover{background:#ece7df}button.on{background:#2c2926;color:#fff}button.on small{color:#e8d4bc}
+video{width:100%;aspect-ratio:9/16;display:block;background:#191919;border-radius:12px}#links{display:flex;justify-content:space-between;margin-top:12px;font-size:14px;text-decoration:underline;text-underline-offset:4px}
+#tags{font-size:13px;color:#64584f;margin:8px 0 16px}#remark{background:#f0e9dd;border-left:3px solid #912f25;border-radius:4px;padding:12px;font-size:14px}
+#remark button{font-weight:700;color:#882c23;padding:5px 0 0;display:block}#counts{display:flex;gap:12px;margin:19px 0 8px;font-size:14px}
+#shots{max-height:480px;overflow:auto;border-block:1px solid #ded8ce}
+#shots button{font-size:14px;width:100%;display:grid;grid-template-columns:30px 37px 1fr;align-items:center;gap:8px;padding:12px 8px;border-bottom:1px solid #eae6de;border-radius:0}
+#shots button.playing{background:#e8e5d9}#shots em{font-size:12px;font-style:normal;font-weight:700}#shots small{font-variant-numeric:tabular-nums}
+.good{color:#11624b}.mid{color:#875204}.bad{color:#a1342b}footer{padding-top:24px}
+@media(max-width:920px){section{grid-template-columns:1fr 1fr}nav{grid-column:1/-1;display:flex;overflow:auto}nav button{min-width:192px}main{padding:16px}}
+@media(max-width:650px){header{display:block}h1{font-size:21px}section{display:block}nav{margin-bottom:18px}video{max-height:64vh}article{margin-top:25px}}
+</style>
+<main>
+<header><div><small>STICKMAN　/　2026.12.18</small><h1>五类英文短片　<b>首版评片</b></h1></div><p id="totals"></p></header>
+<section>
+<nav id="films" aria-label="选择样片"></nav>
+<div><video controls playsinline preload="metadata" id="screen"></video><div id="links"></div></div>
+<article><h2 id="title"></h2><p id="tags"></p><div id="remark"></div><div id="counts"></div><div id="shots"></div></article>
+</section>
+<footer>每条只取第一次输出。点击英文分镜可跳到对应镜头。评分基于每镜头三处抽帧、原文和分镜记录，是本次人工判断。黄色表示情节只表达了一部分。费用只含模型调用，文本按用量估算。</footer>
+</main>
+<script>
+const jobs=/*RECORDS*/[]
+const el=id=>document.getElementById(id),v=el('screen')
+const lab={'+':['符合','good'],'~':['部分','mid'],'-':['错配','bad']}
+const node=(tag,t,cls)=>{let e=document.createElement(tag);if(t!=null)e.textContent=t;if(cls)e.className=cls;return e}
+const sec=t=>'0:'+String(Math.floor(t)).padStart(2,'0')
+const base=r=>'runs/'+r.id+'/'
+let current
+el('totals').textContent=jobs.filter(j=>j.state==='ready').length+' / '+jobs.length+' 条成片　·　'+jobs.reduce((s,j)=>s+(j.shots||[]).length,0)+' 个镜头'
+jobs.forEach((r,i)=>{
+ const btn=node('button'),thumb=node('img'),name=node('span',r.title)
+ if(r.state==='ready')thumb.src=base(r)+'cover.jpg'
+ thumb.alt=''
+ name.append(node('small',String(i+1).padStart(2,'0')+'　'+r.group+'　'+r.seconds.toFixed(1)+' 秒'))
+ btn.append(thumb,name);btn.onclick=()=>show(i);el('films').append(btn)
+})
+function jump(t){v.currentTime=t;v.play().catch(()=>{})}
+function show(i){
+ const r=jobs[i];current=r;v.pause()
+ ;[...el('films').children].forEach((e,j)=>e.classList.toggle('on',i===j))
+ el('title').textContent=r.title
+ for(const id of ['shots','counts','links','remark','tags'])el(id).replaceChildren()
+ if(r.state!=='ready'){v.removeAttribute('src');v.removeAttribute('poster');v.load();el('remark').textContent=r.error||r.state;return}
+ const prefix=base(r)
+ v.poster=prefix+'cover.jpg';v.src=prefix+'film.mp4'
+ const charges=r.textCny==null||r.imageCny==null?'费用待核对':'模型费约 ¥'+(r.textCny+r.imageCny).toFixed(4)
+ el('tags').textContent='生成 '+r.seconds.toFixed(1)+' 秒　·　新图 '+r.imageCalls+' 张　·　'+charges
+ for(const [file,title] of [['film.mp4','竖屏原片'],['captions.srt','字幕'],['sample.jpg','三帧抽检'],['report.json','技术记录']]){
+  const a=node('a',title);a.href=prefix+file;if(file.endsWith('srt'))a.download=r.id+'.srt';el('links').append(a)
+ }
+ el('remark').textContent=r.note
+ const go=node('button','定位第 '+r.focus+' 镜 →');go.onclick=()=>jump(r.shots[r.focus-1].at);el('remark').append(go)
+ for(const [mark,[name,cls]] of Object.entries(lab))el('counts').append(node('span',name+' '+[...r.marks].filter(m=>m===mark).length,cls))
+ r.shots.forEach((s,n)=>{
+  const b=node('button'),[name,cls]=lab[r.marks[n]]
+  b.append(node('em',name,cls),node('small',sec(s.at)),node('span',s.line));b.onclick=()=>jump(s.at);el('shots').append(b)
+ })
+ el('shots').scrollTop=0
+}
+v.ontimeupdate=()=>{if(!current?.shots)return;[...el('shots').children].forEach((b,i)=>{
+ const active=current.shots[i].at<=v.currentTime&&v.currentTime<current.shots[i].end
+ if(active&&!b.classList.contains('playing')){const box=el('shots'),p=b.getBoundingClientRect(),q=box.getBoundingClientRect();if(p.bottom>q.bottom||p.top<q.top)box.scrollTop+=p.top-q.top}
+ b.classList.toggle('playing',active)
+})}
+if(jobs.length) show(0)
+</script>
+</html>

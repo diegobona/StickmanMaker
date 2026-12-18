@@ -1,0 +1,133 @@
+{
+  "hash": "0b93d37f6f1397ccd7f2b190a954c023ba90c1e213fa3e79aaeef94e126d1b02",
+  "version": "semantic-v2",
+  "model": "deepseek-flash",
+  "ms": 1512,
+  "usage": {
+    "input": 1034,
+    "output": 468,
+    "hit": 0
+  },
+  "beats": [
+    {
+      "start": 0,
+      "cue": 0,
+      "ref": 3,
+      "object": "bike",
+      "action": "think",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "outside",
+      "camera": "medium"
+    },
+    {
+      "start": 14,
+      "cue": 15,
+      "ref": 20,
+      "object": "wheels",
+      "action": "stop",
+      "expression": "worried",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "outside",
+      "camera": "wide"
+    },
+    {
+      "start": 21,
+      "cue": 24,
+      "ref": 20,
+      "object": "wheels",
+      "action": "lean",
+      "expression": "scared",
+      "outcome": "neutral",
+      "direction": "left",
+      "setting": "outside",
+      "camera": "medium"
+    },
+    {
+      "start": 28,
+      "cue": 28,
+      "ref": -1,
+      "object": "",
+      "action": "fall",
+      "expression": "scared",
+      "outcome": "goal_missed",
+      "direction": "down",
+      "setting": "outside",
+      "camera": "wide"
+    },
+    {
+      "start": 32,
+      "cue": 33,
+      "ref": 3,
+      "object": "bike",
+      "action": "move",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "outside",
+      "camera": "medium"
+    },
+    {
+      "start": 35,
+      "cue": 37,
+      "ref": 3,
+      "object": "bike",
+      "action": "lean",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "left",
+      "setting": "outside",
+      "camera": "medium"
+    },
+    {
+      "start": 39,
+      "cue": 41,
+      "ref": 3,
+      "object": "bike",
+      "action": "steer",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "left",
+      "setting": "outside",
+      "camera": "close"
+    },
+    {
+      "start": 47,
+      "cue": 48,
+      "ref": 20,
+      "object": "wheels",
+      "action": "move",
+      "expression": "focused",
+      "outcome": "goal_met",
+      "direction": "center",
+      "setting": "outside",
+      "camera": "medium"
+    },
+    {
+      "start": 55,
+      "cue": 57,
+      "ref": 3,
+      "object": "bike",
+      "action": "steer",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "road",
+      "camera": "medium"
+    },
+    {
+      "start": 60,
+      "cue": 61,
+      "ref": 3,
+      "object": "bike",
+      "action": "steer",
+      "expression": "focused",
+      "outcome": "goal_met",
+      "direction": "none",
+      "setting": "road",
+      "camera": "wide"
+    }
+  ]
+}

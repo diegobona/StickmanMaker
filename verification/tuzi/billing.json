@@ -1,0 +1,23 @@
+{
+  "matched": true,
+  "type": 2,
+  "quota": 14286,
+  "use_time": 26,
+  "details": {
+    "actual": 14286,
+    "billed_image_count": 1,
+    "billing_log_status": "settled",
+    "billing_quoted_quota": 14286,
+    "billing_settlement_status": "applied",
+    "billing_status": "charged",
+    "group_ratio": 1,
+    "model_price": 0.028571428571,
+    "user_group_ratio": -1
+  },
+  "rate": {
+    "quota_per_unit": 500000,
+    "usd_exchange_rate": 0.7,
+    "checkedAt": "2026-12-18T13:55:59.285Z"
+  },
+  "cny": 0.0200004
+}

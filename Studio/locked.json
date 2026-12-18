@@ -1,0 +1,21 @@
+{
+  "time": "2026-12-18T16:46:57.005+08:00",
+  "digest": "3a49d7539d6a5709560882247d0295200c4ee3bfd6a5e94df10d2bc111b8a3a1",
+  "files": {
+    "engine/assets/ArchivoBlack.ttf": "dd9a89a019b4849f66ab75455fe7bdf931311042cbb0f0f97acc061539703180",
+    "engine/assets/OFL-ArchivoBlack.txt": "4cafdbbd100af37a23805af09b7068e4daafb4516dc3d6d52436f4a9d7b4c0d3",
+    "engine/assets/OFL-Poppins.txt": "6be04893d770899a015649c7aa3b582f871b272f8747a92b78b17c3e5c8b2573",
+    "engine/assets/Poppins-ExtraBold.ttf": "5e8a5c3c2a56c3bc1b135645ca9637b9b64dc3fed5fbf85cb5ed144e06bb6d48",
+    "engine/assets/Poppins-SemiBold.ttf": "dae40ca7b35fe7501bda2e4140a6860b1db47330be5d3c8ab6971fd83a70e9a5",
+    "engine/assets/poses.json": "0e434af8f2c0ba0c0344fc094ae88f217c6bf81ba892a03b9bef9e9598035cc8",
+    "engine/assets/Stickman-MCP-LICENSE.txt": "eaf8c9eb40c085baf940dffcb7a834617f654d7ebe25ae91e565a0d668eaeb8c",
+    "engine/assets/Stickman-MCP-NOTICE.txt": "80221ff3331c954a370758f00046855d967454dad3860bc43e435b3fd15c74af",
+    "engine/audio.py": "cd49df54d5fc3ee3bc4a5749aa2cb11d970d2e747b2abc8c2dc3e131c55f1f13",
+    "engine/catalog.tsv": "be55c55e6959e01b8eca27412771d679ad537b2f9e8edeefe84222bcb921eff5",
+    "engine/direct.py": "37eb8ba319fcb848610dce505b7a86eee28ed2925642e7cdf63885b3ceadf01d",
+    "engine/render.cjs": "9c37f9927b648dc694377a8cb9d7dd50389d174ef892e189fe4588244ab67bb6",
+    "model/minilm.onnx": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+    "model/tokenizer.json": "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0",
+    "produce.py": "e8a0ed1c1f0640333d3009549930c0de2234d605d05cc058aba6f3d8e22554cb"
+  }
+}

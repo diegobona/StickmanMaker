@@ -1,0 +1,6 @@
+FROM stickman-studio:local
+USER root
+RUN --mount=type=cache,target=/root/.cache/pip pip install --timeout 60 kokoro-onnx==0.6.1
+COPY local-voice/ /app/local-voice/
+COPY *.py ./
+USER node

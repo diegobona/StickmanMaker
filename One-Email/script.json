@@ -1,0 +1,60 @@
+{
+  "voice": "en-US-AndrewMultilingualNeural",
+  "rate": "+0%",
+  "leadSec": 0.15,
+  "tailSec": 1.03,
+  "lines": [
+    {
+      "text": "I had one email to write.",
+      "shot": 1
+    },
+    {
+      "text": "So naturally, I sorted my books by color.",
+      "shot": 2
+    },
+    {
+      "text": "I even watered the cactus.",
+      "shot": 3
+    },
+    {
+      "text": "It's plastic.",
+      "shot": 4
+    },
+    {
+      "text": "Three hours later, that little cursor was still blinking.",
+      "shot": 5
+    },
+    {
+      "text": "The hard part?",
+      "shot": 6
+    },
+    {
+      "text": "Asking my boss for a raise.",
+      "shot": 7
+    },
+    {
+      "text": "So I gave myself permission to write the worst first draft in history.",
+      "shot": 8
+    },
+    {
+      "text": "Dear boss, more money, please.",
+      "shot": 9
+    },
+    {
+      "text": "Terrible? Absolutely.",
+      "shot": 10
+    },
+    {
+      "text": "But I could edit that.",
+      "shot": 11
+    },
+    {
+      "text": "Ten minutes and six edits later, I hit send.",
+      "shot": 12
+    },
+    {
+      "text": "You can't edit a blank page.",
+      "shot": 13
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "ids": [
+    "classroom-day",
+    "train-station-night",
+    "gym-day",
+    "bakery-day",
+    "hospital-day",
+    "castle-night"
+  ],
+  "concurrency": 2,
+  "retries": 0,
+  "model": "gpt-image-2.5-1k",
+  "size": "941x1672",
+  "started": "2026-12-18T14:10:02.438Z"
+}

@@ -1,0 +1,21 @@
+{
+  "id": "hospital-day",
+  "attempts": 1,
+  "started": "2026-12-18T14:10:53.852Z",
+  "status": 200,
+  "hasReceipt": true,
+  "apiSeconds": 25.738,
+  "delivery": "url",
+  "host": "apioss3.sydney-ai.com",
+  "requestedSize": "941x1672",
+  "returnedSize": [
+    941,
+    1672
+  ],
+  "result": {
+    "id": "hospital-day",
+    "status": "unverified-host",
+    "slot": 1
+  },
+  "totalSeconds": 25.742
+}

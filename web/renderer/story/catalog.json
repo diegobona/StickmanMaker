@@ -1,0 +1,454 @@
+{
+  "objects": {
+    "bicycle": [
+      "bike",
+      "cycle",
+      "pushbike",
+      "road bike",
+      "mountain bike",
+      "bmx",
+      "bicycling",
+      "cycling"
+    ],
+    "motorcycle": [
+      "motorbike",
+      "motor bike"
+    ],
+    "kick-scooter": [
+      "scooter",
+      "push scooter"
+    ],
+    "motor-scooter": [
+      "moped",
+      "electric scooter",
+      "e scooter"
+    ],
+    "skateboard": [
+      "longboard",
+      "skating",
+      "skateboarding"
+    ],
+    "automobile": [
+      "car",
+      "sedan",
+      "van",
+      "vehicle"
+    ],
+    "delivery-truck": [
+      "truck",
+      "lorry"
+    ],
+    "airplane": [
+      "plane",
+      "jet",
+      "aircraft"
+    ],
+    "sailboat": [
+      "boat",
+      "yacht"
+    ],
+    "helicopter": [
+      "chopper"
+    ],
+    "locomotive": [
+      "locomotive"
+    ],
+    "mobile-phone": [
+      "cell phone",
+      "phone",
+      "cellphone",
+      "smartphone",
+      "mobile",
+      "notification",
+      "text message",
+      "message",
+      "voicemail",
+      "texting",
+      "inbox",
+      "screen time"
+    ],
+    "hot-beverage": [
+      "coffee",
+      "cup",
+      "mug",
+      "espresso",
+      "latte",
+      "cappuccino",
+      "coffee mug"
+    ],
+    "teacup-without-handle": [
+      "tea",
+      "teacup"
+    ],
+    "tumbler-glass": [
+      "water glass",
+      "glass"
+    ],
+    "alarm-clock": [
+      "clock",
+      "alarm",
+      "hour",
+      "minute",
+      "second",
+      "timer",
+      "deadline"
+    ],
+    "open-book": [
+      "book",
+      "chapter",
+      "novel",
+      "reading",
+      "page",
+      "textbook",
+      "story book"
+    ],
+    "potted-plant": [
+      "plant",
+      "seed",
+      "sprout",
+      "seedling"
+    ],
+    "sunflower": [
+      "flower",
+      "bloom"
+    ],
+    "deciduous-tree": [
+      "tree"
+    ],
+    "e-mail": [
+      "email",
+      "e mail"
+    ],
+    "laptop": [
+      "computer",
+      "pc",
+      "notebook computer",
+      "coding"
+    ],
+    "memo": [
+      "note",
+      "checklist",
+      "list"
+    ],
+    "notebook": [
+      "journal",
+      "diary",
+      "notepad"
+    ],
+    "tangerine": ["orange", "mandarin"],
+    "red-apple": [
+      "apple"
+    ],
+    "soccer-ball": [
+      "football",
+      "ball",
+      "soccer"
+    ],
+    "running-shoe": [
+      "shoe",
+      "sneaker"
+    ],
+    "money-bag": [
+      "money",
+      "cash",
+      "salary",
+      "saving",
+      "savings"
+    ],
+    "coin": [
+      "coin",
+      "penny",
+      "dollar"
+    ],
+    "credit-card": [
+      "card",
+      "debit card"
+    ],
+    "package": [
+      "box",
+      "parcel",
+      "gift box"
+    ],
+    "envelope": [
+      "letter",
+      "mail"
+    ],
+    "light-bulb": [
+      "lightbulb",
+      "bulb"
+    ],
+    "couch-and-lamp": [
+      "sofa",
+      "couch"
+    ],
+    "television": [
+      "tv"
+    ],
+    "headphone": [
+      "headset",
+      "earbud",
+      "headphones"
+    ],
+    "keyboard": [
+      "computer keyboard"
+    ],
+    "magnifying-glass-tilted-left": [
+      "magnifier",
+      "magnifying glass"
+    ],
+    "wastebasket": [
+      "trash can",
+      "bin"
+    ],
+    "trophy": [
+      "prize",
+      "award"
+    ],
+    "red-heart": [
+      "heart"
+    ],
+    "brain": [
+      "brain"
+    ],
+    "spiral-calendar": [
+      "schedule",
+      "weekday"
+    ],
+    "broom": [
+      "brush"
+    ],
+    "droplet": [
+      "water",
+      "raindrop"
+    ],
+    "globe-showing-americas": [
+      "earth",
+      "globe",
+      "planet"
+    ],
+    "locked": [
+      "padlock",
+      "lock"
+    ],
+    "ice-cube": [
+      "ice"
+    ],
+    "water-wave": [
+      "wave",
+      "ocean"
+    ],
+    "luggage": [
+      "suitcase"
+    ],
+    "mantelpiece-clock": [
+      "wall clock"
+    ],
+    "electric-plug": [
+      "charger",
+      "cable",
+      "power cord",
+      "power plug",
+      "cord"
+    ],
+    "backpack": [
+      "bag",
+      "rucksack",
+      "knapsack",
+      "schoolbag"
+    ],
+    "flowerpot": [
+      "flower pot",
+      "planter",
+      "pot"
+    ],
+    "desk": [
+      "table",
+      "counter",
+      "workbench"
+    ],
+    "drawer": [
+      "cabinet",
+      "dresser"
+    ],
+    "musical-note": [
+      "musical note"
+    ],
+    "battery": [
+      "batteries"
+    ],
+    "door": [
+      "doorway"
+    ],
+    "key": [
+      "keys",
+      "house key"
+    ],
+    "bed": [
+      "pillow"
+    ],
+    "chopsticks": [
+      "chopstick"
+    ],
+    "train": [
+      "railway"
+    ],
+    "camera": [
+      "photograph",
+      "photo"
+    ],
+    "bottle-with-popping-cork": [
+      "champagne"
+    ]
+  },
+  "rigs": {
+    "bicycle": {
+      "radius": 56,
+      "base": 212,
+      "seat": 141,
+      "bar": 155,
+      "pedal": true,
+      "deck": false,
+      "motor": false,
+      "tint": "#27b6a4"
+    },
+    "motorcycle": {
+      "radius": 48,
+      "base": 227,
+      "seat": 125,
+      "bar": 154,
+      "pedal": false,
+      "deck": false,
+      "motor": true,
+      "tint": "#ff7046"
+    },
+    "motor-scooter": {
+      "radius": 36,
+      "base": 194,
+      "seat": 128,
+      "bar": 159,
+      "pedal": false,
+      "deck": true,
+      "motor": true,
+      "tint": "#7699ff"
+    },
+    "kick-scooter": {
+      "radius": 23,
+      "base": 189,
+      "seat": 0,
+      "bar": 172,
+      "pedal": false,
+      "deck": true,
+      "motor": false,
+      "tint": "#ff6535"
+    },
+    "skateboard": {
+      "radius": 16,
+      "base": 145,
+      "seat": 0,
+      "bar": 0,
+      "pedal": false,
+      "deck": true,
+      "motor": false,
+      "tint": "#9a70df"
+    }
+  },
+  "types": {
+    "vehicle": "airplane train tram trolleybus bus minibus metro locomotive tractor monorail high-speed-train automobile taxi delivery-truck police-car racing-car ambulance helicopter ship ferry sailboat canoe motor-boat speedboat rocket",
+    "fixed": "door window house tent factory bank school hospital office-building bed desk bathtub ladder mountain bench stairs bridge-at-night park hotel cityscape castle deciduous-tree evergreen-tree fountain volcano sun moon earth fire sky water-wave cloud rainbow",
+    "sport": "tennis soccer-ball american-football baseball basketball volleyball softball rugby-football",
+    "writing": "pencil memo pen notebook spiral-notepad",
+    "reading": "open-book books blue-book green-book orange-book closed-book newspaper",
+    "time": "alarm-clock timer-clock stopwatch watch hourglass-not-done mantelpiece-clock",
+    "message": "mobile-phone telephone e-mail",
+    "plant": "potted-plant sunflower tulip seedling deciduous-tree",
+    "cup": "hot-beverage teacup-without-handle tumbler-glass glass-of-milk cup-with-straw",
+    "tech": "laptop keyboard desktop-computer computer-mouse",
+    "money": "money-bag coin dollar-banknote",
+    "calendar": "calendar spiral-calendar tear-off-calendar",
+    "instrument": "guitar banjo saxophone violin drum trumpet musical-keyboard flute accordion ukulele",
+    "container": "backpack handbag package luggage briefcase",
+    "furniture": "desk drawer window door chair bed",
+    "power": "electric-plug battery low-battery",
+    "liquid": "droplet",
+    "wearable": "running-shoe flat-shoe mans-shoe glasses",
+    "food": "red-apple banana pear peach bread sandwich hamburger pizza tangerine green-apple"
+  },
+  "actions": {
+    "reach": "reach grab pick take catch collect fetch retrieve",
+    "place": "put set lay place leave park stash deposit",
+    "release": "drop throw toss pass bounce kick launch shoot let",
+    "hold": "hold carry bring keep give move raise lift pull lower push",
+    "open": "open unlock unfold",
+    "close": "close shut lock fold",
+    "inspect": "look check examine inspect study find search see notice explore watch observe",
+    "use": "use play repair fix tune turn twist rotate build cook make brew charge light mix cut clean wash paint measure tap press plug pour practice strum fill connect",
+    "eat": "eat bite taste peel chew",
+    "drink": "sip drink swallow pour",
+    "read": "read reread learn",
+    "write": "write draw jot underline cross sign",
+    "work": "type code email send call reply text message scroll",
+    "move": "drive travel fly sail ride cycle pedal roll accelerate move scoot skate cruise glide",
+    "stop": "stop pause brake wait stand rest stationary freeze still",
+    "lean": "lean tilt tip wobble sway shift balance",
+    "steer": "steer swerve curve turn correct adjust redirect recover straighten",
+    "fall": "fall topple crash tumble slip collapse",
+    "run": "run jog sprint walk climb jump",
+    "breathe": "breathe inhale exhale breath breathing",
+    "think": "think consider imagine wonder guess remember reflect question ask",
+    "speak": "say chat speak explain talk tell",
+    "grow": "grow water bloom plant sprout",
+    "show": "show reveal present describe demonstrate",
+    "react": "react feel",
+    "compare": "compare weigh choose",
+    "rest": "sleep wake nap lie",
+    "celebrate": "celebrate win complete finish achieve succeed",
+    "struggle": "fail lose miss panic worry fear regret forget"
+  },
+  "settings": [
+    "room",
+    "outside",
+    "studio",
+    "night",
+    "kitchen",
+    "desk",
+    "road",
+    "sky",
+    "water"
+  ],
+  "expressions": [
+    "focused",
+    "smile",
+    "worried",
+    "scared",
+    "joy",
+    "o",
+    "dead",
+    "pain"
+  ],
+  "outcomes": [
+    "neutral",
+    "goal_missed",
+    "goal_met",
+    "negated",
+    "hypothetical"
+  ],
+  "directions": [
+    "none",
+    "left",
+    "right",
+    "up",
+    "down",
+    "center"
+  ],
+  "parts": {
+    "rig": "wheel tire tyre brake handlebar axle pedal saddle deck frame spoke grip",
+    "instrument": "string chord tune melody song note fret rhythm music",
+    "message": "screen button app alert text inbox notification",
+    "tech": "screen monitor trackpad",
+    "reading": "page cover spine paragraph sentence",
+    "plant": "soil root stem leaf petal bud",
+    "container": "pocket zipper flap",
+    "vehicle": "wheel wing engine rudder",
+    "cup": "rim handle"
+  }
+}

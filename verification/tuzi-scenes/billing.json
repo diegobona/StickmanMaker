@@ -1,0 +1,66 @@
+{
+  "model": "gpt-image-2.5-1k",
+  "rate": {
+    "quota_per_unit": 500000,
+    "usd_exchange_rate": 0.7
+  },
+  "checkedAt": "2026-12-18T14:12:01.688Z",
+  "items": [
+    {
+      "id": "classroom-day",
+      "matched": true,
+      "quota": 14286,
+      "billed": 1,
+      "charged": "charged",
+      "settled": "settled",
+      "cny": 0.0200004
+    },
+    {
+      "id": "train-station-night",
+      "matched": true,
+      "quota": 14286,
+      "billed": 1,
+      "charged": "charged",
+      "settled": "settled",
+      "cny": 0.0200004
+    },
+    {
+      "id": "gym-day",
+      "matched": true,
+      "quota": 14286,
+      "billed": 1,
+      "charged": "charged",
+      "settled": "settled",
+      "cny": 0.0200004
+    },
+    {
+      "id": "bakery-day",
+      "matched": true,
+      "quota": 14286,
+      "billed": 1,
+      "charged": "charged",
+      "settled": "settled",
+      "cny": 0.0200004
+    },
+    {
+      "id": "hospital-day",
+      "matched": true,
+      "quota": 14286,
+      "billed": 1,
+      "charged": "charged",
+      "settled": "settled",
+      "cny": 0.0200004
+    },
+    {
+      "id": "castle-night",
+      "matched": true,
+      "quota": 14286,
+      "billed": 1,
+      "charged": "charged",
+      "settled": "settled",
+      "cny": 0.0200004
+    }
+  ],
+  "totalQuota": 85716,
+  "totalCny": 0.1200024
+}

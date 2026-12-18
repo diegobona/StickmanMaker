@@ -1,0 +1,281 @@
+{
+  "version": "stickman.movie/v1",
+  "canvas": {
+    "width": 540,
+    "height": 960,
+    "fps": 30
+  },
+  "trimIdleTails": false,
+  "scenes": [
+    {
+      "id": "pose-0",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "type-at-desk",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pose-1",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "facepalm",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pose-2",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "cheer",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pose-3",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "think",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pose-4",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "idea",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pose-5",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "shrug",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pose-6",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "surprised",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pose-7",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "sad-slump",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pose-8",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "inspect-magnifier",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pose-9",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "point",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pose-10",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "hands-on-hips",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pose-11",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "check-watch",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pose-12",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "hold-pose",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pose-13",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "nervous-fidget",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pose-14",
+      "durationMs": 2600,
+      "groundY": 700,
+      "actors": [
+        {
+          "id": "hero",
+          "x": 270,
+          "scale": 2,
+          "actions": [
+            {
+              "action": "open-arms-welcome",
+              "durationMs": 2600
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

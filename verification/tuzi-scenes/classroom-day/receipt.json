@@ -1,0 +1,21 @@
+{
+  "id": "classroom-day",
+  "attempts": 1,
+  "started": "2026-12-18T14:10:02.441Z",
+  "status": 200,
+  "hasReceipt": true,
+  "apiSeconds": 24.882,
+  "delivery": "url",
+  "host": "apioss21.sydney-ai.com",
+  "requestedSize": "941x1672",
+  "returnedSize": [
+    941,
+    1672
+  ],
+  "result": {
+    "id": "classroom-day",
+    "status": "unverified-host",
+    "slot": 1
+  },
+  "totalSeconds": 24.922
+}

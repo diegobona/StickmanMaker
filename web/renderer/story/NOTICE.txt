@@ -1,0 +1,4 @@
+Prop art from Microsoft Fluent UI Emoji, flat variants. Copyright (c) Microsoft Corporation. MIT. See FLUENT-LICENSE.txt.
+https://github.com/microsoft/fluentui-emoji
+Source package @iconify-json/fluent-emoji-flat 1.2.6 via npm. SHA256 7d064769dee690815f823bc5bcc511d957198caf9f5edd8dd9c1aa48a6aeb175.
+Subset of 799 SVG bodies. No people used for the lead character.

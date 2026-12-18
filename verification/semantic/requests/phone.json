@@ -1,0 +1,133 @@
+{
+  "hash": "657426ca9ce68d47c482d9083d5fd2fdd4196aa762613186a5b5db189a44aa8b",
+  "version": "semantic-v2",
+  "model": "deepseek-flash",
+  "ms": 1432,
+  "usage": {
+    "input": 1028,
+    "output": 454,
+    "hit": 512
+  },
+  "beats": [
+    {
+      "start": 0,
+      "cue": 3,
+      "ref": 6,
+      "object": "phone",
+      "action": "reach",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "room",
+      "camera": "close"
+    },
+    {
+      "start": 7,
+      "cue": 10,
+      "ref": 12,
+      "object": "floor",
+      "action": "move",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "down",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 13,
+      "cue": 15,
+      "ref": 6,
+      "object": "phone",
+      "action": "inspect",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "room",
+      "camera": "close"
+    },
+    {
+      "start": 20,
+      "cue": 24,
+      "ref": 6,
+      "object": "phone",
+      "action": "place",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "kitchen",
+      "camera": "medium"
+    },
+    {
+      "start": 27,
+      "cue": 28,
+      "ref": 6,
+      "object": "phone",
+      "action": "place",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "kitchen",
+      "camera": "medium"
+    },
+    {
+      "start": 34,
+      "cue": 37,
+      "ref": -1,
+      "object": "",
+      "action": "move",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "up",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 39,
+      "cue": 39,
+      "ref": 41,
+      "object": "window",
+      "action": "open",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "room",
+      "camera": "medium"
+    },
+    {
+      "start": 43,
+      "cue": 43,
+      "ref": 44,
+      "object": "coffee",
+      "action": "use",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "kitchen",
+      "camera": "medium"
+    },
+    {
+      "start": 45,
+      "cue": 46,
+      "ref": 6,
+      "object": "phone",
+      "action": "inspect",
+      "expression": "focused",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "kitchen",
+      "camera": "close"
+    },
+    {
+      "start": 53,
+      "cue": 57,
+      "ref": -1,
+      "object": "",
+      "action": "think",
+      "expression": "smile",
+      "outcome": "neutral",
+      "direction": "none",
+      "setting": "kitchen",
+      "camera": "medium"
+    }
+  ]
+}

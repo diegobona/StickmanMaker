@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "startWord": 9,
+  "endWord": 15,
+  "outcome": "goal_missed",
+  "scene": "sad",
+  "cast": [
+    {
+      "role": "lead",
+      "action": "sad-slump",
+      "expression": "worried"
+    }
+  ],
+  "background": {
+    "source": "library",
+    "description": "Quiet reading corner, morning light."
+  },
+  "camera": "medium",
+  "transition": "cut"
+}
