@@ -1,0 +1,55 @@
+{
+  "version": "semantic-v4",
+  "maxBeats": 24,
+  "maxGlossWords": 160,
+  "maxClauseLength": 360,
+  "objectPattern": "[A-Za-z]+(?:[ -][A-Za-z]+)*",
+  "objectLimit": 40,
+  "glossPattern": "[A-Za-z0-9 .,?!'\"-]+",
+  "catalogEnums": {
+    "action": "actions",
+    "expression": "expressions",
+    "outcome": "outcomes",
+    "direction": "directions",
+    "setting": "settings"
+  },
+  "camera": [
+    "wide",
+    "medium",
+    "close"
+  ],
+  "mode": [
+    "narration",
+    "memory",
+    "message",
+    "dialogue"
+  ],
+  "recipients": {
+    "lead": [
+      "none",
+      "guest"
+    ],
+    "guest": [
+      "none",
+      "lead"
+    ],
+    "both": [
+      "none"
+    ]
+  },
+  "example": {
+    "start": 0,
+    "cue": 1,
+    "object": "guitar",
+    "ref": 3,
+    "action": "hold",
+    "expression": "focused",
+    "outcome": "neutral",
+    "direction": "none",
+    "setting": "room",
+    "camera": "medium",
+    "actor": "lead",
+    "recipient": "none",
+    "mode": "narration"
+  }
+}

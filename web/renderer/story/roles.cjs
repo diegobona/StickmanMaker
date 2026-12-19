@@ -29,6 +29,15 @@ function castDirection(shot,d,prev){
  }
  d.walking=d.duo&&['move','run'].includes(a)
  d.speaker=chat?shot.speaker:d.song!==undefined?who:''
+ // A witness is not a second copy of the action. Keep the original gesture,
+ // prop trajectory and contact points on the performer.
+ if(local&&!chat&&!d.duo&&!d.exchange&&!d.pass&&!shot.visitor&&!shot.layout&&
+    shot.kind!=='rig'&&who!=='both'&&['guest','lead'].includes(shot.observer)&&shot.observer!==who){
+  d.observer=shot.observer
+  d.join=false
+  d.insert=''
+  d.view='wide'
+ }
  d.chorus=together&&d.song!==undefined
  d.laugh=/\b(laugh(?:ed|ing)?|giggle(?:d)?|chuckle(?:d)?)\b/i.test(shot.text)&&
    !['hypothetical','negated'].includes(shot.outcome)?who:''

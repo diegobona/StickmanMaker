@@ -1,8 +1,9 @@
 import {digest,hex,sql,type Database} from '../commerce/db.ts'
-import {descriptions,endpoint,generate,model,size,valid,type Evidence} from './images.ts'
+import {descriptions,endpoint,generate,model,propPrompt,size,valid,type Evidence} from './images.ts'
 
 export type ImageEnv = {
  STICKMAN_IMAGE_ENABLED?:string
+ STICKMAN_PROP_ENABLED?:string
  STICKMAN_IMAGE_BASE_URL?:string
  STICKMAN_IMAGE_MODEL?:string
  STICKMAN_IMAGE_SIZE?:string
@@ -33,11 +34,11 @@ async function reserve(ctx:Run,plate:string,hash:string){
 }
 
 const sharedPath=(hash:string,sha:string)=>'library/scenes/'+hash+'/'+sha+'.img'
-async function verified(ctx:Run,path:string,sha:string){
+async function verified(ctx:Run,path:string,sha:string,prop=false){
  const obj=await ctx.bucket.get(path)
  if(!obj||obj.size>8388608)return null
  const data=await obj.arrayBuffer()
- if(await checksum(data)!==sha||!valid(new Uint8Array(data)))return null
+ if(await checksum(data)!==sha||!valid(new Uint8Array(data),prop))return null
  return data
 }
 // Publish only template-derived plates that decoded and appeared in an actual render.
@@ -61,10 +62,17 @@ export async function publishScenes(ctx:Run,entries:Entry[],used:string[]){
  }
 }
 
-async function cached(ctx:Run,hash:string){
+async function cached(ctx:Run,hash:string,prop=false){
  const row=await sql(ctx.db,'SELECT content_hash AS sha FROM sm_image_cache WHERE account_id=? AND prompt_hash=?',ctx.owner,hash).first<{sha:string}>()
  if(!row)return
- return verified(ctx,cachePath(ctx.owner,hash,row.sha),row.sha)
+ return verified(ctx,cachePath(ctx.owner,hash,row.sha),row.sha,prop)
+}
+async function upload(ctx:Run,plate:string,image:ArrayBuffer,prop:boolean){
+ for(let start=0;start<image.byteLength;start+=4194304){
+  await ctx.call(plate+'.img','PUT',image.slice(start,start+4194304),start)
+ }
+ // Validate the actual alpha mask before committing a new private cache entry.
+ if(prop)try{await ctx.call(plate+'.check','POST')}catch{throw Error('invalid')}
 }
 async function acquire(ctx:Run,plate:string,hash:string,prompt:string,key:string,timeout:number){
  const {db,id,owner,attempt}=ctx
@@ -72,14 +80,16 @@ async function acquire(ctx:Run,plate:string,hash:string,prompt:string,key:string
  let state='unavailable',image:ArrayBuffer|undefined
  try{
   const bytes=await generate({key,inline:true},prompt,ctx.send??fetch,evidence,timeout)
-  if(!valid(bytes)){
+  const prop=plate.startsWith('prop-')
+  if(!valid(bytes,prop)){
    // Log dimensions only. Do not retain rejected assets, prompts or provider URLs.
    const header=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength)
    const png=bytes.length>=24&&header.getUint32(0)===0x89504e47
-   console.warn('Invalid background',plate,bytes.length,png?[header.getUint32(16),header.getUint32(20)]:[])
+   console.warn('Invalid asset',prop?'prop':plate,bytes.length,png?[header.getUint32(16),header.getUint32(20)]:[])
    throw Error('invalid')
   }
   const data=bytes.buffer
+  if(prop)await upload(ctx,plate,data,true)
   const sha=await checksum(data)
   await ctx.bucket.put(cachePath(owner,hash,sha),data)
   const stored=await sql(db,`INSERT INTO sm_image_cache(account_id,prompt_hash,content_hash)
@@ -106,8 +116,10 @@ export async function prepareScenes(ctx:Run){
  const {call,db,id,owner,attempt,env}=ctx
  const until=Date.now()+180000
  const result:Entry[]=[]
- const inventory=await (await call('backdrops','POST')).json() as {requested:string[];missing:string[]}
- const {requested,missing}=inventory
+ const inventory=await (await call('backdrops','POST')).json() as {requested:string[];missing:string[];props?:string[]}
+ const {requested,missing,props=[]}=inventory
+ if(!Array.isArray(props)||props.length>6||new Set(props).size!==props.length||
+    props.some(k=>typeof k!=='string'||!/^prop-[a-z]{3,24}(?:-[a-z]{3,24})?$/.test(k)))throw Error('prop_inventory')
  if(!Array.isArray(requested)||!Array.isArray(missing)||requested.length>descriptions.size||
     new Set(requested).size!==requested.length||requested.some(x=>!descriptions.has(x))||
     missing.some(x=>!requested.slice(0,6).includes(x)))throw Error('inventory')
@@ -123,34 +135,43 @@ export async function prepareScenes(ctx:Run){
   if(!missing.includes(plate))result.push({plate,source:i<6?'library':'limit'})
  }
  async function fill(plate:string):Promise<Entry>{
-  const prompt=descriptions.get(plate)!
+  const prop=props.includes(plate)
+  const prompt=prop?propPrompt(plate):descriptions.get(plate)!
   const hash=await digest(JSON.stringify([model,size,prompt]))
-  const shared=await sql(db,'SELECT content_hash AS sha FROM sm_scene_library WHERE prompt_hash=?',hash).first<{sha:string}>()
+  const shared=prop?null:await sql(db,'SELECT content_hash AS sha FROM sm_scene_library WHERE prompt_hash=?',hash).first<{sha:string}>()
   let image=shared?await verified(ctx,sharedPath(hash,shared.sha),shared.sha):undefined
   let source=image?'shared':'cache'
-  image??=await cached(ctx,hash)
+  image??=await cached(ctx,hash,prop)
   if(image===null||(!image&&shared))return {plate,source:'corrupt'}
   if(!image){
-   if(!enabled||!key)return {plate,source:'disabled'}
+   if(!enabled||!key||(prop&&env.STICKMAN_PROP_ENABLED!=='true'))return {plate,source:'disabled'}
    const remaining=until-Date.now()
    if(remaining<1000)return {plate,source:'deadline'}
-   if(!await reserve(ctx,plate,hash))return {plate,source:'already_attempted'}
+   if(!await reserve(ctx,plate,hash)){
+    const count=await sql(db,'SELECT count(*) AS n FROM sm_image_attempts WHERE job_id=? AND account_id=?',id,owner).first<{n:number}>()
+    return {plate,source:count?.n===6?'limit':'already_attempted'}
+   }
    const delivery=await acquire(ctx,plate,hash,prompt,key,Math.min(remaining,120000))
    if(!delivery.image)return {plate,source:delivery.state}
    image=delivery.image
    source='generated'
   }
-  for(let start=0;start<image.byteLength;start+=4194304){
-   await call(plate+'.img','PUT',image.slice(start,start+4194304),start)
-  }
+  if(!prop||source!=='generated')await upload(ctx,plate,image,prop)
   return {plate,source,hash}
  }
- const work=async()=>{
-  while(queue.length){
-   const plate=queue.shift()!
+ const work=async(batch:string[])=>{
+  while(batch.length){
+   const plate=batch.shift()!
    try{result.push(await fill(plate))}catch{result.push({plate,source:'fallback'})}
   }
  }
- await Promise.all([work(),work()])
- return result.sort((a,b)=>requested.indexOf(a.plate)-requested.indexOf(b.plate))
+ if(props.length){
+  const foreground=[...props]
+  await Promise.all([work(foreground),work(foreground)])
+  const status=Object.fromEntries(result.filter(e=>props.includes(e.plate)).map(e=>[e.plate,e.source]))
+  await call('props.json','PUT',new TextEncoder().encode(JSON.stringify(status)).buffer)
+ }
+ await Promise.all([work(queue),work(queue)])
+ const order=[...props,...requested]
+ return result.sort((a,b)=>order.indexOf(a.plate)-order.indexOf(b.plate))
 }

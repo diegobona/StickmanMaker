@@ -116,7 +116,7 @@ function portraitWide(d){
     poseCamera(x-49,488,.66,.08,true)
     fixtureGrip(role,4,hands[0]);fixtureGrip(role,6,hands[1])
    }
-   hands.forEach((v,i)=>povPalm(v,role,photographer?-1.1:(i?2.9:-2.83),.68))
+   hands.forEach((v,i)=>{povPalm(v,role,photographer?-1.1:(i?2.9:-2.83),.68)})
   }
   // Foreground light-stand and cable give a near plane for the dolly.
   const pole=16-27*step

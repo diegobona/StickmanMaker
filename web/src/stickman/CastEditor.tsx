@@ -113,12 +113,21 @@ export function CastEditor({
             checked={draft.dialogue}
             onChange={(e) => change({ ...draft, dialogue: e.target.checked })}
           />{' '}
-          在双人交谈的镜头中加入配角
+          启用配角和双人对白
         </label>
         <div>
           <label>
-            英文旁白{' '}
-            <select value={draft.voice} onChange={(e) => change({ ...draft, voice: e.target.value })}>
+            旁白与主角{' '}
+            <select
+              value={draft.voice}
+              onChange={(e) =>
+                change({
+                  ...draft,
+                  voice: e.target.value,
+                  guestVoice: draft.guestVoice === e.target.value ? draft.voice : draft.guestVoice,
+                })
+              }
+            >
               {Object.entries(catalog.voices).map(([id, name]) => (
                 <option key={id} value={id}>
                   {name}
@@ -126,6 +135,24 @@ export function CastEditor({
               ))}
             </select>
           </label>
+          {draft.dialogue && (
+            <label>
+              配角音色{' '}
+              <select
+                value={draft.guestVoice ?? ''}
+                onChange={(e) => change({ ...draft, guestVoice: e.target.value || undefined })}
+              >
+                <option value="">自动搭配</option>
+                {Object.entries(catalog.voices)
+                  .filter(([id]) => id !== draft.voice)
+                  .map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
           <button type="button" disabled={!dirty} onClick={save}>
             保存为默认角色
           </button>
@@ -135,7 +162,7 @@ export function CastEditor({
             </button>
           )}
         </div>
-        <small>新视频沿用保存的版本。已提交的视频保持原样。双人场景使用同一位旁白。</small>
+        <small>已提交的视频保留当时的角色与音色。中文使用对应的普通话音色。</small>
       </fieldset>
     </details>
   )

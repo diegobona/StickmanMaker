@@ -26,6 +26,56 @@ def render_motion_audio(plan):
         pan = x * .7 + .15 if not impact else np.full(count,.62)
         fx[left:left+count] += signal[:,None] * np.sqrt(np.stack([1-pan,pan],axis=1))
 
+    from .prop_state import SPECIAL
+    if not any(plan.get(k) for k in SPECIAL):
+        # Ordinary action direction has the same physical clock as the prop rig.
+        # Keep the transition bus and layer footsteps, handovers and impacts.
+        for e in plan.get('cameraTrack',[]):
+            if e['kind']=='drop':
+                for cue in (e['form'],e['change']):
+                    if cue is not None:
+                        for n in range(5):play(cue+.10*n,.13,.037,904,343,True)
+                for trial in e['trials']:
+                    for hit in trial['land']:play(hit,.18,.065,238,86,True)
+            elif e['kind']=='section':
+                play(e['sink']+.32,.81,.034,292,166)
+                if e['air'] is not None:
+                    for n in range(7):play(e['air']+.165*n,.14,.036,341+n*31,793,True)
+                if e['water'] is not None:play(e['water'],.91,.048,426,173)
+            elif e['kind']=='subjective':
+                play(max(e['receive'] or e['give']+.7,e['give']+.48),.17,.054,623,342,True)
+            elif e['kind'] in ('photo','playback'):
+                play(e.get('snap',e.get('record')),.14,.055,822,220,True)
+                play(e['play'],.12,.042,426,672,True)
+        for shot in plan['shots']:
+            if 'coverage' in shot or shot.get('outcome') == 'negated':
+                continue
+            if shot['action'] in ('move','run') and not shot.get('handling'):
+                for at in np.arange(shot['at']+.18,shot['end']-.08,.29 if shot['action']=='run' else .44):
+                    play(at,.12,.049,143,66,True)
+            for event in shot.get('handling',{}).get('events',[]):
+                kind = event['kind']
+                at = event['at']
+                span = event['end']-at
+                if kind in ('release','place','store','sit','close','unpack'):
+                    play(at+.78*span,.16,.095,226,76,True)
+                elif kind in ('shake','wave','spin'):
+                    for n in range(4 if kind=='shake' else 2):
+                        play(at+(.27+n*(.13 if kind=='shake' else .26))*span,.13,.055,640,271,kind=='shake')
+                elif kind in ('fold','tear','unfold','crumple'):
+                    for h in range(4):
+                        play(at+(.28+.1*h)*span,.11,.043,827,328,True)
+                else:
+                    play(at+.42*span,.18,.056,258,576)
+        music,_ = sf.read('music.wav')
+        fx = old+fx
+        if plan.get('actionOnly'):
+            from .action_audio import master
+            master(plan,rate,None,music,fx,np.arange(len(fx))/rate,plan['seconds'])
+        else:
+            sf.write('foley.wav',fx,rate,subtype='PCM_24')
+            sf.write('sound.wav',mix+.92*(fx-old),rate,subtype='FLOAT')
+        return
     if plan.get('pov',{}).get('mode')=='hatch':
         from .hatch_audio import score_hatch
         score_hatch(plan,rate,play,fx)

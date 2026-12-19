@@ -21,6 +21,9 @@ let calls=0
 for(const filename of (await readdir(dir)).filter(f=>f.endsWith('.json'))){
   const r=JSON.parse(await readFile(dir+filename,'utf8'))
   const text=(await readFile('../verification/scripts/'+filename.slice(0,-5)+'.txt','utf8')).trim()
+  // Ten-key archived responses still load. Live requests require all roles.
+  assert.deepEqual(validateBeats({beats:r.beats},text.split(/\s+/).length),r.beats)
+  const modern=r.beats.map(b=>({...b,actor:'lead',recipient:'none',mode:'narration'}))
   assert.equal(createHash('sha256').update(text).digest('hex'),r.hash)
   const fake=async (url,args)=>{
     calls++
@@ -30,10 +33,10 @@ for(const filename of (await readdir(dir)).filter(f=>f.endsWith('.json'))){
     const {words}=JSON.parse(data.messages[1].content)
     assert.deepEqual(words,text.split(/\s+/).map((x,i)=>[i,x]))
     assert(!args.body.includes('test-placeholder-only'))
-    return Response.json({choices:[{message:{content:JSON.stringify({beats:r.beats})}}]})
+    return Response.json({choices:[{message:{content:JSON.stringify({beats:modern})}}]})
   }
   const plan=await requestPlan(config,text,fake)
-  assert.deepEqual(plan.beats,r.beats)
+  assert.deepEqual(plan.beats,modern)
   const cast=r.beats.map(b=>({...b,actor:'guest',recipient:'lead',mode:'dialogue'}))
   assert.deepEqual(validateBeats({beats:cast},text.split(/\s+/).length),cast)
   for(const change of [{actor:'other'},{recipient:'guest'},{actor:'both'},{mode:'unknown'},{role:'speaker'}]){

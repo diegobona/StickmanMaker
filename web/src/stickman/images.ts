@@ -13,6 +13,19 @@ const assetOrigins = new Set([
 export const model = 'gpt-image-2.5-1k'
 export const size = '941x1672'
 
+// Private cutouts are never inserted into the public background catalogue.
+// The renderer supplies only normalized, unquoted common nouns.
+export function propPrompt(key: string) {
+  if (!/^prop-[a-z]{3,24}(?:-[a-z]{3,24})?$/.test(key)) throw Error('invalid_prop')
+  const noun = key.slice(5).replace('-', ' ')
+  return 'Draw one isolated ' + noun + ' as a small recognizable prop for 2D cel animation. ' +
+    'Centered, front three-quarter view, upright. One whole object, compact silhouette with a thick closed dark navy outline. ' +
+    'Bold flat shapes, bright warm amber, coral and turquoise colors, sparse cream highlights. ' +
+    'Solid pure white (#FFFFFF) blank background, completely white corners and margins. ' +
+    'Fill 75 percent of the width while leaving clear white space on ALL sides. ' +
+    'No scene, people, hands, shadows, floor, gradients, reflections, text, labels, numbers, logo, watermark, frame, or second object.'
+}
+
 
 for (const [name, place] of Object.entries(places)) {
   const skyline = name === 'island coast' || name === 'lake shore'
@@ -53,18 +66,21 @@ async function bytes(response:Response,limit:number){
  return out
 }
 
-export function valid(b:Uint8Array){
+export function valid(b:Uint8Array,prop=false){
  if(b.length<32||b.length>maxSize)return false
+ // Some PNG providers round an odd width to the adjacent even pixel.
+ // A cropped prop tolerates that. Background projection still requires an exact size.
+ const dimensions=(w:number,h:number)=>h===1672&&(w===941||prop&&Math.abs(w-941)===1)
  const v=new DataView(b.buffer,b.byteOffset,b.byteLength)
  if(v.getUint32(0)===0x89504e47&&v.getUint32(4)===0x0d0a1a0a){
-  return v.getUint32(8)===13&&v.getUint32(12)===0x49484452&&v.getUint32(16)===941&&
-  v.getUint32(20)===1672&&v.getUint32(b.length-8)===0x49454e44
+  return v.getUint32(8)===13&&v.getUint32(12)===0x49484452&&dimensions(v.getUint32(16),v.getUint32(20))&&
+  v.getUint32(b.length-8)===0x49454e44
  }
  if(v.getUint16(0)!==0xffd8||v.getUint16(b.length-2)!==0xffd9)return false
  for(let pos=2;pos+9<b.length&&b[pos]===255;){
   const marker=b[pos+1],len=v.getUint16(pos+2)
   if(len<2||pos+len+2>b.length)return false
-  if([192,193,194].includes(marker))return v.getUint16(pos+5)===1672&&v.getUint16(pos+7)===941
+  if([192,193,194].includes(marker))return dimensions(v.getUint16(pos+7),v.getUint16(pos+5))
   pos+=len+2
  }
  return false

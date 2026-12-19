@@ -32,6 +32,10 @@ function workPose({x=164,y=651,z=1.26,hand,other=null,lean=0,dip=0,eye=.66,expre
  lean+=-4.4*effort+3.2*settle
  dip+=3.7*effort-2*settle
  let hipX=x+lean*.18,hipY=y-z*141+dip*.36+seated*24
+ if(setup().siteSeat&&seated){
+  hipY=y-z*141+35
+  layer(x-270,0,0,1,()=>propSeat(hipY+5,y))
+ }
  j[1]=[hipX,hipY]
  placeLegs(j,x,y,z)
  if(seated>0){
@@ -64,19 +68,31 @@ function workPose({x=164,y=651,z=1.26,hand,other=null,lean=0,dip=0,eye=.66,expre
  if(seated===0)checkFeet(y)
  return j
 }
+function observeAction(render){
+ const d=setup(),respond=smooth(go(t,q.cue,q.cue+.36))
+ const j=motion('hold-pose',u)
+ shadow(81,657,70)
+ layer(81,651,0,.97,()=>actor(j,'focused',{guest:d.observer==='guest',talk:false,
+   look:.81,down:.1+.32*respond,angle:.045+.055*respond}))
+ // Apply one transform to both the reaching hand and the held object.
+ layer(137,651,0,.74,()=>{c.translate(0,-651);render()})
+ const stats=currentStats()
+ stats.observerFrames=(stats.observerFrames||0)+1
+}
 function frameScene(render){
  const d=setup()
- const [zoom,cx,cy]=d.camera
+ const [zoom,cx,cy]=d.observer?[1,270,405]:d.camera
  const push=zoom>1?.036*(d.join?1:smooth(u)):0
  layer(270,405,0,zoom+push,()=>{
   c.translate(-cx,-cy)
   scenery()
-  render()
-  if(q.mode==='memory')memoryFrame()
+  if(d.observer)observeAction(render)
+  else render()
+  if(q.mode==='memory'||d.site?.plane==='imagined')memoryFrame()
  })
  nearPlane()
 }
-function walkCycle(x,y,z,travel,phase,dir,obj,guest){
+function walkCycle(x,y,z,travel,phase,dir,obj,guest,portable=null){
  const stride=116,steps=travel/stride
  const j=leadPose(x,y,z),swing=sin(steps*PI)
  j[1]=[x,y-127*z+abs(swing)*7];j[2]=[x+15,y-215*z+abs(swing)*7]
@@ -94,6 +110,15 @@ function walkCycle(x,y,z,travel,phase,dir,obj,guest){
  }
  shadow(x,y+4,90*z)
  putActor(j,z,q.expression,{guest,angle:.08+.035*sin(steps*TAU),look:.86})
+ if(portable){
+  const [w,h]=heldShape(portable),[hx,hy]=j[6],angle=.16*swing
+  const center=offsetAt(hx,hy,.64*w,-2,angle)
+  paintPortable({...portable,w,h,x:center[0],y:center[1],angle,scale:1,
+    fold:+(portable.form==='folded'),crush:+(portable.form==='crumpled'),split:+(portable.form==='torn')})
+  handFront(j[6],angle)
+  checkGrip(offsetAt(...center,-.64*w,2,angle))
+  sampleObject(...center,center[1]+h)
+ }
  if(obj){
   const angle=.23*swing,grip=measureProp(obj).grip
   const center=offsetAt(...j[6],-grip[0],-grip[1],angle)
@@ -113,6 +138,10 @@ function freeGesture(){
  const recovering=d.shared&&directions[index-1].action==='breathe'&&a==='inspect'&&q.outcome==='neutral'
  const m=d.laugh==='lead'?'joy':d.relief||singing||d.laugh?'smile':d.nervous?'worried':recovering?'focused':q.expression
  drawRestingProps(d)
+ if(d.siteSeat){
+  workPose({x:166,seated:1,hand:[238,467+4*sin(t*2)],other:[163,488],lean:7,eye:.78})
+  return
+ }
  if(a==='move'&&q.direction==='up'){
   const up=smooth(r),x=164+53*up
   workPose({x,z:1.22,hand:[239+16*up,515-34*up],other:[119+54*up,510-38*up],

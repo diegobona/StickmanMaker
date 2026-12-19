@@ -7,7 +7,7 @@ import { create } from '../src/stickman/create.ts'
 import { processStickman, stickmanHttp, sweepJobs } from '../src/stickman/service.ts'
 import { availableCredits } from '../src/commerce/tasks.ts'
 const f = fixture()
-for (const file of ['0009_stickman', '0010_local_generation', '0011_stages','0012_backdrops','0013_scene_library']) {
+for (const file of ['0009_stickman', '0010_local_generation', '0011_stages','0012_backdrops','0013_scene_library','0014_delivery', '0015_writing']) {
   f.sqlite.exec(await readFile('commerce/migrations/' + file + '.sql', 'utf8'))
 }
 const { context, cookie } = await seedIdentity(f.sqlite, 'recovery')
@@ -32,6 +32,7 @@ const cache = new Map()
 const put = async (key, v) => cache.set(key, new Uint8Array(await new Response(v).arrayBuffer()))
 const stats = { speech: 0, render: 0, acks: 0, retries: 0, planner: 0 }
 const recorded = JSON.parse(await readFile('../verification/semantic/requests/phone.json', 'utf8'))
+recorded.beats = recorded.beats.map(beat => ({ ...beat, actor:'lead', recipient:'none', mode:'narration' }))
 const realFetch = globalThis.fetch
 globalThis.fetch = async (url, init) => {
   assert.equal(url, 'https://api.deepseek.com/chat/completions')
@@ -49,7 +50,12 @@ const stub = {
       const source = await req.text()
       assert(!source.includes('offline-only'))
       speechInput = JSON.parse(source)
-      assert.deepEqual(speechInput.storyboard.beats, recorded.beats)
+      assert.equal(speechInput.storyboard, undefined)
+      assert.equal(stats.planner, 0)
+    }
+    if (name === 'storyboard.json' && req.method === 'PUT') {
+      assert.equal(stats.speech, 1)
+      assert.deepEqual((await req.json()).beats, recorded.beats)
     }
     if (name === 'backdrops') return Response.json({requested:[],missing:[]})
     if (name === 'report.json') {
@@ -141,7 +147,6 @@ await consume(ticket, 4)
 assert.equal(inspect().state, 'ready')
 assert.equal(stats.planner, 1)
 assert(speechInput)
-globalThis.fetch=realFetch
 assert.equal(stats.speech, 1)
 assert.equal(stats.render, 1)
 assert.equal(stats.retries, 2)
@@ -162,8 +167,34 @@ try {
 } finally {
   Date.now = time
 }
+// Missing translation, unavailable provider or a lost initial lease must
+// not trigger rendering, retry billing or a second model request.
+for (const mode of ['missing','disabled','lease']) {
+  const zh='我站在门口等朋友。她把书放在桌上。'.repeat(7)
+  const job=await create(f.db,context,new Request(origin+'/api/stickman/create',{
+    method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},
+    body:JSON.stringify({text:zh}),
+  }))
+  if(mode==='lease') f.sqlite.prepare('UPDATE sm_jobs SET tries=1 WHERE id=?').run(job.id)
+  env.STICKMAN_LLM_ENABLED=mode==='disabled'?'false':'true'
+  globalThis.fetch=async()=>{
+    stats.planner++
+    return Response.json({choices:[{message:{content:'{"lines":{"0":"Wait."}}'}}]})
+  }
+  const msg={id:job.id,version:1}
+  await consume(msg,1)
+  await consume(msg,2)
+  const row=f.sqlite.prepare('SELECT state,error FROM sm_jobs WHERE id=?').get(job.id)
+  assert.equal(row.state,'failed')
+  assert.equal(row.error,mode==='missing'?'invalid_gloss':'gloss_unavailable')
+  assert.equal(stats.planner,2)
+  assert.equal(stats.speech,2)
+  assert.equal(await balance(),870)
+}
+globalThis.fetch=realFetch
+assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM starter_tasks WHERE state='released'").get().n,3)
 console.log(
-  'PASS: concurrent duplicate requests, two interruptions, stale lease, duplicate delivery, one debit, real signed URL expiry',
+  'PASS: duplicate deliveries, interruptions, stale leases, one debit, signed URL expiry and three Mandarin releases before rendering',
   stats,
 )
 f.sqlite.close()

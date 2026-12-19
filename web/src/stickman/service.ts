@@ -4,9 +4,11 @@ import { bytes, hex, mac, now, same, CommerceError, sql, type Database } from '.
 import { bindEnvironment, localPreview } from '../commerce/worker.ts'
 import { availableCredits } from '../commerce/tasks.ts'
 import { fromRow, latestCast, saveCast } from './cast.ts'
+import { parseScript } from './script.ts'
+import { writeDraft, writerAvailable } from './writing.ts'
 import { create } from './create.ts'
 import { prepareScenes, publishScenes, type ImageEnv } from './backdrops.ts'
-import { requestPlan, type DirectorEnv } from './director.ts'
+import { chineseClauses, requestPlan, type DirectorEnv } from './director.ts'
 
 type BlobData = {
   size: number
@@ -53,6 +55,7 @@ const idPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const prefix = '/api/stickman/'
 const active = `FROM sm_jobs j JOIN sm_revisions r ON r.id=j.revision_id AND r.account_id=j.account_id
   JOIN sm_projects p ON p.id=r.project_id AND p.account_id=j.account_id
+  LEFT JOIN sm_writing w ON w.account_id=r.account_id AND w.id=r.writing_id
   WHERE p.deleted IS NULL AND j.account_id=?`
 
 export async function stickmanHttp(request: Request, env: Env) {
@@ -70,7 +73,8 @@ export async function stickmanHttp(request: Request, env: Env) {
     const owner = scope.accountId
     if (route === 'balance' && request.method === 'GET') {
       const amount = await availableCredits(db, scope)
-      return json({ seconds: amount?.units ?? 0, voice: env.STICKMAN_VOICE, localPlanner: env.STICKMAN_LLM_ENABLED !== 'true' })
+      return json({ seconds: amount?.units ?? 0, voice: env.STICKMAN_VOICE, localPlanner: !writerAvailable(env),
+        images: env.STICKMAN_IMAGE_ENABLED === 'true', propImages: env.STICKMAN_PROP_ENABLED === 'true' })
     }
     if (request.method === 'POST' && request.headers.get('origin') !== url.origin) return missing()
     if (route === 'characters' && scope.role === 'owner' && localPreview(request, env)) {
@@ -78,12 +82,13 @@ export async function stickmanHttp(request: Request, env: Env) {
       if (request.method === 'POST') return json(await saveCast(db, scope, request))
     }
     if (
-      route === 'create' &&
+      (route === 'create' || route === 'write') &&
       request.method === 'POST' &&
       localPreview(request, env) &&
       env.STICKMAN_VOICE === 'af_heart'
     ) {
       if (scope.role !== 'owner') return missing()
+      if (route === 'write') return json(await writeDraft(db, scope, request, env))
       const task = await create(db, scope, request)
       if (task.state === 'queued') await env.STICKMAN_QUEUE.send({ id: task.id, version: 1 }).catch(() => {})
       return json(task, task.created ? 202 : 200)
@@ -146,7 +151,7 @@ export async function stickmanHttp(request: Request, env: Env) {
             owner,
             text.slice(0, 70),
           ),
-          sql(db, "INSERT INTO sm_revisions VALUES (?,?,?,1,?,'default',1)", rev, owner, project, text),
+          sql(db, "INSERT INTO sm_revisions (id,account_id,project_id,version,script,character_id,character_version) VALUES (?,?,?,1,?,'default',1)", rev, owner, project, text),
           sql(
             db,
             "INSERT INTO sm_jobs (id,account_id,revision_id,kind,version,state) VALUES (?,?,?,'stickman',1,'queued')",
@@ -207,7 +212,7 @@ export async function stickmanHttp(request: Request, env: Env) {
     if (kind !== 'jobs' || !idPattern.test(id) || extra.length) return missing()
     const row = await sql(
       db,
-      'SELECT j.id,p.id AS project,j.state,j.stage,j.error,j.version,r.script,r.character_version AS characterVersion ' + active + ' AND j.id=?',
+      'SELECT j.id,p.id AS project,j.state,j.stage,j.error,j.version,r.script,r.delivery,r.character_version AS characterVersion,r.original_script AS original,w.source,w.mode AS writingMode,w.draft AS initialDraft,w.id AS writingId ' + active + ' AND j.id=?',
       owner,
       id,
     ).first<{ state: string }>()
@@ -400,7 +405,7 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
     const key = base + attempt + '/' + name
     if(name==='report.json' && sources){
       const report=await file.json() as {missingBackgrounds?:string[]}
-      await bucket!.put(key,JSON.stringify({...report,sceneSources:sources.map(({plate,source})=>({
+      await bucket!.put(key,JSON.stringify({...report,sceneSources:sources.filter(e=>!e.plate.startsWith('prop-')).map(({plate,source})=>({
         plate,source,used:!report.missingBackgrounds?.includes(plate)
       }))}))
     }else await bucket!.put(key, file.body)
@@ -412,24 +417,39 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
         await checkpoint('speech')
         const data = await sql(
           db,
-          `SELECT r.script AS text, c.version, c.spec FROM sm_revisions r JOIN sm_characters c
+          `SELECT r.script AS text, r.original_script AS original, r.delivery, c.version, c.spec FROM sm_revisions r JOIN sm_characters c
            ON c.account_id=r.account_id AND c.id=r.character_id AND c.version=r.character_version
            WHERE r.account_id=? AND r.id=?`,
           owner,
           job.revision,
-        ).first<{ text: string; version: number; spec: string }>()
+        ).first<{ text: string; original: string | null; delivery: string; version: number; spec: string }>()
         if (!data || env.STICKMAN_VOICE !== 'af_heart') throw Error('source_missing')
+        const needsGloss = chineseClauses(data.text).length > 0
+        if (needsGloss && (env.STICKMAN_LLM_ENABLED !== 'true' || job.tries !== 1)) throw Error('gloss_unavailable')
+        const breaks = data.original ? parseScript(data.original).breaks : []
+        const input = JSON.stringify({ text: data.text, delivery: data.delivery, cast: fromRow(data), ...(breaks.length ? {sceneBreaks: breaks} : {}) })
+        await call('input.json', 'PUT', new TextEncoder().encode(input).buffer)
+        // Use the actual timed take (or a silent action clock) for the fit test.
+        // Stop before any external plan or background request on failure/cancellation.
+        await call('speech', 'POST')
+        await checkpoint('speech')
         // Only the initial lease can spend one text request. All later leases re-use
         // the audio checkpoint or fall back locally, including after an interrupted call.
         let storyboard: Awaited<ReturnType<typeof requestPlan>> | { error: string } | undefined
         if (env.STICKMAN_LLM_ENABLED === 'true') {
           storyboard = job.tries === 1
-            ? await requestPlan(env, String(data.text)).catch(() => ({ error: 'provider_unavailable' }))
+            ? await requestPlan(env, String(data.text), fetch, breaks).catch(() => ({ error: 'provider_unavailable' }))
             : { error: 'lease_retry' }
         }
-        const input = JSON.stringify({ text: data.text, storyboard, cast: fromRow(data) })
-        await call('input.json', 'PUT', new TextEncoder().encode(input).buffer)
-        await call('speech', 'POST')
+        // Mandarin staging requires a complete indexed translation. A missing
+        // clause cannot safely be borrowed from another speaker or time slot.
+        if (needsGloss && !(storyboard && 'lines' in storyboard && storyboard.lines)) {
+          if (storyboard && 'validation' in storyboard) {
+            console.warn('Stickman translation', storyboard.validation.issues[0])
+          }
+          throw Error(storyboard && 'validation' in storyboard ? 'invalid_gloss' : 'gloss_unavailable')
+        }
+        if (storyboard) await call('storyboard.json', 'PUT', new TextEncoder().encode(JSON.stringify(storyboard)).buffer)
         await storeFile('input.json')
         await storeFile('voice.wav')
         await checkpoint('backdrops', attempt)
@@ -443,28 +463,32 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
       sources=await prepareScenes({db,bucket,owner,id,attempt,call,
         env:job.charge?env:{}}).catch(()=>undefined)
       await checkpoint('animation')
-      const report = (await (await call('render', 'POST')).json()) as { frames: number; seconds: number; motion?:{backgrounds?:string[]} }
+      const report = (await (await call('render', 'POST')).json()) as { frames: number; seconds: number; actionOnly?: boolean; motion?:{backgrounds?:string[]} }
       if (report.frames !== 900 || report.seconds !== 30) throw Error('qc')
       await checkpoint('saving')
       if(job.charge && sources && Array.isArray(report.motion?.backgrounds)){
         await publishScenes({db,bucket,owner,id,attempt,call,env},sources,report.motion.backgrounds)
           .catch(()=>console.warn('Optional scene library update failed'))
       }
-      for (const name of formats.keys()) await storeFile(name)
+      for (const name of formats.keys()) {
+        if (name === 'captions.srt' && report.actionOnly) continue
+        await storeFile(name)
+      }
       await checkpoint('verifying', undefined, attempt)
       pending.length = 0
     }
     const output = base + (job.output ?? attempt) + '/'
+    const plan = await bucket.get(output + 'timeline.json')
+    if (!plan) throw Error('timeline')
+    const { shots, actionOnly } = JSON.parse(await plan.text()) as { shots: { scene: string; at: number; end: number }[]; actionOnly?: boolean }
     const args = []
     for (const name of formats.keys()) {
+      if (name === 'captions.srt' && actionOnly) continue
       const key = output + name
       const file = await bucket.head(key)
       if (!file?.size) throw Error('output_size')
       args.push(sql(db, 'INSERT INTO sm_artifacts VALUES (?,?,?,?,?)', owner, id, name, key, file.size))
     }
-    const plan = await bucket.get(output + 'timeline.json')
-    if (!plan) throw Error('timeline')
-    const { shots } = JSON.parse(await plan.text()) as { shots: { scene: string; at: number; end: number }[] }
     for (const [n, shot] of shots.entries())
       args.push(
         sql(
@@ -496,10 +520,10 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
       return
     }
     if (job.tries >= 4) last = true
-    if (e instanceof Error && ['container_409', 'container_422'].includes(e.message)) last = true
+    if (e instanceof Error && ['container_409', 'container_412', 'container_422', 'invalid_gloss', 'gloss_unavailable'].includes(e.message)) last = true
     const reason =
       e instanceof Error &&
-      /^(container_\d+|source_missing|bad_size|qc|output_size|timeline)$/.test(e.message)
+      /^(container_\d+|source_missing|bad_size|qc|output_size|timeline|invalid_gloss|gloss_unavailable)$/.test(e.message)
         ? e.message
         : 'render_failed'
     console.warn(

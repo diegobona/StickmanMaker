@@ -15,7 +15,7 @@ function actorRim(j){
 function head(x,y,ang,m,opts={}){
  if(opts.covered)return
  const {hat,glasses}=opts.profile||costume(opts.guest)
- const [cloth,shade]=accent(opts.guest)
+ const [cloth,shade]=wardrobe.palettes[opts.profile?.hatColor]||accent(opts.guest)
  const face=performanceAt(m,opts)
  layer(x,y,ang+face.tilt,1,()=>{
   const moveHat=()=>{

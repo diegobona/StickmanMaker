@@ -3,9 +3,12 @@ Only local, validated enums reach the drawing layer. Never infer a costume from 
 """
 import re
 
-SINGLE = ('lead','guest')
-ACTORS = (*SINGLE,'both')
-MODES = ('narration','memory','message','dialogue')
+from .contract import CONTRACT
+
+RECIPIENTS = CONTRACT['recipients']
+ACTORS = tuple(RECIPIENTS)
+SINGLE = tuple(a for a in ACTORS if a != 'both')
+MODES = tuple(CONTRACT['mode'])
 OWNERS = (*SINGLE,'table','none')
 EVENTS = ('none','transfer','knock','open','close','point','pass','pickup','place','carry','offer')
 MOVES = {'pick','grab','collect','fetch','retrieve','take','lift'}
@@ -14,13 +17,13 @@ TALK = {'say','ask','answer','tell','reply','whisper','explain','speak','chat','
 RECALL = {'remember','recall','imagine','wonder','replay','dream','think','regret','worry'}
 TEXT = {'text','message','email','inbox','notification','voicemail','sms'}
 STILL = ('control','vehicle','rig','plant','fixed','furniture','instrument')
-OTHER = {'guest':'lead','lead':'guest','both':'none'}
+OTHER = {a:next((r for r in options if r!='none'),'none') for a,options in RECIPIENTS.items()}
 
 def valid_roles(beat,optional=False,compiled=False):
     if optional and not {'actor','recipient','mode'}.intersection(beat):
         return True
     who=beat.get('actor')
-    if (who not in ACTORS or beat.get('recipient') not in ('none',OTHER[who])
+    if (who not in ACTORS or beat.get('recipient') not in RECIPIENTS[who]
             or beat.get('mode') not in MODES):
         return False
     if not compiled:
@@ -83,7 +86,7 @@ def subject(tokens,people):
 def concrete_word(mentions,a,b,item):
     return any(mentions.get(i)==item for i in range(a,b))
 
-def assign_roles(plan,segments,syntax,lemmas,mentions,people,classify,dialogue):
+def assign_roles(plan,segments,syntax,lemmas,mentions,people,classify,dialogue,track=None):
     plan['roles']=1
     shots=plan['shots']
     words=plan['words']
@@ -111,10 +114,15 @@ def assign_roles(plan,segments,syntax,lemmas,mentions,people,classify,dialogue):
         actor=explicit or beat.get('actor') or inherited
         if 'we' in terms and not explicit and not terms & {'can','could','shall'}:
             actor='both'
+        source=track.context(a,b) if track else None
+        if source and source.actor in ACTORS:
+            actor=source.actor
         mode=beat.get('mode','narration')
         item=s['item']
         action=s['action']
         recipient=beat.get('recipient','none')
+        if source and source.recipient in SINGLE:
+            recipient=source.recipient
         speaker='none'
         event='none'
         verbs={t.lemma_.lower() for t in ts if t.pos_=='VERB'}
@@ -126,9 +134,26 @@ def assign_roles(plan,segments,syntax,lemmas,mentions,people,classify,dialogue):
                 not verbs & (MOVES|PASS|{'put','open','close','walk'}))
         response=prior.get('mode')=='message' and (verbs&{'reply','respond','answer'} or
             'read' in verbs and 'it' in terms and item in ('','mobile-phone'))
-        if remote or quoted or response or mode=='message':
+        # Original speech spans outrank pronouns and imperative verbs inside a
+        # quotation. Suppress stale model dialogue hints on narrated action.
+        channel=source.kind if source else ''
+        if source and source.uncertain and (a==0 or track.rows[a-1] is not source):
+            plan['warnings'].append(dict(code='role_unclear',shot=n+1,term='speaker'))
+        if channel=='speech':
+            mode='dialogue'
+        elif channel in ('thought','memory'):
+            mode='memory'
+        elif channel in ('off','device','reported','tag','unresolved'):
+            mode='narration'
+            if channel=='reported':
+                action='react'
+            if channel=='unresolved':
+                plan['warnings'].append(dict(code='role_unclear',shot=n+1,term='speaker'))
+        elif channel=='message' or remote or quoted or response or mode=='message':
             mode='message'
-            if quoted and not remote and not response:
+            if channel=='message' and source.actor in SINGLE:
+                recipient=OTHER[actor]
+            elif quoted and not remote and not response:
                 actor=prior['actor']
                 recipient=prior['recipient']
             elif terms & {'receive','get','read','check'} and not 'send' in terms:
@@ -147,14 +172,16 @@ def assign_roles(plan,segments,syntax,lemmas,mentions,people,classify,dialogue):
             mode='dialogue'
         elif action=='speak' and (actor=='both' or s['binding']=='person') and not terms&{'sing','song','laugh'}:
             mode='dialogue'
+        elif source and source.direct and mode=='dialogue' and action!='speak':
+            mode='narration'
         answer_door='answer' in verbs and prior.get('interaction')=='knock' and 'it' in terms
         if answer_door:
             mode='narration'
             item='door'
-        directive=mode=='dialogue' and any(t.dep_ in ('xcomp','ccomp') and t.head.lemma_.lower() in TALK for t in ts)
+        directive=mode=='dialogue' and (channel=='speech' or any(t.dep_ in ('xcomp','ccomp') and t.head.lemma_.lower() in TALK for t in ts))
         if mode=='dialogue':
             speaker=actor
-            if directive:
+            if directive and (channel!='speech' or not item or verbs&(MOVES|PASS|{'put','place','set','open','close','receive'})):
                 item=''
                 action='speak'
             recipient=OTHER[actor]
@@ -177,7 +204,7 @@ def assign_roles(plan,segments,syntax,lemmas,mentions,people,classify,dialogue):
         people_here={person(t,people) for t in ts if person(t,people)}
         pending=bool(terms & {'try','want','plan','almost','nearly','would','wish','not','never',"n't",'if','hope','might','without'} or
                      s['outcome'] in ('negated','hypothetical','goal_missed'))
-        if mode in ('narration','dialogue') and actor in SINGLE and not directive:
+        if mode in ('narration','dialogue') and actor in SINGLE and not directive and channel not in ('reported','off','device','unresolved'):
             if 'knock' in verbs and not item and prior.get('item')=='door':
                 item='door'
             if physical and ref and not concrete and not s['binding']=='absent':
@@ -211,7 +238,9 @@ def assign_roles(plan,segments,syntax,lemmas,mentions,people,classify,dialogue):
                 if 'floor' in terms or 'ground' in terms:
                     s['features'].append('floor')
             elif item and classify(item) not in STILL and s['binding']!='absent':
-                receiving='receive' in verbs or 'from' in terms and terms&{'take','get'} or (
+                # "From" can describe a surface/container rather than a giver.
+                person_source=any(t.head.lower_=='from' and person(t,people) for t in ts)
+                receiving='receive' in verbs or person_source and terms&{'take','get'} or (
                     transfer and any(t.dep_=='nsubjpass' and person(t,people) for t in ts))
                 if transfer and any(t.dep_=='nsubjpass' for t in ts) and 'by' in terms:
                     agent=next((person(t,people) for t in ts if t.head.lower_=='by' and person(t,people)),None)
@@ -238,7 +267,7 @@ def assign_roles(plan,segments,syntax,lemmas,mentions,people,classify,dialogue):
                 elif pending and physical and event=='none':
                     action='inspect' if item not in held.values() else 'hold'
             if not item and terms & {'walk','run','move','rush','go','step','cross'} and action in ('move','run'):
-                if 'past' in terms or 'after' in terms and 'me' in terms:
+                if ('past' in terms and OTHER[actor] in people_here) or 'after' in terms and 'me' in terms:
                     event='pass'
                     recipient=OTHER[actor]
                 elif held.get(actor):
@@ -249,7 +278,8 @@ def assign_roles(plan,segments,syntax,lemmas,mentions,people,classify,dialogue):
             s.update(cueWord=cue,cue=words[cue]['a'])
         before=next((k for k,v in held.items() if v==item),'table' if item in table else 'none')
         after=before
-        if mode not in ('memory','message') and actor in SINGLE and item and s['binding']!='absent':
+        if (mode not in ('memory','message') and actor in SINGLE and item and s['binding']!='absent'
+                and not directive and channel not in ('reported','off','device','unresolved')):
             if event=='transfer':
                 after=recipient
                 origins[item]=actor
@@ -305,5 +335,7 @@ def assign_roles(plan,segments,syntax,lemmas,mentions,people,classify,dialogue):
             s.update(item=item,kind=classify(item),extra='')
         s.update(actor=actor,recipient=recipient,performer=performer,speaker=speaker,mode=mode,
                  interaction=event,action=action,ownerBefore=before,ownerAfter=after)
-        last_subject=explicit or actor
+        if source and source.observer in ACTORS:
+            s['observer']=source.observer
+        last_subject=source.actor if source and source.actor in ACTORS else explicit or actor
         previous=s

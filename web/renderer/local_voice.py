@@ -1,78 +1,154 @@
-"""Development-only speech. Timing comes from Kokoro's token durations."""
+"""Local speech admission. Persist the actual timed take for both staging and export."""
 import json
 from pathlib import Path
-from characters import resolve_cast
 import re
 import subprocess
 import sys
 
 import numpy as np
 import soundfile as sf
-from kokoro_onnx import Kokoro
+
+from characters import resolve_cast
+from story.delivery import action_marks, parse_script, score, script_runs, voice_map
+from story.mandarin import HAN, speak
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / 'vendor' / 'engine'))
+TARGET = 29.45
+RATE = 24000
+
+
+def english(tts, words, voices, pace):
+    """Keep each contiguous voice in context. Group expanded numbers by input word."""
+    parts, marks, offset = [], [], 0
+    i = 0
+    while i < len(words):
+        change = next((k for k in range(i+1,len(words)) if voices[k] != voices[i]), len(words))
+        stop = min(change,i+32)
+        if stop < change:
+            stop = next((k for k in range(stop,i+10,-1) if re.search(r'[.!?;,]["”]?$',words[k-1])),stop)
+        chunk = words[i:stop]
+        phones = tts.tokenizer.phonemize(" ".join(chunk)).split()
+        if len(phones) != len(chunk):
+            phones = [tts.tokenizer.phonemize(w) for w in chunk]
+        if not all(phones) or sum(map(len,phones)) > 460:
+            raise ValueError("pronunciation")
+        wave,sr,timings = tts.create_timed(" ".join(phones), voice=voices[i], speed=pace,
+                                           is_phonemes=True, continuous=True, trim=False)
+        voiced = [p for p in timings if p.phoneme.strip()]
+        if sr != RATE or "".join(p.phoneme for p in voiced) != "".join("".join(phones).split()):
+            raise ValueError("phone alignment")
+        j = 0
+        for word, phone in zip(chunk,phones):
+            end = j + len("".join(phone.split()))
+            marks.append(dict(word=word,a=offset/sr+voiced[j].start,b=offset/sr+voiced[end-1].end))
+            j = end
+        parts.append(wave)
+        offset += len(wave)
+        i = stop
+        if i < len(words):
+            pause = np.zeros(int(sr*(.12 if i == change else .32)),dtype=np.float32)
+            parts.append(pause)
+            offset += len(pause)
+    return parts,marks,offset,RATE
+
+
+def take(tts, words, runs, zh, pace):
+    voices = [r['voice'] for r in runs for _ in range(r['i'], r['j'])]
+    if zh:
+        turns = [(r['i'],r['j'],r['role']) for r in runs if r['role'] != 'narrator']
+        return speak(tts, ''.join(words), voices, turns, pace)
+    return english(tts, words, voices, pace)
+
+
+def dialogue_only(tts, words, runs, zh, pace):
+    """Never send stage directions to TTS. Allocate remaining time to movement
+    and turn pauses. Preserve measured phonemes within every take."""
+    chunks, weights = [], []
+    for k, r in enumerate(runs):
+        group = words[r['i']:r['j']]
+        if r['voice'] is None:
+            chunks.append((group, None))
+            weights.append(.35 + min(5, len(group)*(.18 if zh else .30)))
+            continue
+        local = dict(r, i=0, j=len(group))
+        parts, marks, _, sr = take(tts, group, [local], zh, pace)
+        if sr != RATE:
+            raise ValueError('sample rate')
+        chunks.append((np.concatenate(parts), marks))
+        weights.append(.16 if k+1 < len(runs) and runs[k+1]['voice'] else 0)
+    duration = sum(len(wave)/RATE for wave,m in chunks if m)
+    minimum = sum(min(.35,w) for w in weights)
+    goal = max(duration+minimum, min(TARGET, duration+sum(weights)*1.8))
+    room = round(goal*RATE) - sum(len(wave) for wave,m in chunks if m)
+    parts, marks, offset = [], [], 0
+    for (chunk, spoken), weight in zip(chunks, weights):
+        if spoken:
+            parts.append(chunk)
+            marks.extend(dict(word=m['word'], a=m['a']+offset/RATE, b=m['b']+offset/RATE) for m in spoken)
+            offset += len(chunk)
+        rest = round(room*weight/sum(weights)) if weight else 0
+        if not spoken:
+            marks.extend(action_marks(chunk, offset/RATE, (offset+rest)/RATE))
+        parts.append(np.zeros(rest, dtype=np.float32))
+        offset += rest
+    return parts, marks, offset, RATE
+
+
+def timed_audio(tts, words, runs, zh, mode):
+    record = dialogue_only if mode == 'lines' else take
+    pace = .92 if zh else .79
+    parts,marks,offset,sr = record(tts,words,runs,zh,pace)
+    rate = offset/sr/TARGET
+    # One bounded native re-take for near misses, never edit or truncate words.
+    if .68 <= rate < .83 or 1.19 < rate <= 1.42:
+        pace = max(.65 if not zh else .74, min(1.1, pace*rate/(.91 if rate < 1 else 1.09)))
+        parts,marks,offset,sr = record(tts,words,runs,zh,pace)
+        rate = offset/sr/TARGET
+    print("speech seconds",round(offset/sr,3),"rate",round(rate,3))
+    if not .83 <= rate <= 1.19:
+        raise SystemExit(42)
+    sf.write("raw.wav", np.concatenate(parts), sr)
+    subprocess.run(["ffmpeg","-nostdin","-v","error","-y","-i","raw.wav","-af",
+        f"aresample=48000,atempo={rate:.9f},apad=whole_len=1440000",
+        "-ac","1","-ar","48000","-c:a","pcm_s16le","take.wav"],check=True,timeout=20)
+    for m in marks:
+        m['a'] /= rate
+        m['b'] /= rate
+    return marks
 
 
 def synthesize():
     source = Path("input.json")
     data = json.loads(source.read_bytes())
     cast = resolve_cast(data.get("cast"))
-    text = data["text"]
-    zh = bool(re.search(r'[\u4e00-\u9fff]', text))
-    if not zh and not 60 <= len(text.split()) <= 85:
-        raise ValueError("length")
-    library = Path(__file__).resolve().parent / "local-voice"
-    tts = Kokoro(str(library / "model.onnx"), str(library / "voices.bin"))
-    if not tts.has_timings:
-        raise ValueError("missing timings")
-    parts, marks, offset = [], [], 0
-    words = text.split()
-    if zh:
-        from story.mandarin import speak
-        parts, marks, offset, sr = speak(tts, text, cast["spec"]["voice"],cast["spec"]["dialogue"])
-        # Short Mandarin lines can still undershoot after all turn pauses.
-        # Try one slower native delivery, retaining the newly timed syllables.
-        if .69 <= offset / sr / 29.45 < .83:
-            pace = max(.74, min(.84, .92 * (offset / sr) / 26.9))
-            parts, marks, offset, sr = speak(tts, text, cast["spec"]["voice"], cast["spec"]["dialogue"], pace)
-        words = []
-    # Keep context for pronunciation. Rebuild phone groups if eSpeak expands a number.
-    while words:
-        stop = min(len(words), 32)
-        if stop < len(words):
-            stop = next((i for i in range(stop, 10, -1) if re.search(r'[.!?;,]["”]?$',words[i-1])),stop)
-        chunk,words = words[:stop],words[stop:]
-        phones = tts.tokenizer.phonemize(" ".join(chunk)).split()
-        if len(phones) != len(chunk):
-            phones = [tts.tokenizer.phonemize(w) for w in chunk]
-        if not all(phones) or sum(map(len,phones))>460:
-            raise ValueError("pronunciation")
-        wave, sr, timings = tts.create_timed(" ".join(phones), voice=cast["spec"]["voice"], speed=0.79, is_phonemes=True,
-                                            continuous=True, trim=False)
-        voiced = [p for p in timings if p.phoneme.strip()]
-        if "".join(p.phoneme for p in voiced) != "".join("".join(phones).split()):
-            raise ValueError("phone alignment")
-        j=0
-        for word, phone in zip(chunk, phones):
-            end = j + len("".join(phone.split()))
-            marks.append(dict(word=word,a=offset/sr+voiced[j].start,b=offset/sr+voiced[end-1].end))
-            j=end
-        parts.append(wave)
-        offset += len(wave)
-        if words:
-            pause=np.zeros(int(sr*.32),dtype=np.float32)
-            parts.append(pause)
-            offset+=len(pause)
-    rate = offset/sr/29.45
-    print("speech seconds",round(offset/sr,3),"rate",round(rate,3))
-    if not 0.83 <= rate <= 1.19:
-        sys.exit(42)
-    sf.write("raw.wav",np.concatenate(parts),sr)
-    subprocess.run(["ffmpeg","-nostdin","-v","error","-y","-i","raw.wav","-af",
-        f"aresample=48000,atempo={rate:.9f},apad=whole_len=1440000",
-        "-ac","1","-ar","48000","-c:a","pcm_s16le","voice.wav"],check=True,timeout=20)
-    for m in marks:
-        m["a"] /= rate
-        m["b"] /= rate
-    source.write_text(json.dumps({**data, "words":marks}), encoding="utf8")
+    text = data['text']
+    zh = bool(HAN.search(text))
+    mode = data.get('delivery','spoken')
+    lower = {'spoken':(60,95), 'action':(18,30), 'lines':(28,45)}[mode][zh]
+    if not lower <= (len(HAN.findall(text)) if zh else len(text.split())) <= (148 if zh else 85):
+        raise ValueError('length')
+    words, events = parse_script(text)
+    runs = script_runs(events, mode, voice_map(cast, zh))
+    if mode == 'action':
+        marks = action_marks(words, .14, TARGET)
+        sf.write('take.wav', np.zeros(48000*30,dtype=np.float32), 48000)
+    else:
+        if mode == 'lines' and (not any(r['voice'] for r in runs) or any(e.kind == 'unresolved' for e in events)):
+            raise SystemExit(43)
+        from kokoro_onnx import Kokoro
+        library = ROOT / 'local-voice'
+        tts = Kokoro(str(library / 'model.onnx'), str(library / 'voices.bin'))
+        if not tts.has_timings:
+            raise ValueError('missing timings')
+        marks = timed_audio(tts, words, runs, zh, mode)
+    if (len(marks) != len(words) or not all(0<=w['a']<w['b']<=30 for w in marks)
+            or any(a['b'] > b['a']+1e-6 for a,b in zip(marks,marks[1:]))
+            or sf.info('take.wav').frames != 1440000):
+        raise ValueError('invalid take')
+    data.update(words=marks, delivery=mode, deliveryTrack=score(cast,mode,zh,runs,marks))
+    source.write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')),encoding='utf8')
+    Path('take.wav').replace('voice.wav')
 
 
 if __name__ == "__main__":

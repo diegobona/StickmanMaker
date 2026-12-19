@@ -1,5 +1,6 @@
 """Mandarin speech, native captions and an aligned gloss for the shared stage."""
 import re
+from .contract import CONTRACT
 from pathlib import Path
 
 HAN = re.compile(r'[\u4e00-\u9fff]')
@@ -16,48 +17,110 @@ def units(text):
     points[0]=0
     return [text[a:b] for a,b in zip(points,points[1:]+[len(text)])]
 
+# First identify speakers on the original text, never on translated pronouns.
+# A noun following an attribution verb normally denotes the listener.
+PERSON=r'摄影老师|摄影师|照相师|服务员|收银员|面试官|应聘者|售货员|顾客|客人|店员|店长|老板|经理|主管|司机|教练|学生|老师|医生|护士|同学|同事|朋友|伙伴|师傅|妈妈|爸爸|奶奶|爷爷|姐姐|哥哥|弟弟|妹妹|男孩|女孩|男人|女人|小[王李张林陈赵刘周吴郑孙杨黄徐胡马宋何高罗梁朱许郭芳明红华美杰刚雨强丽]|阿[明红芳华美杰强丽]'
+SAY=r'说|问|答|喊|叫道|叫了声|提醒|告诉|嘀咕|开口|回道|接话|回答|回了句|补充|改口|脱口而出|解释|低语|道[：:]'
+SOURCE=re.compile(r'(?:(?:这时|只见|后来|随后|接着|然后|可是|但是|于是|突然|最后|而|可|又|但|原来|今天|昨天|此时|现在|当时|那时|再|直到|到了|还是|接下来|转身|这次))*'+
+                  rf'((?:我(?:的)?|一位|那个|一名|一个)?(?:{PERSON})|我们|咱俩|两人|他俩|他们|她们|我(?!的)|你(?!的)|他(?!的)|她(?!的))')
+
+
+def mandarin_events(text):
+    from .attribution import Event, People, bind_quotes, quotes, OTHER, SINGLE
+    marks=units(text)
+    spans=dict(quotes(text,lambda i:len(HAN.findall(text[:i]))))
+    quoted={k for i,j in spans.items() for k in range(i,j)}
+    people=People(any('我' in w for k,w in enumerate(marks) if k not in quoted))
+    def role(key):
+        if key=='我':return 'lead'
+        if key=='你':return 'guest'
+        if key in ('我们','咱俩','两人','他俩','他们','她们'):return 'both'
+        if key in ('她','他'):return people.pronoun('f' if key=='她' else 'm')
+        if people.narrator:return 'guest'
+        name=re.sub('^(?:我(?:的)?|一位|那个|一名|一个)','',key)
+        gender='f' if name in ('女孩','女人','母亲','姐姐','妈妈') else 'm' if name in ('男孩','男人','父亲','哥哥','爸爸') else None
+        return people.name(name,gender)
+    events=[]
+    i=0
+    while i<len(marks):
+        if i in spans:
+            j=spans[i]
+            events.append(Event(i,j,kind='unresolved',quote=True))
+            i=j
+            continue
+        j=i+1
+        while j<len(marks) and j not in spans and HAN.fullmatch(marks[j-1][-1]):
+            j+=1
+        line=''.join(marks[i:j])
+        phrase=''.join(HAN.findall(line))
+        match=SOURCE.match(phrase)
+        who=role(match[1]) if match else people.current
+        if match:
+            people.focus(who)
+        e=Event(i,j,who,direct=bool(match))
+        prev=events[-1] if events else None
+        after=bool(prev and prev.quote)
+        before=j in spans
+        if re.search(INNER,phrase) and not re.search('说出口|大声|对我说|告诉我',phrase):
+            e.kind,e.tag='thought',True
+        elif re.search(r'(?:手机|手表|音箱|广播|语音助手|导航|系统).{0,6}(?:响|说|播|提示|通知|补|提醒)',phrase):
+            e.kind,e.tag='device',True
+        elif re.search(r'(?:路人|有人|谁|远处|身后|街上).{0,9}(?:叫|喊|招呼)',phrase):
+            e.kind,e.tag='off',True
+        elif (re.search(r'短信|微信|发来消息|发消息|发信息|留言|来信|邮件|屏幕上|手机.{0,5}显示|写着|写道|打字|发给我',phrase)
+              or prev and prev.kind=='message' and re.search('回复|回了|回信',phrase)):
+            e.kind,e.tag='message',True
+            if re.search('收到|读到|看见|看到',phrase) and who in SINGLE:e.actor=OTHER[who]
+            if e.actor in SINGLE:e.recipient=OTHER[e.actor]
+            e.observer='lead'
+        elif re.search('回忆|想起|记得|想象(?!力)|梦见',phrase):
+            e.kind,e.tag='memory',True
+        elif (after or before) and (re.search(SAY,line) or before and re.search('[：:]|点头|点点头|摆手|回头|叹气|笑',line)):
+            e.kind,e.tag='tag',True
+            e.continuation=bool(after and match and re.search(SAY,line) and
+                                (not before or re.search('[。！？]',line) or re.search('[，,][”"]',marks[i-1])))
+            e.prefix=not (e.continuation and re.search('[。！？]',line))
+        elif re.search(SAY,line) and not before:
+            e.kind='reported'
+        if match and who in SINGLE:
+            tail=phrase[match.end():]
+            if re.search(r'递给|交给|还给|送给|转给|传给|交到|塞给|给了|告诉|问|对.{1,5}说',tail):
+                e.recipient=OTHER[who]
+            watched=re.match(r'(?:正|却|又|一直)?(?:看到|看着|看见|望着|盯着|听见|听到|发现|想起|回忆起|记得|想象)(.+)',tail)
+            if watched:
+                e.observer=who
+                target=SOURCE.match(watched[1])
+                if target and target.end()<len(watched[1]):
+                    e.actor=role(target[1])
+                    people.focus(e.actor)
+        if e.actor==e.recipient:e.recipient='none'
+        events.append(e)
+        i=j
+    return bind_quotes(events)
+
+
 def speech_turns(text):
-    """Quote boundaries in spoken glyphs. Only change voices for an explicit attribution."""
-    previous=0
-    offset=0
-    for quote in re.finditer(r'“([^“”]+)”|"([^"]+)"|「([^「」]+)」',text):
-        prefix=text[previous:quote.start()]
-        offset+=len(HAN.findall(prefix))
-        count=len(HAN.findall(quote[0]))
-        sentence=re.split(r'[。！？；!?;]',prefix)[-1].rstrip(' ：:')
-        context=re.split('[，,]',sentence)[-1]
-        # In "她转过身，问我", the object of the speech verb is the listener.
-        # Inherit a subject only within the same sentence, never across quotes.
-        if re.match(r'^(?:说|问|告诉|提醒|对|拉|伸手|回头|接着|又说|补充|轻声|笑着|低声|大声|着急地|叹气)',context):
-            subjects=re.findall(r'(?:^|[，,])(我(?!们)|他|她|朋友|同事|妈妈|爸爸|老板|老师|服务员|店员|摄影师|摄影老师|照相师|同学)',sentence)
-            if subjects:
-                context=subjects[-1]
-        role='narrator'
-        if re.search(INNER,context) and not re.search('说出口|大声|对我说|告诉我',context):
-            role='thought'
-        elif re.search(r'(?:手机|手表|音箱|广播|语音助手|导航|系统).{0,6}(?:响|说|播|提示|通知|补|提醒|显示)',context):
-            role='device'
-        elif re.search(r'(?:路人|有人|谁|远处|身后|街上).{0,9}(?:叫|喊|招呼)',context):
-            role='off'
-        elif re.search(r'(?:^|这时|然后|只见|我的)(?:他|她|老板|经理|服务员|店员|店长|主管|师傅|老师|同事|顾客|朋友|妈妈|爸爸|客人|摄影师|摄影老师|照相师|同学)(?:[一-鿿]{0,5}(?:说|道|问|答|喊|叫|回|点头|点点头|摆手|笑)[一-鿿]{0,3})?$',context):
-            role='guest'
-        elif re.search(r'我',context):
-            role='lead'
-        if count:
-            yield offset,offset+count,role
-        offset+=count
-        previous=quote.end()
+    """Single native attribution rule used by voice synthesis and every stage."""
+    for e in mandarin_events(text):
+        if not e.quote:continue
+        role=e.actor if e.kind=='speech' else 'narrator' if e.kind=='unresolved' else e.kind
+        yield e.i,e.j,role
 
 
-def speak(tts,text,voice,dialogue=False,pace=.92):
+def native_track(text,marks,lines):
+    from .attribution import Track
+    indices=[i for (i,_),line in zip(clauses(marks),lines,strict=True) for _ in line.split()]
+    return Track(mandarin_events(text),marks,indices)
+
+
+def speak(tts, text, voices, turns, pace=.92):
     from misaki.zh import ZHG2P
     import jieba
     from pypinyin import lazy_pinyin, Style
     import numpy as np
     glyphs=units(text)
-    if not 95<=len(glyphs)<=148:
+    if not 1 <= len(glyphs) <= 148 or len(glyphs) != len(voices):
         raise ValueError('mandarin length')
-    turns=list(speech_turns(text)) if dialogue else []
     announcements=any(r=='device' for _,_,r in turns)
     boundaries={b for _,b,role in turns if role=='lead'}
     pauses={}
@@ -110,23 +173,6 @@ def speak(tts,text,voice,dialogue=False,pace=.92):
         groups.append(phone+mark)
     parts,marks,offset=[],[],0
     start=0
-    voices=[VOICES[voice]]*len(glyphs)
-    if dialogue:
-        other='zm_yunxi' if voice.startswith('af_') else 'zf_xiaoxiao'
-        for a,b,role in turns:
-            if role=='device':
-                speaker='zf_xiaobei' if VOICES[voice]!='zf_xiaobei' else 'zm_yunjian'
-                voices[a:b]=[speaker]*(b-a)
-            elif role in ('guest','off'):
-                speaker=other if role=='guest' else 'zm_yunjian'
-                # Keep the selected narrator. Only a direct attribution can
-                # override the contrast voice for a supporting speaker.
-                prefix=''.join(glyphs[max(0,a-12):a])
-                if role=='guest' and re.search(r'(?:她|妈妈|姐姐|妹妹|奶奶|女士)[一-鿿]{0,7}[：:，,]?[“「"]$',prefix):
-                    speaker='zf_xiaobei' if VOICES[voice]!='zf_xiaobei' else 'zf_xiaoxiao'
-                elif role=='guest' and re.search(r'(?:他|爸爸|哥哥|弟弟|爷爷|先生)[一-鿿]{0,7}[：:，,]?[“「"]$',prefix):
-                    speaker='zm_yunxi' if VOICES[voice]!='zm_yunxi' else 'zm_yunjian'
-                voices[a:b]=[speaker]*(b-a)
     breaths=[]
     while start<len(glyphs):
         change=next((i for i in range(start+1,len(voices)) if voices[i]!=voices[start] or i in boundaries),len(voices))
@@ -169,7 +215,7 @@ def speak(tts,text,voice,dialogue=False,pace=.92):
             offset+=len(pause)
     # Fast dialogue can just miss the time-stretch window. Extend only the
     # pauses we inserted between takes, never split a rendered syllable.
-    if offset/sr < 29.45*.83 and breaths:
+    if offset/sr < 29.45*.83 and breaths and len(glyphs) >= 95:
         extra=min(round(sr*.215),round((29.45*.90*sr-offset)/len(breaths)))
         for part,first in breaths:
             parts[part]=np.pad(parts[part],(0,extra))
@@ -183,7 +229,7 @@ def speak(tts,text,voice,dialogue=False,pace=.92):
 def clauses(marks):
     start=0
     for i,m in enumerate(marks):
-        if not HAN.fullmatch(m['word'][-1]) or i==len(marks)-1:
+        if not HAN.fullmatch(m['word'][-1]) or i==len(marks)-1 or marks[i+1].get('sceneStart'):
             yield start,i+1
             start=i+1
 
@@ -196,7 +242,8 @@ def visual_words(marks,lines):
         raise ValueError('missing translation')
     words=[]
     for (a,b),line in zip(spans,lines):
-        if not isinstance(line,str) or not re.fullmatch(r"""[a-zA-Z0-9 .,!?'"\-]{1,360}""",line):
+        if (not isinstance(line,str) or len(line)>CONTRACT['maxClauseLength']
+                or not re.fullmatch(CONTRACT['glossPattern'],line)):
             raise ValueError('invalid translation')
         chunk=line.split()
         if not chunk or not all(re.search('[A-Za-z0-9]',w) for w in chunk):
@@ -208,7 +255,9 @@ def visual_words(marks,lines):
         delta=(marks[b-1]['b']-begin)/len(chunk)
         for i,w in enumerate(chunk):
             words.append(dict(word=w,a=begin+delta*i,b=begin+delta*(i+1)))
-    if len(words)>160:
+            if not i and marks[a].get('sceneStart'):
+                words[-1]['sceneStart']=True
+    if len(words)>CONTRACT['maxGlossWords']:
         raise ValueError('translation size')
     return ' '.join(w['word'] for w in words),words
 
@@ -224,6 +273,7 @@ def subtitle_ranges(marks):
         if i-b<4 and prev!=role and role in ('lead','guest') and len(turns)>2:
             cuts.add(i)
     start=0
+    cuts.update(i for i,m in enumerate(marks) if m.get('sceneStart'))
     for a,b in clauses(marks):
         if b-start<4 and b<len(marks) and b not in cuts and not re.search(r'[。！？.!?]',marks[b-1]['word']):
             continue

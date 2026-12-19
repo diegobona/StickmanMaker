@@ -15,7 +15,7 @@ await writeFile(new URL('locked.json', target), JSON.stringify(lock))
 // Build a separate renderer with the shared character, camera, captions, and codec.
 // Only trusted local sources are stitched together. A plan is always plain JSON.
 const original = await readFile(new URL('engine/render.cjs', target), 'utf8')
-const paint = (await Promise.all(['character', 'direction', 'backdrops', 'performance', 'roles', 'comparisons', 'sets', 'acting', 'props', 'trajectory', 'support', 'memory', 'encounters', 'conversation', 'fixtures', 'disguise', 'pov', 'portrait', 'reflection', 'aside', 'gaits', 'hatch', 'mandarin', 'paint'].map(
+const paint = (await Promise.all(['character', 'direction', 'backdrops', 'performance', 'roles', 'comparisons', 'sets', 'spaces', 'acting', 'props', 'trajectory', 'support', 'memory', 'encounters', 'conversation', 'fixtures', 'disguise', 'pov', 'portrait', 'reflection', 'aside', 'gaits', 'hatch', 'mandarin', 'prop_state', 'cinematography', 'experiments', 'perspective', 'paint'].map(
   name => readFile(new URL('../story/' + name + '.cjs', target), 'utf8'),
 ))).join('\n')
 if (!original.includes('function display(k){') || !original.includes('async function run(){')) {

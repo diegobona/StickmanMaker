@@ -13,8 +13,17 @@ function performanceAt(m,opts){
  const cue=opts.cue??min(q.cue,q.at+D*.48)
  const local=t-cue
  const beat=(offset,length)=>sin(PI*go(local,offset,offset+length))**2
- const inner=plan.thoughts?.some(v=>v.a<=t&&t<v.b)
- const voice=!inner&&(opts.talk??(!d.duo&&q.action==='speak'&&(!q.mode||q.mode==='dialogue')))
+ const track=plan.attribution
+ const event=track?.events.find(v=>v.a<=t&&t<v.b)
+ const inner=event?.kind==='thought'||plan.thoughts?.some(v=>v.a<=t&&t<v.b)
+ const assigned=event?.speaker===(guest?'guest':'lead')
+ const fallback=opts.talk??(!d.duo&&q.action==='speak'&&(!q.mode||q.mode==='dialogue'))
+ const staged=plan.pov||plan.disguise||plan.fixtures||plan.conversation||plan.encounter||plan.memory||plan.support||plan.trajectory
+ const turn=plan.deliveryTrack?.turns.find(r=>r.a<=t&&t<r.b)
+ const voice=!plan.actionOnly&&!inner&&(plan.deliveryTrack?
+  assigned&&turn?.role===event?.speaker&&(!staged||fallback):
+  event?.quoted?assigned&&(!staged||fallback):
+  track&&(!event||['tag','reported','message','device','off','unresolved'].includes(event.kind))?false:fallback)
  const from=d.shared&&!guest?prev.expression:'neutral'
  const target=faceShapes[m]||faceShapes.neutral
  const r=smooth(go(local,-.116,.196))
@@ -33,8 +42,10 @@ function performanceAt(m,opts){
  const tilt=.068*stress-.045*beat(.24,.42)+.027*look
  let open=inner?0:gap
  if(voice){
-  const word=(opts.syllables||plan.words).find(w=>t>=w.a&&t<w.b)
-  const v=word?go(t,word.a,opts.syllables?min(word.a+.31,word.b):word.b):0
+  const native=plan.deliveryTrack&&track?.unit==='glyph'?plan.speechWords:
+   opts.syllables||(!staged&&track?.unit==='glyph'?plan.speechWords:null)
+  const word=(native||plan.words).find(w=>t>=w.a&&t<w.b)
+  const v=word?go(t,word.a,native?min(word.a+.31,word.b):word.b):0
   open=word?8.6*abs(sin(v*PI*cap(Math.round((word.b-word.a)*4.6),1,3))):0
  }
  const stats=currentStats()
@@ -48,6 +59,11 @@ function performanceAt(m,opts){
   stats.speaking++
   const key=guest?'guestSpeaking':'leadSpeaking'
   stats[key]=(stats[key]||0)+1
+  if(track){
+   stats.spokenEvents??={}
+   stats.spokenEvents[event.i]??={lead:0,guest:0}
+   stats.spokenEvents[event.i][guest?'guest':'lead']++
+  }
  }
  return {look,down,tilt,brow,lift,blink,smile,open,wide,joy}
 }

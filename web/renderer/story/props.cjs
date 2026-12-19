@@ -248,7 +248,7 @@ function handleProp(){
  const extend=smooth(go(r,0,.37)),lift=smooth(go(r,.37,.91)),drop=smooth(go(r,0,.58))
  const reachBlend=reach?extend-lift*.66:place?.32+drop*.68-smooth(go(r,.63,1)):0
  const effort=sin(PI*phase),lean=8+reachBlend*32+(a==='inspect'?22*effort:0)
- const bedSeat=bed?1:0
+ const bedSeat=bed||d.siteSeat?1:0
  let loc=stationary?onTable:hold
  let angle=0,attached=!stationary&&!absent
  if(reach){
@@ -266,7 +266,7 @@ function handleProp(){
   angle=send*TAU;attached=r<=.26
  }else if(consume){
   const sip=sin(PI*phase)**2
-  loc=tweenPoint(hold,[246,346],sip,16);angle=-sip*.48;attached=true
+  loc=tweenPoint(hold,[246,d.siteSeat?381:346],sip,16);angle=-sip*.48;attached=true
  }else if(!stationary){
   loc=[hold[0]+(a==='show'?15*effort:0),hold[1]+2.3*sin(t*3)-10*effort]
   angle=.05*sin(t*3.5)

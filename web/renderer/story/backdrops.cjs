@@ -49,7 +49,7 @@ function planBackdrops(){
   if(encounterArt.has(v.place))tasks.add(v.place.replaceAll(' ','-')+'-day')
  }
  for(const d of directions){
-  if(!d.venue)continue
+  if(!d.venue||!Object.hasOwn(extraLocations,d.venue)||d.site?.side==='outside')continue
   d.plate=d.venue.replaceAll(' ','-')+(d.night?'-night':'-day')
   tasks.add(d.plate)
  }
@@ -68,8 +68,9 @@ async function prepareBackdrops(){
  if(process.env.STICKMAN_PREVIEW_LIBRARY==='1'){
   try{inventory=JSON.parse(fs.readFileSync(preview+'index.json','utf8'))||{}}catch{}
  }
- for(const key of tasks){
-  if(backgrounds.size>=6)break
+ // The worker reserves the first six distinct visible keys, even if a local
+ // preview is corrupt. Decode exactly that same set in both passes.
+ for(const key of tasks.slice(0,6)){
   const local='backgrounds/'+key+'.img'
   const fallback=!fs.existsSync(local)
   if(fallback&&!Object.hasOwn(inventory,key))continue
@@ -87,7 +88,8 @@ async function prepareBackdrops(){
  }
  if(process.argv[2]==='--inventory'){
   fs.writeFileSync('background-inventory.json',JSON.stringify({
-   requested:tasks,missing:tasks.slice(0,6).filter(k=>!backgrounds.has(k))
+   requested:tasks,missing:tasks.slice(0,6).filter(k=>!backgrounds.has(k)),
+   ...(plan.propRequests?.length?{props:plan.propRequests.slice(0,6)}:{})
   }))
  }
 }

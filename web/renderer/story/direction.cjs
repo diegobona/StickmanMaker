@@ -80,12 +80,14 @@ function directStage(){
    directions.push(motionDirection(shot))
    continue
   }
-  const venue=sceneVenue(shot,prev)
-  const space=venue&&venue===prev?.venue?prev.space:chooseLocation(shot,prev)
-  const location=venue||space
+  const site=shot.spaceCue
+  const venue=site?.venue??(plan.spatial?'':sceneVenue(shot,prev))
+  const origin=site?.origin?directions.findLast(v=>!v.site):null
+  const space=origin?.space??site?.fallback??(venue&&venue===prev?.venue?prev.space:chooseLocation(shot,prev))
+  const location=origin&&site.plane==='real'?origin.location:site?[site.plane,site.place||space,site.side].join('/'):venue||space
   const {action:a,kind,item,setting,features:f}=shot
-  const night=setting==='night'||f.includes('night')||(/\b(evening|midnight|dusk)\b/i.test(shot.text))||
-    (!!prev?.night&&!f.includes('morning')&&!/\b(day|daylight|noon|sunrise|tomorrow)\b/i.test(shot.text))
+  const night=site?.night??(setting==='night'||f.includes('night')||(/\b(evening|midnight|dusk)\b/i.test(shot.text))||
+    (!!prev?.night&&!f.includes('morning')&&!/\b(day|daylight|noon|sunrise|tomorrow)\b/i.test(shot.text)))
   const id=physical(item), startHeld=!!item&&id===holding
   let here=locations.get(location)
   if(!here){here=new Map();locations.set(location,here)}
@@ -172,18 +174,24 @@ function directStage(){
    d.mainGuest=ensemble.dialogue&&shot.performer==='guest'
   }
   d.streak=shared&&prev.view===d.view&&prev.action===a&&prev.id===id?prev.streak+1:1
+  if(shot.handling)handlingDirection(shot,d,prev)
+  if(site)directView(d,shot,prev)
+  if(shot.coverage!==undefined)cameraDirection(d,shot,prev)
   directions.push(d)
   prev=d
  }
 }
 const setup=()=>directions[index]
 function useWipe(k){
+ if(plan.shots[k]?.coverage!==undefined||plan.shots[k-1]?.coverage!==undefined)return false
+ if([plan.shots[k-1],plan.shots[k]].some(s=>s?.handling?.events.some(e=>e.end>=plan.shots[k]?.at-.18&&e.at<=plan.shots[k]?.at+.18)))return false
  if(plan.trajectory||plan.support||plan.memory||plan.encounter||plan.conversation||plan.fixtures||plan.disguise||plan.pov)return false
  const from=directions[k-1],to=directions[k]
  return !!to&&!!from&&(from.location!==to.location||from.night!==to.night)&&
    plan.shots[k].end-plan.shots[k].at>1
 }
 function lens(n){
+ if(plan.shots[n]?.coverage!==undefined||plan.shots[n]?.handling?.events.length)return {z:1,tx:0}
  if(plan.trajectory||plan.support||plan.memory||plan.encounter||plan.conversation||plan.fixtures||plan.disguise||plan.pov)return {z:1,tx:0}
  const d=directions[n],sway=sin(PI*u)
  if(!d||d.space==='road')return {z:1.012+.026*sway,tx:0}
@@ -237,9 +245,10 @@ function sampleObject(x,y,bottom){
 }
 function saveMotionReport(){
  const byShot=directions.map((d,i)=>{
-  const {last,previousObjects,...data}=samples.get(i)
+  const {last,previousObjects,propPositions,...data}=samples.get(i)
   const role=plan.shots[i]
-  return {n:i+1,actor:role.actor,recipient:role.recipient,mode:role.mode,interaction:role.interaction,owner:role.ownerAfter,space:d.space,view:d.view,night:d.night,background:backgrounds.has(d.plate)?d.plate:'built-in',join:!!d.join,insert:d.insert||'',action:d.action,item:d.id,repeat:d.streak,...data}
+  const spatial=d.site?{site:d.site,camera:d.camera,plate:d.plate||''}:{}
+  return {n:i+1,actor:role.actor,recipient:role.recipient,mode:role.mode,interaction:role.interaction,owner:role.ownerAfter,space:d.space,view:d.view,night:d.night,background:backgrounds.has(d.plate)?d.plate:'built-in',join:!!d.join,insert:d.insert||'',action:d.action,item:d.id,repeat:d.streak,...data,...spatial}
  })
  const checks={version:'performance-2',sets:[...new Set(directions.map(d=>d.space))],
   views:[...new Set(directions.map(d=>d.view))],byShot}

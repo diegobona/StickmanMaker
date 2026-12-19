@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {fixture,seedIdentity} from '../commerce/tests/fixture.ts'
 import {prepareScenes,publishScenes} from '../src/stickman/backdrops.ts'
-import {endpoint,model,size,descriptions} from '../src/stickman/images.ts'
+import {endpoint,model,size,descriptions,propPrompt,valid} from '../src/stickman/images.ts'
 const f=fixture(),db=f.db,run=(s,...a)=>f.sqlite.prepare(s).run(...a)
-for(const file of ['0009_stickman','0010_local_generation','0011_stages','0012_backdrops','0013_scene_library']){
+for(const file of ['0009_stickman','0010_local_generation','0011_stages','0012_backdrops','0013_scene_library','0014_delivery', '0015_writing']){
  f.sqlite.exec(await readFile('commerce/migrations/'+file+'.sql','utf8'))
 }
 const off={STICKMAN_IMAGE_ENABLED:'false'}
@@ -22,7 +22,7 @@ const seed=async user=>{
  const {context:{accountId:owner}}=await seedIdentity(f.sqlite,user)
  run('INSERT INTO sm_projects(id,account_id,title) VALUES(?,?,?)',owner,owner,'test')
  run("INSERT INTO sm_characters VALUES(?, 'test',1,'{}')",owner)
- run("INSERT INTO sm_revisions VALUES (?,?,?,1,'test','test',1)",owner,owner,owner)
+ run("INSERT INTO sm_revisions (id,account_id,project_id,version,script,character_id,character_version) VALUES (?,?,?,1,'test','test',1)",owner,owner,owner)
  return owner
 }
 let sends=0
@@ -119,4 +119,65 @@ for(const state of ["state='cancelled'","lease_until=unixepoch()-1","attempt='ot
 }
 assert.equal(sends,1)
 console.log('PASS library, disabled, duplicate leases, same-account reuse, published public plates, protected private data, checksum, invalid plan, timeout, unknown host, invalid image, 429, I/O failure, six slots on restart, cancellation and stale leases.')
+
+// Exercise the same atomic six slots across foreground and background.
+const propEnv={...env,STICKMAN_PROP_ENABLED:'true'}
+const propJob=(owner,props,scenes=[],reject=false)=>{
+ const ctx=job(owner,scenes)
+ const checked=new Set()
+ const call=async(name,method,bytes)=>{
+  if(name==='backdrops')return Response.json({requested:scenes,missing:scenes,props})
+  if(name==='props.json'){
+   const result=JSON.parse(new TextDecoder().decode(bytes))
+   assert.deepEqual(Object.keys(result).sort(),[...props].sort())
+   for(const [key,source] of Object.entries(result)){
+    if(['generated','cache'].includes(source))assert(checked.has(key))
+   }
+  }else if(name.endsWith('.check')){
+   assert.equal(method,'POST')
+   if(reject)throw Error('container_422')
+   checked.add(name.slice(0,-6))
+  }else{
+   assert([...props,...scenes].includes(name.slice(0,-4)))
+   assert.deepEqual(Buffer.from(bytes),image)
+  }
+  return new Response('ok')
+ }
+ return {...ctx,env:propEnv,call}
+}
+const object='prop-sundial'
+const smaller=Buffer.from(image)
+smaller.writeUInt32BE(940,16)
+assert(!valid(smaller)&&valid(smaller,true))
+smaller.writeUInt32BE(939,16)
+assert(!valid(smaller,true))
+for(const invalid of ['../escape','prop-a','prop-red/box','prop-abc.png','prop-Ada','prop-a-b-c','prop-key\nwhite']){
+ assert.throws(()=>propPrompt(invalid))
+ await assert.rejects(prepareScenes(propJob(b,[invalid])),/prop_inventory/)
+}
+await assert.rejects(prepareScenes(propJob(b,[object,object])),/prop_inventory/)
+const privateJob=propJob(a,[object])
+assert.equal((await prepareScenes({...privateJob,env}))[0].source,'disabled')
+const generated=await prepareScenes(privateJob)
+assert.equal(generated[0].source,'generated')
+assert.equal(rows(privateJob.id).length,1)
+await publishScenes(privateJob,generated,[object])
+assert(!f.sqlite.prepare('SELECT 1 FROM sm_scene_library WHERE prompt_hash=?').get(generated[0].hash))
+assert.equal((await prepareScenes({...propJob(a,[object]),env:off}))[0].source,'cache')
+assert.equal((await prepareScenes({...propJob(b,[object]),env:off}))[0].source,'disabled')
+const broken=propJob(b,[object],[],true)
+assert.equal((await prepareScenes(broken))[0].source,'invalid')
+assert.equal((await prepareScenes(broken))[0].source,'already_attempted')
+assert.equal(rows(broken.id).length,1)
+assert.equal((await prepareScenes({...propJob(b,[object]),env:off}))[0].source,'disabled')
+const other=await seed('mixed')
+const mixed=propJob(other,[object,'prop-windmill'],keys.slice(0,6))
+const resultsMixed=await prepareScenes(mixed)
+assert.deepEqual(resultsMixed.map(x=>x.source),[...Array(6).fill('generated'),'limit','limit'])
+assert.equal(rows(mixed.id).length,6)
+assert.equal(rows(mixed.id).reduce((n,x)=>n+x.estimated_micro_cny,0),120000)
+const limited=await prepareScenes({...mixed,call:propJob(other,['prop-kaleidoscope']).call})
+assert.equal(limited[0].source,'limit')
+assert.equal(rows(mixed.id).length,6)
+console.log('PASS private object isolation, cutout rejection, input constraints, cache, mixed budget and retry cap')
 f.sqlite.close()

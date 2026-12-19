@@ -9,11 +9,15 @@ import subprocess
 import sys
 import time
 
+APP = Path(__file__).resolve().parent
 ROOT = Path("/tmp/stickman")
 ROOT.mkdir(mode=0o700, exist_ok=True)
 LIMITS = {"input.json": 65536, "voice.wav": 32 * 1024 * 1024}
 PLATE_CATALOG = Path(__file__).parent/"story"/"backdrops.json"
 OUTPUT = {"film.mp4", "cover.jpg", "timeline.json", "captions.srt", "report.json","shots.jpg"}
+
+
+PROP_KEY = re.compile(r'prop-[a-z]{3,24}(?:-[a-z]{3,24})?')
 
 
 def allowed_plate(name):
@@ -58,7 +62,57 @@ class Handler(BaseHTTPRequestHandler):
             if job.exists():
                 shutil.rmtree(job)
             return self.reply(204)
-        if self.command == "PUT" and (name in LIMITS or allowed_plate(name)):
+        if self.command == "PUT" and name == "storyboard.json":
+            # Planning comes after the clock check. Merge only the storyboard,
+            # leaving the measured take and the versioned cast immutable.
+            source = job / "input.json"
+            size = int(self.headers.get("Content-Length", "-1"))
+            if not 0 < size <= LIMITS["input.json"]:
+                return self.reply(413)
+            if not (job / "voice.wav").exists() or not source.exists() or (job / "timeline.json").exists():
+                return self.reply(409)
+            data = json.loads(source.read_bytes())
+            if "storyboard" in data:
+                return self.reply(409)
+            try:
+                board = json.loads(self.rfile.read(size))
+            except ValueError:
+                return self.reply(400)
+            if not isinstance(board, dict):
+                return self.reply(422)
+            data["storyboard"] = board
+            raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+            if len(raw) > LIMITS["input.json"]:
+                return self.reply(413)
+            source.write_bytes(raw)
+            return self.reply(204)
+        if name=="props.json" and self.command=="PUT":
+            size=int(self.headers.get("Content-Length","-1"))
+            manifest=job/"background-inventory.json"
+            if not 0<size<=4096 or not manifest.is_file() or (job/"report.json").exists():
+                return self.reply(403)
+            try:
+                status=json.loads(self.rfile.read(size))
+                keys=json.loads(manifest.read_bytes()).get("props",[])[:6]
+                if not isinstance(status,dict) or set(status)!=set(keys) or not all(
+                        isinstance(v,str) and re.fullmatch('[a-z_]{2,32}',v) for v in status.values()):
+                    return self.reply(422)
+                (job/name).write_text(json.dumps(status),encoding='utf8')
+            except (OSError,ValueError):
+                return self.reply(422)
+            return self.reply(204)
+        prop=PROP_KEY.fullmatch(name.rsplit('.',1)[0])
+        if prop and name.endswith(".check") and self.command=="POST":
+            key=prop.group()
+            if not (job/"props"/(key+".img")).is_file() or (job/"report.json").exists():
+                return self.reply(403)
+            try:
+                subprocess.run(["node",APP/"story"/"cutout.cjs",key],cwd=job,
+                               check=True,timeout=10,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            except (OSError,subprocess.SubprocessError):
+                return self.reply(422)
+            return self.reply(204)
+        if self.command == "PUT" and (name in LIMITS or allowed_plate(name) or prop and name.endswith(".img")):
             for old in ROOT.iterdir():
                 if old.stat().st_mtime < time.time() - 900:
                     shutil.rmtree(old)
@@ -70,12 +124,14 @@ class Handler(BaseHTTPRequestHandler):
             file = job / name
             if name not in LIMITS:
                 manifest = job / "background-inventory.json"
-                if not manifest.exists() or name[:-4] not in json.loads(manifest.read_bytes())["missing"][:6]:
+                if not manifest.exists() or name[:-4] not in json.loads(manifest.read_bytes()).get(
+                        "props" if prop else "missing",[])[:6]:
                     return self.reply(403)
-                folder = job / "backgrounds"
+                folder = job / ("props" if prop else "backgrounds")
                 folder.mkdir(exist_ok=True)
                 file = folder / name
-            if (file.stat().st_size if file.exists() else 0) != offset or (job / "report.json").exists():
+            if (file.stat().st_size if file.exists() else 0) != offset or (job / "report.json").exists() or (
+                    prop and file.with_suffix('.png').exists()):
                 return self.reply(409)
             chunk = self.rfile.read(size)
             if len(chunk) != size:
@@ -84,12 +140,15 @@ class Handler(BaseHTTPRequestHandler):
                 dest.write(chunk)
             return self.reply(204)
         if self.command == "POST" and name == "speech":
-            if (job / "input.json").is_file() and not (job / "voice.wav").exists() and Path("/app/local-voice/model.onnx").exists():
+            if (job / "input.json").is_file() and not (job / "voice.wav").exists() and (
+                (APP / "local-voice/model.onnx").exists() or
+                json.loads((job / "input.json").read_bytes()).get("delivery") == "action"
+            ):
                 try:
-                    voice = subprocess.run([sys.executable, "/app/local_voice.py"], cwd=job, timeout=90,
+                    voice = subprocess.run([sys.executable, APP / "local_voice.py"], cwd=job, timeout=90,
                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     if voice.returncode:
-                        return self.reply(409 if voice.returncode == 42 else 422)
+                        return self.reply({42: 409, 43: 412}.get(voice.returncode, 422))
                 except subprocess.TimeoutExpired:
                     return self.reply(504)
             return self.reply(204 if (job / "voice.wav").is_file() else 422)
@@ -99,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
             manifest = job / "background-inventory.json"
             try:
                 if not manifest.exists():
-                    subprocess.run([sys.executable, "/app/render.py", "--backdrops"], cwd=job, check=True,
+                    subprocess.run([sys.executable, APP / "render.py", "--backdrops"], cwd=job, check=True,
                                    timeout=40, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return self.reply(200, manifest.read_bytes())
             except (OSError, subprocess.SubprocessError):
@@ -109,7 +168,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(422)
             if not (job / "report.json").exists():
                 try:
-                    subprocess.run([sys.executable, "/app/render.py"], cwd=job, check=True, timeout=630,
+                    subprocess.run([sys.executable, APP / "render.py"], cwd=job, check=True, timeout=630,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                     return self.reply(422)

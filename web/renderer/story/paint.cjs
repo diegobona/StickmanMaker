@@ -5,7 +5,23 @@ const controls = require('../../story/catalog.json').rigs
 const textures = new Map()
 async function prepareProps(){
  const {loadImage}=require('@napi-rs/canvas')
- for(const key of new Set([plan.support?.prop,plan.memory?.prop,...plan.shots.flatMap(x=>[x.item,x.extra,x.listeningItem,...(x.layout?.objects.map(o=>o.item)||[])])] )){
+ for(const key of (plan.propRequests||[]).slice(0,6)){
+  if(!/^prop-[a-z]{3,24}(?:-[a-z]{3,24})?$/.test(key))continue
+  try{
+   const image=await loadImage(fs.readFileSync('props/'+key+'.png'))
+   if(image.width<=384&&image.height<=384)textures.set(key,image)
+  }catch{/* Missing sprites remain visibly unresolved and are reported. */}
+ }
+ const props=plan.shots.flatMap(x=>x.handling?.events.map(e=>e.after[e.key].asset)||[])
+ for(const v of plan.cameraTrack||[])props.push(v.item,v.target,...(v.items||[]))
+ for(const shot of plan.shots){
+  if(shot.spaceCue){
+   const [,mark,,stock]=siteStyle(shot.spaceCue.place)
+   props.push(mark,stock)
+  }
+ }
+ if(props.includes('red-apple'))props.push('green-apple')
+ for(const key of new Set([...props,plan.support?.prop,plan.memory?.prop,...plan.shots.flatMap(x=>[x.item,x.extra,x.listeningItem,...(x.layout?.objects.map(o=>o.item)||[])])] )){
   if(!Object.hasOwn(artBank,key))continue
   const svg='<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 32 32">'+artBank[key]+'</svg>'
   textures.set(key,await loadImage(Buffer.from(svg)))
@@ -299,6 +315,9 @@ function floorSearch(){
 
 function performScene(){
  const d=setup()
+ if(d.trackWalk)return trackPedestrian()
+ if(d.lookIn)return observeFacade()
+ if(q.handling)return illustrateHandling()
  if(q.layout)return compareObjects()
  if(q.mode&&q.item==='door')return doorAction()
  if(d.exchange)return exchange()
@@ -334,6 +353,7 @@ function performScene(){
 }
 function composeShot(){
  currentStats().frames++
+ if(q.coverage!==undefined)return illustrateCoverage(plan.cameraTrack[q.coverage])
  if(plan.pov)return illustratePov()
  if(plan.disguise)return illustrateDisguise()
  if(plan.fixtures)return illustrateFixtures()

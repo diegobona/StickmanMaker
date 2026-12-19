@@ -5,12 +5,15 @@ import re
 from functools import lru_cache
 
 import direct
+from .contract import CAT, ENUMS, BeatError, validated
 from .roles import assign_roles, valid_roles, clip_actions
+from .attribution import english_track, check_track
+from . import spaces
 from .comparisons import arrange, validate_layout
 from .trajectory import bind_balls, direct_motion, validate_motion
 
 ROOT = Path(__file__).resolve().parent
-CAT = json.loads((ROOT/'catalog.json').read_text())
+
 VENUES = {tuple(name.split()) for name in json.loads((ROOT/'backdrops.json').read_text())}
 VENUE_START = {'at','in','inside','into','through','enter','visit','to'}
 ART = set(json.loads((ROOT/'assets.json').read_text()))
@@ -26,8 +29,6 @@ for key, names in CAT['objects'].items():
         for name in names:
             ALIASES[name] = key
 VERBS = {v:k for k,line in CAT['actions'].items() for v in line.split()}
-ENUMS = dict(action=CAT['actions'], expression=CAT['expressions'], setting=CAT['settings'],
-             outcome=CAT['outcomes'], direction=CAT['directions'], camera=['wide','medium','close'])
 NEG = set("not n't never neither nor no without".split())
 BACKGROUND = set('floor ground wall stage room street road sidewalk sky path horizon distance home air audience crowd'.split())
 BODY = set('hand finger eye hair foot face arm leg head body shoulder knee chest heart mouth back'.split())
@@ -41,7 +42,7 @@ PLACES = BACKGROUND | {'office','workshop','workplace','kitchen','bedroom','loun
 IDEAS = set("""goal way time habit idea fact chance question answer break moment day morning night afternoon evening
     tomorrow yesterday week month year minute hour second step breath job work career promotion meeting interview
     appointment conversation discussion promise plan apology choice decision mistake regret fear success failure
-    confidence courage happiness friendship love hope problem solution thought dream opportunity memory advice
+    confidence courage happiness friendship love hope problem solution thought dream opportunity memory advice appetite
     feeling emotion lesson attention patience help reason focus effort pressure stress""".split())
 GENERIC = {'thing','object','item','something','anything','everything','nothing','stuff','prop'}
 NONPROPS = {'person':PEOPLE,'body':BODY,'place':PLACES,'intent':IDEAS,'generic':GENERIC}
@@ -166,19 +167,13 @@ def parse(words, syntax=None):
     bind_balls(mentions,lemmas,TYPES['sport'])
     return lemmas, verbs, mentions, neg, nouns, entities, direct_objects
 
-def validated(story, n):
-    beats = story.get('beats')
-    if not isinstance(beats,list) or not 1<=len(beats)<=24 or beats[0]['start']!=0:
-        raise ValueError('partition')
-    for i,x in enumerate(beats):
-        end = beats[i+1]['start'] if i+1<len(beats) else n
-        if not all(type(x[k]) is int for k in ('start','ref','cue')) or not (0<=x['start']<=x['cue']<end<=n and -1<=x['ref']<end):
-            raise ValueError('span')
-        if not valid_roles(x, optional=True):
-            raise ValueError('role')
-        if not re.fullmatch('[a-z -]{0,40}',x['object']) or any(x[k] not in opts for k,opts in ENUMS.items()):
-            raise ValueError('choice')
-    return beats
+def local_beat(a,b,lemmas,verbs):
+    cue = next((i for i in range(a,b) if i in verbs),a)
+    if 'breath' in lemmas[a:b]:
+        cue=lemmas.index('breath',a,b)
+    return dict(start=a,cue=cue,action=verbs.get(cue,'react'),object='',ref=-1,
+                setting='room',direction='none',camera='medium',expression='focused',outcome='neutral')
+
 
 def local_beats(ws, lemmas, verbs):
     # Preserve sentence boundaries, then separate coordinated actions where time allows.
@@ -195,23 +190,16 @@ def local_beats(ws, lemmas, verbs):
         if prev.endswith(('.','!','?')) or forced or (duration>=1.15 and clause and any(j in verbs for j in range(i,min(len(ws),i+4)))):
             cuts.append(i)
     cuts.append(len(ws))
-    beats=[]
-    for a,b in zip(cuts,cuts[1:]):
-        cue = next((i for i in range(a,b) if i in verbs),a)
-        if 'breath' in lemmas[a:b]:
-            cue=lemmas.index('breath',a,b)
-        beats.append(dict(start=a,cue=cue,action=verbs.get(cue,'react'),object='',ref=-1,
-                          setting='room',direction='none',camera='medium',expression='focused',outcome='neutral'))
-    return beats
+    return [local_beat(a,b,lemmas,verbs) for a,b in zip(cuts,cuts[1:])]
 
-def spans(ws, beats, verbs):
+def spans(ws, beats, verbs, breaks=()):
     for i,beat in enumerate(beats):
         a=beat['start']
         b=beats[i+1]['start'] if i+1<len(beats) else len(ws)
         # An LLM can merge opposite clauses, even when the JSON is structurally valid.
-        cuts=[a]+[j for j in range(a+1,b) if ws[j-1]['w'].rstrip('"”’').endswith(('.','!','?'))]
+        cuts=[a]+[j for j in range(a+1,b) if j in breaks or ws[j-1]['w'].rstrip('"”’').endswith(('.','!','?'))]
         for start,end in zip(cuts,cuts[1:]+[b]):
-            if start<=beat['cue']<end:
+            if start<=beat['cue']<end and beat['ref']<end:
                 yield start,end,beat
             else:
                 cue=next((j for j in range(start,end) if j in verbs),start)
@@ -220,10 +208,28 @@ def spans(ws, beats, verbs):
 def classify(item):
     return next((k for k,v in TYPES.items() if item in v),'prop' if item else 'none')
 
+def portion_item(requested,ref,start,end,lemmas,mentions):
+    # A quantity phrase may point at the unit instead of its food noun.
+    # Require the entire literal span and an independently recognized item.
+    # Containers, pictures and future nouns are not portion units.
+    if ref<0 or ref+2>=end or ref<start<=ref+2:
+        return None
+    unit,link,noun=lemmas[ref:ref+3]
+    if (unit not in CAT['portionUnits'] or link!='of' or requested!=f'{unit} of {noun}'
+            or ref in mentions or ref+1 in mentions):
+        return None
+    item=mentions.get(ref+2)
+    if item in TYPES['food'] and ALIASES.get(noun)==item:
+        return item
+
 def resolve(beat, start, end, lemmas, mentions, last, online, entities):
     ref=beat['ref']
     requested=beat['object'].replace('-',' ')
     target=ALIASES.get(requested)
+    if requested and not target:
+        portion=portion_item(requested,ref,start,end,lemmas,mentions)
+        if portion:
+            return portion,'portion',None
     if requested=='ball' and mentions.get(ref) in TYPES['sport']:
         target=mentions[ref]
     words=lemmas[start:end]
@@ -266,22 +272,42 @@ def resolve(beat, start, end, lemmas, mentions, last, online, entities):
         return last,'continuation',None
     return '', 'gesture',None
 
-def build(text, marks, seconds=30, story=None, *, cast=None):
+def build(text, marks, seconds=30, story=None, *, cast=None, track=None, breaks=()):
     ws=direct.words(text,marks)
     syntax=[]
     lemma,verbs,mentions,neg,nouns,entities,direct_objects=parse(ws,syntax)
+    if cast is not None and track is None:
+        track=english_track(ws,syntax,lemma,PEOPLE)
     errors=[]
-    online=False
+    structured=False
+    ranges=[]
     if story is not None:
         try:
             beats=validated(story,len(ws))
-            online=True
-        except (ValueError,TypeError,AttributeError,KeyError,IndexError):
-            errors.append(dict(code='planner_fallback'))
-    if not online:
+            structured=True
+        except BeatError as exc:
+            errors.append(dict(code='planner_fallback',**exc.detail))
+    if not structured:
         beats=local_beats(ws,lemma,verbs)
-    segments=list(spans(ws,beats,verbs))
+    else:
+        for i,beat in enumerate(beats):
+            if beat.get('local'):
+                a=beat['start']
+                b=beats[i+1]['start'] if i+1<len(beats) else len(ws)
+                ranges.append((a,b))
+                beats[i]=local_beat(a,b,lemma,verbs)
+                errors.append(dict(code='planner_partial',index=i,start=a,stop=b))
+    segments=list(spans(ws,beats,verbs,breaks))
     if cast is not None:
+        if track:
+            segments=track.partition(segments,verbs)
+            cues=spaces.analyze(ws,syntax,track)
+            segments=spaces.partition(segments,cues,verbs,ws)
+            for cue in cues:
+                for i in cue.indices:
+                    entities[i]='place'
+                    nouns.pop(i,None)
+                    mentions.pop(i,None)
         segments=clip_actions(segments,syntax,lemma,verbs,ws)
     lines=[' '.join(w['w'] for w in ws[a:b]) for a,b,_ in segments]
     # Semantic retrieval is used for affect. It never invents an object or signals a victory.
@@ -295,6 +321,8 @@ def build(text, marks, seconds=30, story=None, *, cast=None):
     placed=[]
     growth=0
     for n,(a,b,beat) in enumerate(segments):
+        # Range membership survives both sentence and coordinated-action cuts.
+        online=structured and not any(lo<=a<hi for lo,hi in ranges)
         words=set(lemma[a:b])
         action=beat['action']
         mood=beat['expression']
@@ -306,6 +334,8 @@ def build(text, marks, seconds=30, story=None, *, cast=None):
             if (destination or any(set(phrase)<=words for phrase in VENUES)) and words & VENUE_START:
                 last=''
         item,binding,missing=resolve(beat,a,b,lemma,mentions,last,online,entities)
+        if binding=='portion':
+            errors.append(dict(shot=n+1,code='portion_approximation',term=beat['object']))
         # When the direct object is unknown, don't act on the surface it rests on.
         if not beat['object'] and action in INTERACTIONS and classify(item) in ('fixed','furniture'):
             unknown=next((nouns[i] for i in range(a,b) if i in direct_objects and i in nouns
@@ -497,11 +527,17 @@ def build(text, marks, seconds=30, story=None, *, cast=None):
             caps.append(dict(i=i,j=j,text=' '.join(w['w'] for w in ws[i:j]),
                              a=ws[i]['a'] if i else 0,b=ws[j]['a'] if j<len(ws) else seconds))
     plan=dict(seconds=seconds,words=ws,shots=shots,captions=caps,mood='introspective' if affect[-1]<0 else 'upbeat',
-              planner='structured' if online else 'local-minilm',warnings=errors)
+              planner='partial' if ranges else 'structured' if structured else 'local-minilm',warnings=errors)
     if cast is not None:
-        assign_roles(plan,segments,syntax,lemma,mentions,PEOPLE,classify,cast['spec']['dialogue'])
+        if track:
+            plan['attribution']=track.compile()
+            if getattr(track,'overflow',False):
+                errors.append(dict(code='role_unclear',term='cast',shot=1))
+        assign_roles(plan,segments,syntax,lemma,mentions,PEOPLE,classify,cast['spec']['dialogue'],track)
         arrange(plan,lemma,mentions,classify)
         direct_motion(plan,lemma,mentions,neg,ART,classify)
+        if track:
+            spaces.direct_spaces(plan,cues)
     check(plan)
     return plan
 
@@ -526,6 +562,8 @@ def lemmas_not_part(lemma,kind):
 
 def check(plan):
     words=plan['words']
+    if 'attribution' in plan:
+        check_track(plan)
     if 'trajectory' in plan:
         validate_motion(plan,ART)
     for group,keys in [('shots',('start','stop','at','end')),('captions',('i','j','a','b'))]:

@@ -365,6 +365,7 @@ async function main() {
           if (vars[prefix+'ENABLED'] === 'true' && vars[name]) env[name] = vars[name]
         }
       }
+      env.STICKMAN_PROP_ENABLED = vars.STICKMAN_IMAGE_ENABLED === 'true' && vars.STICKMAN_PROP_ENABLED === 'true' ? 'true' : 'false'
     }
     const dev = spawn(process.execPath, [cf, 'dev', '--profile', values.profile, '--', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
       { env, stdio: 'inherit' })

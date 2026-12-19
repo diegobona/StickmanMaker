@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { hanCount, validateText } from './create.ts'
+import { Composer } from './Composer.tsx'
+import type { Delivery } from './delivery.ts'
+import type { Writing } from './script.ts'
 import type { Cast, CastVersion } from './cast.ts'
 import { CastEditor } from './CastEditor.tsx'
 import './creator.css'
@@ -8,12 +10,18 @@ type Scope = { accountId: string; scopeVersion: number }
 type Item = { id: string; title: string; state: string; stage: string }
 type Job = Item & {
   characterVersion: number
+  delivery: Delivery
   script: string
+  original?: string
+  writingMode?: 'topic' | 'adjust'
+  source?: string
+  initialDraft?: string
+  writingId?: string
   error: string | null
   links: Record<string, string>
   shots: { scene: string }[]
 }
-type Balance = { seconds: number; voice: string; localPlanner?: boolean }
+type Balance = { seconds: number; voice: string; localPlanner?: boolean; images?: boolean }
 const states: Record<string, string> = {
   queued: '排队中',
   rendering: '正在配音、渲染或质检',
@@ -23,7 +31,7 @@ const states: Record<string, string> = {
 }
 const stages: Record<string, string> = {
   preparing: '准备素材',
-  speech: '生成配音',
+  speech: '校验时长与准备分镜',
   backdrops: '匹配与准备场景背景',
   animation: '制作动画与混音',
   saving: '保存视频和字幕',
@@ -32,13 +40,31 @@ const stages: Record<string, string> = {
 const progress = (item: Item) =>
   item.state === 'rendering' ? (stages[item.stage] ?? states.rendering) : states[item.state]
 const messages: Record<string, string> = {
+  writer_offline: 'AI 编剧未启用。你仍可以选择文案生成并粘贴英文原稿。',
+  invalid_source: '请输入主题或完整的原稿。',
+  invalid_language: '请选择中文、英语或自动识别。',
+  invalid_draft: '剧本语言与初稿不一致。请返回修改主题或切换到文案生成。',
+  writing_failed: 'AI 编剧服务暂时不可用，输入已保留，未扣视频秒数。',
+  writing_invalid: '编剧结果无法使用，输入已保留。可以调整后重试。',
+  writing_limit: '编剧请求较多，请稍后再试。',
+  writing_pending: '剧本正在处理中，稍后请用相同输入重试。',
+  scene_count: '30 秒视频最多指定 20 场，请合并部分场景。',
+  empty_scene: '每个场景编号后都需要有正文。',
   script_length: '请调整到 60–85 个英文单词。',
   script_zh_length: '请调整到 95–148 个汉字，标点不计入。',
   script_zh_symbols: '请用中文和常用标点，数字请写成汉字。',
   zh_planner: '中文分镜暂不可用，请检查文本模型配置后重试。',
+  invalid_gloss: '中文分镜没有逐句对齐。已释放预留，请重新生成。',
+  gloss_unavailable: '中文分镜暂时不可用。已释放预留，请稍后重试。',
+  invalid_delivery: '请选择配音方式。',
+  action_length: '动作说明请写 30–148 个汉字或 18–85 个英文单词。',
+  lines_length: '对白与动作说明合计需 45–148 个汉字或 28–85 个英文单词。',
+  no_lines: '请用双引号标明人物说出的台词。',
+  speech_long: '预计朗读时间过长，请缩短句子或减少长词。',
   script_english: '请使用英文正文和常用标点，避免单独的符号。',
   insufficient_credits: '可用秒数不足。',
-  container_409: '旁白无法自然适配 30 秒，请调整文案长度。已释放预留。',
+  container_409: '实测语速无法自然适配 30 秒，请调整台词长度。已释放预留。',
+  container_412: '没有可确认说话人的台词，请补充说话人或改为读全文。已释放预留。',
   container_422: '配音或画面质检未通过，已释放预留。',
   container_503: '渲染服务暂时无法连接，已释放预留。请稍后重试。',
   container_504: '配音服务超时，已释放预留。请稍后重试。',
@@ -60,7 +86,16 @@ async function api<T>(path: string, scope?: Scope, init?: RequestInit): Promise<
   if (!response.ok) throw Error((await response.json()).error)
   return response.json()
 }
-type ReviewNote = { shot?: number; term?: string; code: string }
+type ReviewNote = {
+  shot?: number
+  term?: string
+  code: string
+  start?: number
+  stop?: number
+  original?: string
+  object?: string
+  affected?: number[]
+}
 
 const reviewAdvice: Record<string, string> = {
   grip: '手和道具可能脱节，请检查接触点。',
@@ -70,10 +105,33 @@ const reviewAdvice: Record<string, string> = {
   repeated_view: '连续多次使用同一机位和动作。',
   quantity_limit: '物件数量超出可清晰展示的范围，建议拆分镜头。',
   material_unclear: '材质暂时无法准确表现，请检查物件外观。',
+  portion_approximation: '已保留食物，份量和形状为近似示意，请复看片段。',
   comparison_unclear: '比较对象或方向不明确，未推断大小或轻重，请补充名称和比较结果。',
   placement_unclear: '放置位置不明确或超出可用位置，请检查道具位置。',
   prop_overlap: '物件画面可能重叠，建议拆开演示。',
   support_gap: '物件和承托面可能脱离，请检查摆放位置。',
+  prop_conflict: '道具位置或持有人与动作不符，请检查上一镜或先腾出手。',
+  prop_closed: '容器还关着，请先打开再取放。',
+  prop_empty: '容器内没有这件物品，请核对存入和取出的顺序。',
+  prop_occupied: '座位已被占用，请先起身或移开物件。',
+  prop_capacity: '可用的摆放位置不足，请先取出或移开其他物件。',
+  prop_ambiguous: '无法确定操作的是哪件物品，请写明名称或顺序。',
+  prop_unsupported: '暂时无法表现这种操作和物件的组合，请复核动作结果。',
+  prop_result_missing: '画面中未确认接触或动作结果，请检查这一镜。',
+  camera_gap: '未确认完整的动作或揭晓顺序，请检查这段镜头。',
+  action_gap: '缺少这个动作的动画。可以拆成拿起、展示和放下，或用旁白说明中间变化。',
+  flow_gap: '暂时无法表现内容物流动。可以展示倾斜容器的动作，用旁白说明前后变化。',
+  sprite_limit: '补图额度已用完，问号标出了缺图的位置。可以减少新道具种类，或改用已有道具。',
+  sprite_disabled: '道具补图未启用，已用问号标出。可以改用现有道具，或先用旁白介绍。',
+  sprite_invalid: '未获取可用道具图，已用问号标出。可以用更具体的单件物品名称，或只展示人物反应。',
+  sprite_rejected: '生图服务未接受这次请求，已用问号标出。可以稍后再试，或改用现有道具。',
+  sprite_timeout: '道具生图超时，已用问号标出。可以稍后再试，或改用已有道具。',
+  sprite_deadline: '本次补图时间已用完，已用问号标出。可以减少新道具种类。',
+  sprite_interrupted: '上次补图中断，未自动重付，已用问号标出。可以稍后再试。',
+  sprite_already_attempted: '本次已尝试补图，未重复请求。请检查问号位置，或改用现有道具。',
+  space_unmatched: '未匹配到这个场所，已按内外位置使用通用布景。',
+  space_missing: '这个场所的背景未能加载，已使用内置布景。',
+  space_limit: '本片已达到六个背景图名额，此处使用内置布景。',
   count_mismatch: '画面中的物件数量与计划不符，请复核这个镜头。',
   guest_unavailable: '涉及配角，当前为单人模式。请开启双人模式后重新生成。',
   role_unclear: '角色指代或道具归属不清，请补充谁对谁做了什么。',
@@ -104,9 +162,11 @@ function StoryReview({ url }: { url: string }) {
             {note.code === 'background_fallback'
               ? '部分场景缺少可用背景，已改用内置布景。'
               : note.code === 'planner_fallback'
-              ? '未获得有效的 AI 分镜，已使用本地分镜。'
-              : `第 ${note.shot} 镜的 “${note.term}” ` +
-                (reviewAdvice[note.code] ?? '使用了近似动作，请核对文案。')}
+                ? '未获得有效的 AI 分镜，已使用本地分镜。'
+                : note.code === 'planner_partial' && note.start !== undefined && note.stop !== undefined
+                  ? `原稿第 ${note.start + 1}–${note.stop} 个词已使用本地分镜，请复看这一段。`
+                  : `第 ${note.affected?.join('、') ?? note.shot} 镜${note.original ? '「' + note.original + '」' : ''}（${note.term}${note.object ? ' · ' + note.object : ''}）` +
+                    (reviewAdvice[note.code] ?? '使用了近似动作，请核对文案。')}
           </li>
         ))}
       </ul>
@@ -169,7 +229,7 @@ export function Creator() {
   const [items, setItems] = useState<Item[]>([])
   const [selected, select] = useState('')
   const [job, setJob] = useState<Job>()
-  const [text, setText] = useState('')
+  const [seed, setSeed] = useState<{ key: string; text: string; delivery: Delivery }>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [rev, tick] = useState(0)
@@ -196,15 +256,6 @@ export function Creator() {
       active = false
     }
   }, [scope, status, adopt])
-  const han = hanCount(text)
-  const count = han || (text.trim() ? text.trim().split(/\s+/).length : 0)
-  let issue = ''
-  try {
-    validateText(text)
-    if (han && balance?.localPlanner) issue = messages.zh_planner
-  } catch (e) {
-    issue = messages[(e as Error).message]
-  }
   useEffect(() => {
     let active = true
     api<{ status: string }>('commerce/status')
@@ -263,25 +314,28 @@ export function Creator() {
     }
   }
   const ready = scope && balance?.voice === 'af_heart'
-  const canSend = ready && saved && !dirty && !busy && !issue && balance.seconds >= 30
-  const submit = (source = text, characterVersion = saved?.version) =>
-    run(async () => {
-      if (!ready || busy || !characterVersion || balance.seconds < 30) return
-      submission.current ||= crypto.randomUUID()
-      const task = await api<{ id: string }>('stickman/create', scope, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': submission.current },
-        body: JSON.stringify({ text: source, characterVersion }),
-      })
-      select(task.id)
-      setJob(undefined)
-      submission.current = ''
+  const submit = async (
+    source: string,
+    mode: Delivery,
+    writingId?: string,
+    characterVersion = saved?.version,
+  ) => {
+    if (!ready || busy || !characterVersion || balance.seconds < 30) return
+    submission.current ||= crypto.randomUUID()
+    const task = await api<{ id: string }>('stickman/create', scope, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': submission.current },
+      body: JSON.stringify({ text: source, characterVersion, delivery: mode, writingId }),
     })
+    select(task.id)
+    setJob(undefined)
+    submission.current = ''
+  }
   return (
     <main lang="zh-CN" className="sm">
       <header>
         <strong>Stickman Studio</strong>
-        <span>{status === 'local' ? '本地测试 · 无真实扣款' : ''}</span>
+        <span>{status === 'local' ? '本地预览 · 测试秒数' : ''}</span>
       </header>
       {error && <p role="alert">{error}</p>}
       {!scope ? (
@@ -315,61 +369,66 @@ export function Creator() {
       ) : (
         <div className="sm-grid">
           <section>
-            <h1>把文案变成短片</h1>
-            <p>{ready ? 'Kokoro 离线配音' : '配音未就绪'} · 竖屏 1080P</p>
-            {saved && draft && (
-              <CastEditor
-                saved={saved}
-                draft={draft}
-                busy={busy}
-                dirty={dirty}
-                change={edit}
-                save={() =>
-                  void run(async () => {
-                    const version = await api<CastVersion>('stickman/characters', scope, {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ version: saved.version, spec: draft }),
-                    })
-                    adopt(version)
-                  })
-                }
-              />
-            )}
-            {dirty && <p role="status">请保存或撤销角色修改后再生成。</p>}
-            {error === messages.character_conflict && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    adopt(await api<CastVersion>('stickman/characters', scope))
-                  })
-                }
-              >
-                重新加载角色
-              </button>
-            )}
-            <label htmlFor="story">中文或英文正文</label>
-            <textarea
-              id="story"
-              lang={han ? 'zh-CN' : 'en'}
-              maxLength={1200}
-              value={text}
-              placeholder="粘贴 95–148 个汉字或 60–85 个英文单词。"
-              onChange={(e) => {
-                setText(e.target.value)
+            <h1>创作火柴人短片</h1>
+            {balance && !ready && <p role="status">配音未就绪</p>}
+            <Composer
+              key={seed?.key ?? scope.accountId}
+              initial={seed}
+              available={!!ready && !!saved && !dirty}
+              busy={busy}
+              writer={balance?.localPlanner === false}
+              dialogue={!!draft?.dialogue}
+              images={!!balance?.images}
+              seconds={balance?.seconds ?? 0}
+              messages={messages}
+              clear={() => {
                 submission.current = ''
                 setError('')
               }}
-            />
-            <p aria-live="polite">
-              {count} {han ? '字 · 普通话配音与中文字幕' : '词'}　{count ? issue : ''}
-            </p>
-            <p>预计 30 秒，成功扣 30 秒。可用 {balance?.seconds ?? '…'} 秒。</p>
-            <button type="button" disabled={!canSend} onClick={() => void submit()}>
-              {busy ? '处理中…' : '生成 30 秒视频'}
-            </button>
+              run={run}
+              renderVideo={submit}
+              write={(key, body) =>
+                api<Writing>('stickman/write', scope, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+                  body,
+                })
+              }
+            >
+              {saved && draft && (
+                <CastEditor
+                  saved={saved}
+                  draft={draft}
+                  busy={busy}
+                  dirty={dirty}
+                  change={edit}
+                  save={() =>
+                    void run(async () => {
+                      const version = await api<CastVersion>('stickman/characters', scope, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ version: saved.version, spec: draft }),
+                      })
+                      adopt(version)
+                    })
+                  }
+                />
+              )}
+              {error === messages.character_conflict && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      adopt(await api<CastVersion>('stickman/characters', scope))
+                    })
+                  }
+                >
+                  重新加载角色
+                </button>
+              )}
+            </Composer>
+            {dirty && <p role="status">展开高级设置，保存或撤销角色修改后再生成。</p>}
             <h2>我的项目</h2>
             {!items.length && <p>生成后可以关闭页面，稍后回来查看。</p>}
             {items.map((i) => (
@@ -413,15 +472,29 @@ export function Creator() {
                   </button>
                 )}
                 {job.error && <p role="alert">{messages[job.error] ?? '生成失败，已释放预留。'}</p>}
-                <p lang="en">{job.script}</p>
+                {job.source && (
+                  <details className="sm-source">
+                    <summary>{job.writingMode === 'topic' ? '原始主题' : '调整前原稿'}</summary>
+                    <p>{job.source}</p>
+                  </details>
+                )}
+                {job.initialDraft && job.initialDraft !== job.original && (
+                  <details className="sm-source">
+                    <summary>AI 初稿</summary>
+                    <p>{job.initialDraft}</p>
+                  </details>
+                )}
+                <h2>实际剧本</h2>
+                <p className="sm-script">{job.original ?? job.script}</p>
                 {job.state === 'failed' && (
                   <button
                     type="button"
                     disabled={busy || !ready || balance.seconds < 30}
                     onClick={() => {
                       submission.current = ''
-                      setText(job.script)
-                      void submit(job.script, job.characterVersion)
+                      void run(() =>
+                        submit(job.original ?? job.script, job.delivery, job.writingId, job.characterVersion),
+                      )
                     }}
                   >
                     重试并预留 30 秒
@@ -429,8 +502,14 @@ export function Creator() {
                 )}
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => {
-                    setText(job.script)
+                    setSeed({
+                      key: crypto.randomUUID(),
+                      text: job.original ?? job.script,
+                      delivery: job.delivery,
+                    })
+                    window.requestAnimationFrame(() => document.getElementById('story')?.focus())
                     submission.current = ''
                     setError('')
                   }}

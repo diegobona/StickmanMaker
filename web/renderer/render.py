@@ -42,6 +42,12 @@ def render():
     marks = data["words"]
     require(isinstance(text, str) and 0 < len(text) <= 2000 and len(text.split()) <= 130, "text size")
     require(0 < len(marks) <= 160, "word count")
+    breaks = data.get('sceneBreaks', [])
+    require(isinstance(breaks, list) and len(breaks) < 20 and
+            all(type(i) is int and 0 < i < len(marks) for i in breaks) and
+            breaks == sorted(set(breaks)), "scene boundaries")
+    for i in breaks:
+        marks[i]['sceneStart'] = True
     prev = -1
     for mark in marks:
         require(len(mark["word"]) <= 100 and prev < mark["a"] < mark["b"] <= 30 and mark["a"] >= 0, "timestamps")
@@ -58,13 +64,18 @@ def render():
         plan = direct.direct(text, marks, 30)
     elif zh:
         from story.planner import build
-        from story.mandarin import localize, visual_words
-        gloss, timings = visual_words(marks, (data.get("storyboard") or {}).get("lines"))
-        plan = build(gloss, timings, cast=cast)
+        from story.mandarin import localize, visual_words, native_track
+        lines = (data.get("storyboard") or {}).get("lines")
+        gloss, timings = visual_words(marks, lines)
+        identity = native_track(text, marks, lines)
+        # Existing scene directors own their blocking and use the same native
+        # speech_turns. Never infer speakers from translated first-person words.
+        visual_cuts = [i for i,m in enumerate(timings) if m.get('sceneStart')]
+        plan = build(gloss, timings, cast=cast, track=False, breaks=visual_cuts)
         localize(plan, marks, text, cast["spec"]["voice"])
     else:
         from story.planner import build
-        plan = build(text, marks, story=data.get("storyboard"), cast=cast)
+        plan = build(text, marks, story=data.get("storyboard"), cast=cast, breaks=breaks)
     if not baseline:
         from story.support import direct_support
         direct_support(plan)
@@ -90,12 +101,46 @@ def render():
         direct_gaits(plan,cast["spec"]["dialogue"])
         from story.hatch import direct_hatch
         direct_hatch(plan,cast["spec"]["dialogue"])
-    action_only=sys.argv[1:]==["--action-only"]
-    if action_only:
-        # The same scene graph and clock, without text, dialogue or lip sync.
-        require(plan.get("pov",{}).get("mode") in ("gaits","hatch"), "action-only mode unavailable")
-        plan["actionOnly"]=True
+        # An optional specialty director may rebuild the timeline. Give the
+        # author's explicit cuts priority if that would erase one of them.
+        def respects_cuts():
+            return all(any(abs(s['at']-marks[i]['a'])<.002 for s in plan['shots']) for i in breaks)
+        if not zh and not respects_cuts():
+            plan = build(text, marks, story=data.get("storyboard"), cast=cast, breaks=breaks)
+        if zh:
+            staged=any(plan.get(k) for k in ('trajectory','support','memory','encounter','conversation',
+                                              'fixtures','disguise','pov'))
+            if staged and respects_cuts():
+                plan['attribution']=identity.compile()
+            else:
+                plan=build(gloss,timings,cast=cast,track=identity,breaks=visual_cuts)
+                localize(plan,marks,text,cast["spec"]["voice"])
+        from story.attribution import check_track
+        check_track(plan)
+        from story.prop_state import SPECIAL, compile_props
+        if not any(plan.get(k) for k in SPECIAL):
+            from story.planner import parse
+            from story.cinematography import direct_camera
+            syntax = []
+            analysis = parse(plan['words'],syntax)
+            direct_camera(plan,cast,analysis)
+            compile_props(plan,cast,parsed=(analysis,syntax))
+        if breaks:
+            require(respects_cuts(), "scene coverage")
+            plan['sceneBreaks'] = [marks[i]['a'] for i in breaks]
     require(("" if zh else " ").join(x["text"] for x in plan["captions"]) == " ".join(text.split()), "caption text")
+    if not baseline:
+        from story.delivery import apply_delivery
+        apply_delivery(plan, data, cast)
+    action_only = bool(plan.get('actionOnly')) or sys.argv[1:] == ["--action-only"]
+    if action_only:
+        # Offline conversions can also start from an old spoken checkpoint.
+        # Silence the actual audio bus before every mixer, including stock audio.
+        plan.update(actionOnly=True, captions=[])
+        plan.pop('thoughts', None)
+        if data.get('delivery') != 'action':
+            plan.pop('deliveryTrack', None)
+            sf.write('speech.wav',np.zeros(1440000,dtype=np.float32),48000)
     require(all(0 <= x["a"] < x["b"] <= 30 for x in plan["captions"]), "caption timing")
     Path("cast.json").write_text(json.dumps(cast), encoding="utf8")
     Path("timeline.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf8")
@@ -107,7 +152,7 @@ def render():
     checkpoint("plan")
     replacement=(plan.get('encounter',{}).get('click') or plan.get('disguise',{}).get('foley')
                  or plan.get('pov',{}).get('click'))
-    if replacement:
+    if replacement and not action_only:
         # An isolated sound cue keeps its caption and time slot. Foley
         # replaces the spoken syllables, without cutting adjacent dialogue.
         start_click,end_click=replacement
@@ -120,7 +165,7 @@ def render():
             speech[b-fade:b]*=np.linspace(0,1,fade)
         sf.write('speech.wav',speech,rate)
     run(sys.executable, str(ROOT / "engine/audio.py"))
-    if any(plan.get(k) for k in ('trajectory','support','memory','encounter','conversation','fixtures','disguise','pov')):
+    if action_only or data.get('delivery')=='lines' or plan.get('cameraTrack') or plan.get('propRequests') or any(plan.get(k) for k in ('trajectory','support','memory','encounter','conversation','fixtures','disguise','pov')):
         from story.motion_audio import render_motion_audio
         render_motion_audio(plan)
     if plan.get('thoughts'):
@@ -130,9 +175,9 @@ def render():
     for name in ("speech", "music", "foley", "sound"):
         signal, rate = sf.read(name+".wav", dtype="float32")
         level = float(np.sqrt(np.mean(signal ** 2)))
-        require(rate == 48000 and len(signal) == 30 * rate and 0.00001 < level < 1, "invalid "+name)
+        require(rate == 48000 and len(signal) == 30 * rate and
+                (not np.any(signal) if action_only and name == 'speech' else 0.00001 < level < 1), "invalid "+name)
         levels[name] = round(level, 6)
-    if action_only:levels["speech"]=0
     checkpoint("mix")
     run("node", str(ROOT / ("engine/render.cjs" if baseline else "engine/stage.cjs")), timeout=480)
     checkpoint("encode")
@@ -152,21 +197,47 @@ def render():
                   levels=levels, peakDb=peak, elapsedSeconds=elapsed, seconds=plan["seconds"],
                   sha256=hashlib.sha256(Path("film.mp4").read_bytes()).hexdigest())
     if not baseline:
+        report['actionOnly'] = action_only
+        if 'deliveryTrack' in plan:
+            clock = plan['deliveryTrack']
+            report['delivery'] = dict(mode=clock['mode'], unit=clock['unit'], castVersion=clock['castVersion'],
+                voices=sorted({r['voice'] for r in clock['turns'] if r['voice']}),
+                lines=sum(r['role'] in ('lead','guest') for r in clock['turns']))
         if zh:
             report.update(language="zh",voice=plan["voice"])
         stage = json.loads(Path("motion.json").read_bytes())
         rows = stage["byShot"]
+        if action_only:
+            require(not any(r['speaking'] for r in rows), 'unexpected speech')
+        if 'deliveryTrack' in plan:
+            for r in rows:
+                for key, counts in r.get('spokenEvents', {}).items():
+                    who = next(x['role'] for x in clock['turns'] if x['i'] <= int(key) < x['j'])
+                    require(all(not count or role == who for role,count in counts.items()), 'incorrect speaker')
         # Expose actual use, including any fallback after the decoder rejects an asset.
         inventory = Path("background-inventory.json")
+        wanted = []
         if inventory.is_file():
             wanted = json.loads(inventory.read_bytes())["requested"]
             report["missingBackgrounds"] = sorted(set(wanted)-{x["background"] for x in rows})
-            if report["missingBackgrounds"]:
+            if report["missingBackgrounds"] and not any(x.get('site') for x in rows):
                 report["warnings"].append(dict(code="background_fallback"))
+        from story.spaces import audit_spaces
+        audit_spaces(report,rows,wanted)
         director = data.get("storyboard")
         if isinstance(director, dict):
-            report["director"] = {k:director[k] for k in ("model","ms","usage") if k in director}
+            from story.contract import director_report
+            report["director"] = director_report(director)
         require(sum(x["frames"] for x in rows) == frames and len(rows) == len(plan["shots"]), "motion coverage")
+        from story.prop_state import check_results
+        check_results(plan,rows)
+        if plan.get('propRequests'):
+            from story.capabilities import report_assets
+            status=Path('props.json')
+            report_assets(plan,rows,report,json.loads(status.read_bytes()) if status.exists() else {})
+        if plan.get('cameraTrack'):
+            from story.cinematography import audit_camera
+            audit_camera(plan,rows,report)
         report["motion"] = dict(
             version=stage["version"], sets=stage["sets"], views=stage["views"],
             backgrounds=sorted({x["background"] for x in rows}),
@@ -178,6 +249,13 @@ def render():
             maxGripError=max(x["maxGripError"] for x in rows),
             maxFloorError=max(x["maxFloorError"] for x in rows),
         )
+        handled=[s for s in plan['shots'] if s.get('handling')]
+        if handled:
+            report['motion']['props']=dict(
+                shots=len(handled), events=sum(len(s['handling']['events']) for s in handled),
+                missing=sum(w['code']=='prop_result_missing' for w in report['warnings']),
+                sharedFrames=sum(x.get('sharedGrip',0) for x in rows),
+                maxSupportError=max(x.get('maxSupportError',0) for x in rows))
         for x in rows:
             for issue, condition in (
                 ("count_mismatch", x.get("countErrors",0) > 0),
@@ -191,6 +269,8 @@ def render():
             ):
                 if condition:
                     report["warnings"].append(dict(shot=x["n"], code=issue, term=x["item"] or x["action"]))
+        from story.capabilities import explain
+        explain(plan,report)
     Path("report.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report))
 

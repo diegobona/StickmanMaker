@@ -252,10 +252,12 @@ const rearPlanes={road:()=>street(0),bedroom:()=>bedroom(setup().night),lounge,s
  rect(-90,610,750,490,'#f5d695',ink,3)},sky:()=>{bg(grad('#65ceee','#f8ddbd'));for(let j=0;j<9;j++)cloud(32+((95*j+23*t)%606),140+72*j,.86)}}
 function scenery(){
  const d=setup(),plate=backgrounds.get(d.plate)
+ if(d.site?.side==='outside'||d.site&&d.space==='street')return exteriorView(d)
  if(plate){
   c.drawImage(plate,-10+5*(u-.5),-12,560,995)
   return
  }
+ if(d.site&&d.space==='hall')return hallView(d)
  layer((d.alter?-1:1)*(u-.5)*7,0,0,1,()=>(rearPlanes[d.space]??rearPlanes.lounge)())
  if(d.night&&d.space!=='bedroom'&&d.space!=='theatre'){
   bg('#20225165');halo(243,340,340,'#ffd98789')

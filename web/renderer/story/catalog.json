@@ -1,4 +1,5 @@
 {
+  "portionUnits": ["piece", "slice", "chunk", "wedge", "loaf", "portion", "serving", "bite"],
   "objects": {
     "bicycle": [
       "bike",

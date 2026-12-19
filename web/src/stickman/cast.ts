@@ -2,7 +2,7 @@ import catalog from '../../renderer/story/cast.json' with { type: 'json' }
 import { scopeGuard, type AccountContext } from '../commerce/accounts.ts'
 import { sql, CommerceError, type Database } from '../commerce/db.ts'
 
-export type Cast = typeof catalog.defaults
+export type Cast = typeof catalog.defaults & { guestVoice?: string }
 export type Character = Cast['lead']
 export type CastVersion = { version: number; spec: Cast }
 const initial = { version: 1, spec: catalog.defaults }
@@ -21,6 +21,10 @@ function validate(spec: Cast): Cast {
   if (
     typeof spec?.voice !== 'string' ||
     !Object.hasOwn(catalog.voices, spec.voice) ||
+    (spec.guestVoice !== undefined &&
+      (typeof spec.guestVoice !== 'string' ||
+        !Object.hasOwn(catalog.voices, spec.guestVoice) ||
+        spec.guestVoice === spec.voice)) ||
     typeof spec.dialogue !== 'boolean'
   )
     throw new CommerceError('invalid_character')
@@ -28,6 +32,7 @@ function validate(spec: Cast): Cast {
     lead: character(spec.lead),
     guest: character(spec.guest),
     voice: spec.voice,
+    ...(spec.guestVoice ? { guestVoice: spec.guestVoice } : {}),
     dialogue: spec.dialogue,
   }
 }
