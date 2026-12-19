@@ -1,4 +1,4 @@
-"""Development-only English voice. Timing comes from Kokoro's token duration output."""
+"""Development-only speech. Timing comes from Kokoro's token durations."""
 import json
 from pathlib import Path
 from characters import resolve_cast
@@ -16,13 +16,24 @@ def synthesize():
     data = json.loads(source.read_bytes())
     cast = resolve_cast(data.get("cast"))
     text = data["text"]
-    if not 60 <= len(text.split()) <= 85:
+    zh = bool(re.search(r'[\u4e00-\u9fff]', text))
+    if not zh and not 60 <= len(text.split()) <= 85:
         raise ValueError("length")
-    tts = Kokoro("/app/local-voice/model.onnx", "/app/local-voice/voices.bin")
+    library = Path(__file__).resolve().parent / "local-voice"
+    tts = Kokoro(str(library / "model.onnx"), str(library / "voices.bin"))
     if not tts.has_timings:
         raise ValueError("missing timings")
     parts, marks, offset = [], [], 0
     words = text.split()
+    if zh:
+        from story.mandarin import speak
+        parts, marks, offset, sr = speak(tts, text, cast["spec"]["voice"],cast["spec"]["dialogue"])
+        # Short Mandarin lines can still undershoot after all turn pauses.
+        # Try one slower native delivery, retaining the newly timed syllables.
+        if .69 <= offset / sr / 29.45 < .83:
+            pace = max(.74, min(.84, .92 * (offset / sr) / 26.9))
+            parts, marks, offset, sr = speak(tts, text, cast["spec"]["voice"], cast["spec"]["dialogue"], pace)
+        words = []
     # Keep context for pronunciation. Rebuild phone groups if eSpeak expands a number.
     while words:
         stop = min(len(words), 32)

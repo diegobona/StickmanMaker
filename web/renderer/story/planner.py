@@ -5,6 +5,9 @@ import re
 from functools import lru_cache
 
 import direct
+from .roles import assign_roles, valid_roles, clip_actions
+from .comparisons import arrange, validate_layout
+from .trajectory import bind_balls, direct_motion, validate_motion
 
 ROOT = Path(__file__).resolve().parent
 CAT = json.loads((ROOT/'catalog.json').read_text())
@@ -12,7 +15,7 @@ VENUES = {tuple(name.split()) for name in json.loads((ROOT/'backdrops.json').rea
 VENUE_START = {'at','in','inside','into','through','enter','visit','to'}
 ART = set(json.loads((ROOT/'assets.json').read_text()))
 RIGS = CAT['rigs']
-DRAWABLE = ART | RIGS.keys() | {'flowerpot', 'desk', 'drawer'}
+DRAWABLE = ART | RIGS.keys() | set(CAT['drawn'])
 TYPES = {k: set(v.split()) for k,v in CAT['types'].items()}
 TYPES['rig'] = set(RIGS)
 TYPES['plant'].add('flowerpot')
@@ -28,6 +31,29 @@ ENUMS = dict(action=CAT['actions'], expression=CAT['expressions'], setting=CAT['
 NEG = set("not n't never neither nor no without".split())
 BACKGROUND = set('floor ground wall stage room street road sidewalk sky path horizon distance home air audience crowd'.split())
 BODY = set('hand finger eye hair foot face arm leg head body shoulder knee chest heart mouth back'.split())
+PEOPLE = set("""person man woman boy girl child kid baby adult stranger passenger driver visitor guest customer
+    friend buddy classmate roommate neighbor neighbour partner colleague coworker teammate boss manager employee
+    teacher coach doctor nurse student parent sister brother mother father mom dad son daughter wife husband
+    family someone somebody everyone anyone nobody""".split())
+PLACES = BACKGROUND | {'office','workshop','workplace','kitchen','bedroom','lounge','library','garden','park',
+    'cafe','restaurant','theatre','theater','playground','hallway','airport','school','store','shop','station',
+    'beach','coast','outdoors','home','city','town','building'} | {' '.join(v) for v in VENUES}
+IDEAS = set("""goal way time habit idea fact chance question answer break moment day morning night afternoon evening
+    tomorrow yesterday week month year minute hour second step breath job work career promotion meeting interview
+    appointment conversation discussion promise plan apology choice decision mistake regret fear success failure
+    confidence courage happiness friendship love hope problem solution thought dream opportunity memory advice
+    feeling emotion lesson attention patience help reason focus effort pressure stress""".split())
+GENERIC = {'thing','object','item','something','anything','everything','nothing','stuff','prop'}
+NONPROPS = {'person':PEOPLE,'body':BODY,'place':PLACES,'intent':IDEAS,'generic':GENERIC}
+INTERACTIONS = {'use','hold','reach','place','release','inspect','eat','drink','read','open','close','show','compare'}
+# An unsupported interaction cannot be played with an invisible object.
+MIME = {'reach':'reach','inspect':'inspect','show':'show','compare':'compare','read':'inspect',
+        'hold':'show','place':'reach','release':'reach','use':'show','open':'reach','close':'reach',
+        'eat':'react','drink':'react'}
+
+def role(name):
+    return next((key for key,terms in NONPROPS.items() if name in terms),None)
+
 # Light verbs delegate the physical action to the following noun. A compatible
 # remembered prop survives across clauses, e.g. a cup through a sip.
 GESTURES = {
@@ -42,15 +68,18 @@ SENSITIVE = {'breathe','release','eat','drink','fall','celebrate','open','close'
 @lru_cache(maxsize=1)
 def pipeline():
     import spacy
-    return spacy.load('en_core_web_sm', disable=['ner'])
+    return spacy.load('en_core_web_sm')
 
-def parse(words):
+def parse(words, syntax=None):
     text = ' '.join(w['w'] for w in words)
     tokens = [[] for _ in words]
     for tok in pipeline()(text):
         if not tok.is_punct:
             tokens[text.count(' ',0,tok.idx)].append(tok)
-    lemmas, verbs, mentions, neg, nouns = [], {}, {}, set(), {}
+    if syntax is not None:
+        syntax.extend(tokens)
+    lemmas, verbs, mentions, neg, nouns, entities = [], {}, {}, set(), {}, {}
+    direct_objects=set()
     for i, group in enumerate(tokens):
         raw = direct.clean(words[i]['w'])
         main = next((t for t in group if t.pos_ in ('VERB','NOUN','PROPN')), group[0] if group else None)
@@ -61,8 +90,12 @@ def parse(words):
         if main and (main.pos_=='VERB' or lemma in ('breath','still','stationary','breathing')):
             if lemma in VERBS:
                 verbs[i] = VERBS[lemma]
+        if main and main.pos_=='PROPN' and main.ent_type_ in ('PERSON','GPE','LOC','FAC'):
+            entities[i]='person' if main.ent_type_=='PERSON' else 'place'
         if main and main.pos_ in ('NOUN','PROPN') and main.dep_ in ('dobj','pobj','obj','nsubjpass','attr'):
             nouns[i]=lemma
+            if main.dep_ in ('dobj','obj','nsubjpass'):
+                direct_objects.add(i)
         if raw in ('inhale','exhale','breathe','breath','breathing'):
             verbs[i]='breathe'
         if raw in ('ride','riding','ridden','rode','drove','driving','cycling','rolling','pedaling','pedalling','skating'):
@@ -78,18 +111,47 @@ def parse(words):
             continue
         if obj and lemma not in BODY | BACKGROUND and lemma not in ('time','hour','minute','second','day','week','month','year','light','step','household'):
             mentions[i]=obj
+    # Resolve compounds before their individual tokens. The package, its contents
+    # and later definite references can point to the same physical object.
+    packaged={}
+    for i,word in enumerate(lemmas):
+        if i not in mentions and i not in nouns:
+            continue
+        if i and lemmas[i-1] in {'the','this','that','same'} and word in packaged:
+            mentions[i]=packaged[word]
+        elif word in packaged:
+            packaged.pop(word)
+        for size in (3,2):
+            if i+1<size:
+                continue
+            start=i+1-size
+            phrase=' '.join(lemmas[start:i+1])
+            if phrase not in ALIASES or any(ws['w'].endswith(('.',',','?','!')) for ws in words[start:i]):
+                continue
+            key=ALIASES[phrase]
+            if 'of' in lemmas[start:i] or word in ('bag','sack','packet'):
+                packaged[lemmas[start]]=packaged[word]=key
+            for j in range(start,i+1):
+                if j in mentions or j in nouns:
+                    mentions[j]=key
+            break
     # Suppress location nouns only inside a prepositional venue phrase.
     # A train in "at the train station" is not an object. "I rode a train" is.
     for i,lemma in enumerate(lemmas):
         if lemma not in VENUE_START:
             continue
         start=i+1
-        if start<len(lemmas) and lemmas[start] in {'the','a','an','my','our'}:
+        if start<len(lemmas) and lemmas[start] in {'the','a','an','my','our','his','her','their','your'}:
             start+=1
+        if start<len(lemmas) and lemmas[start] in PLACES:
+            entities[start]='place'
+            mentions.pop(start,None)
+            nouns.pop(start,None)
         for phrase in VENUES:
             end=start+len(phrase)
             if tuple(lemmas[start:end])==phrase:
                 for pos in range(start,end):
+                    entities[pos]='place'
                     mentions.pop(pos,None)
                     nouns.pop(pos,None)
                 break
@@ -98,10 +160,11 @@ def parse(words):
     for i,key in list(mentions.items()):
         if key == 'memo' and lemmas[i] == 'note':
             context=set(lemmas[max(0,i-14):i])
-            if context & {'sing','hum','melody','pitch','tune','vocals','music'} and not (
+            if context & {'sing','hum','play','strum','melody','pitch','tune','vocals','music'} and not (
                     set(lemmas[max(0,i-5):i]) & {'take','leave','write','read','send','pass','sticky','paper','draft'}):
                 del mentions[i]
-    return lemmas, verbs, mentions, neg, nouns
+    bind_balls(mentions,lemmas,TYPES['sport'])
+    return lemmas, verbs, mentions, neg, nouns, entities, direct_objects
 
 def validated(story, n):
     beats = story.get('beats')
@@ -111,6 +174,8 @@ def validated(story, n):
         end = beats[i+1]['start'] if i+1<len(beats) else n
         if not all(type(x[k]) is int for k in ('start','ref','cue')) or not (0<=x['start']<=x['cue']<end<=n and -1<=x['ref']<end):
             raise ValueError('span')
+        if not valid_roles(x, optional=True):
+            raise ValueError('role')
         if not re.fullmatch('[a-z -]{0,40}',x['object']) or any(x[k] not in opts for k,opts in ENUMS.items()):
             raise ValueError('choice')
     return beats
@@ -155,10 +220,12 @@ def spans(ws, beats, verbs):
 def classify(item):
     return next((k for k,v in TYPES.items() if item in v),'prop' if item else 'none')
 
-def resolve(beat, start, end, lemmas, mentions, last, online):
+def resolve(beat, start, end, lemmas, mentions, last, online, entities):
     ref=beat['ref']
     requested=beat['object'].replace('-',' ')
     target=ALIASES.get(requested)
+    if requested=='ball' and mentions.get(ref) in TYPES['sport']:
+        target=mentions[ref]
     words=lemmas[start:end]
     local=[(i,obj) for i,obj in mentions.items() if start<=i<end]
     # Bind parts to the most recent compatible whole. A word index alone cannot
@@ -168,13 +235,22 @@ def resolve(beat, start, end, lemmas, mentions, last, online):
     head=lemmas[ref] if 0<=ref<end else ''
     if head in parts or (not requested and parts.intersection(words) and not any(obj!=last and lemmas[i] not in parts for i,obj in local)):
         return last,'part',None
+    # A role is never an asset ID. Keep the reference type for staging and review.
+    if last and requested and head in BODY | BACKGROUND and (kind in ('instrument','rig','vehicle') or
+            head in ('floor','ground') or (head=='hand' and beat['action']=='inspect')):
+        return last,'continuation',None
+    name_role = role(requested) or entities.get(ref) or role(head)
+    if requested and name_role and not (target and ref in mentions and name_role not in ('body','person')):
+        if name_role=='generic' and last and classify(last) not in ('rig','vehicle','instrument'):
+            return last,'continuation',None
+        return '',name_role,None
     if target and (mentions.get(ref)==target or any(obj==target for _,obj in local)):
         return target,'reference' if ref<start else 'noun',None
     if target and target==last and target in (obj for j,obj in mentions.items() if j<end):
         return target,'continuation',None
-    if requested and tuple(requested.split()) in VENUES and ref not in mentions:
-        return '', 'gesture',None
-    if requested and head not in BODY | BACKGROUND and requested not in BODY | BACKGROUND:
+    if requested:
+        if ref in mentions and (head==requested or requested.endswith(' '+head)):
+            return mentions[ref],'reference' if ref<start else 'noun',None
         if ref in mentions and ref>=start:
             return mentions[ref],'noun',None
         return '', 'unsupported',requested
@@ -190,9 +266,10 @@ def resolve(beat, start, end, lemmas, mentions, last, online):
         return last,'continuation',None
     return '', 'gesture',None
 
-def build(text, marks, seconds=30, story=None):
+def build(text, marks, seconds=30, story=None, *, cast=None):
     ws=direct.words(text,marks)
-    lemma,verbs,mentions,neg,nouns=parse(ws)
+    syntax=[]
+    lemma,verbs,mentions,neg,nouns,entities,direct_objects=parse(ws,syntax)
     errors=[]
     online=False
     if story is not None:
@@ -204,6 +281,8 @@ def build(text, marks, seconds=30, story=None):
     if not online:
         beats=local_beats(ws,lemma,verbs)
     segments=list(spans(ws,beats,verbs))
+    if cast is not None:
+        segments=clip_actions(segments,syntax,lemma,verbs,ws)
     lines=[' '.join(w['w'] for w in ws[a:b]) for a,b,_ in segments]
     # Semantic retrieval is used for affect. It never invents an object or signals a victory.
     vec=direct.semantic([*lines,text,'fear, sadness, failure, confused, worried, uneasy','joy, calm, excited, confident, success'])
@@ -226,7 +305,13 @@ def build(text, marks, seconds=30, story=None):
             destination=words & {'library','office','kitchen','bedroom','garden','cafe','workshop','theatre','park','home'}
             if (destination or any(set(phrase)<=words for phrase in VENUES)) and words & VENUE_START:
                 last=''
-        item,binding,missing=resolve(beat,a,b,lemma,mentions,last,online)
+        item,binding,missing=resolve(beat,a,b,lemma,mentions,last,online,entities)
+        # When the direct object is unknown, don't act on the surface it rests on.
+        if not beat['object'] and action in INTERACTIONS and classify(item) in ('fixed','furniture'):
+            unknown=next((nouns[i] for i in range(a,b) if i in direct_objects and i in nouns
+                          and i not in mentions and i not in entities and not role(nouns[i])),None)
+            if unknown:
+                item,binding,missing='','unsupported',unknown
         kind=classify(item)
         cue=beat['cue']
         if not online:
@@ -310,20 +395,49 @@ def build(text, marks, seconds=30, story=None):
         direction=beat['direction']
         if direction=='none':
             direction=next((x for x in ('left','right','up','down') if x in words and (action in ('steer','lean','move','fall','hold') or x in ('up','down'))),'none')
+        # A reveal about whose face is in a photograph should keep the photograph
+        # in frame. Do not apply the portrait to unrelated pictures or selfie cameras.
+        if last=='framed-picture' and not item and not missing and words & {'face','portrait'} and 'my' in words:
+            item,kind,binding,action=last,classify(last),'continuation','show'
+        if not item and binding=='gesture' and action in INTERACTIONS:
+            # A location or person in a prepositional phrase isn't a missing prop.
+            for i in range(a,b):
+                if i in nouns and i not in entities and not role(nouns[i]):
+                    missing=nouns[i]
+                    binding='unsupported'
+                    break
         if missing:
-            errors.append(dict(shot=n+1,code='missing_prop',term=missing))
-        if not item and not missing and action in ('use','hold','reach','place','release','inspect','eat','drink','read','open','close'):
-            missing=next((nouns[i] for i in range(a,b) if i in nouns and nouns[i] not in BODY | BACKGROUND and nouns[i] not in ('goal','thing','way','time','habit','idea','day','morning','night','step','breath','minute','hour','second','chance','fact','question','break')),None)
-            if missing:
-                binding='unsupported'
-                errors.append(dict(shot=n+1,code='unresolved_object',term=missing))
+            code='missing_prop' if beat['object'] else 'unresolved_object'
+            errors.append(dict(shot=n+1,code=code,term=missing))
+            action=MIME.get(action,action)
+        elif binding in ('person','intent','place','generic') and action in INTERACTIONS:
+            action='react' if binding=='person' or outcome in ('goal_met','goal_missed') else 'think'
+        if not item and not missing and 'hand' in words and words & {'raise','lift','wave'}:
+            binding='body'
+            action='show'
+            direction='up'
         if kind in ('rig','vehicle'):
             if action in ('move','steer'): moving=True
             if action in ('stop','fall'): moving=False
         else:
             moving=False
         extra=next((obj for j,obj in mentions.items() if a<=j<b and obj!=item and lemmas_not_part(lemma[j],kind) and classify(obj) not in ('fixed','furniture')), '')
-        if action=='reach' and n+1<len(segments):
+        # Absence is different from an unsuccessful action on an existing object.
+        # Follow the sentence boundary even when the director cuts after "neither".
+        if item and kind not in ('rig','vehicle','fixed','instrument') and action in ('reach','react','hold','show','inspect'):
+            start=a
+            while start and not ws[start-1]['w'].rstrip('"”’').endswith(('.','!','?',',',';')):
+                start-=1
+            concrete=next((j for j in range(a,b) if mentions.get(j)==item),None)
+            if concrete is not None:
+                before=lemma[start:concrete]
+                denied=any(w in {'no','without'} for w in before[-3:]) or (
+                    any(j in neg for j in range(start,concrete)) and
+                    set(before) & {'buy','bring','have','get','find','own','pack','remember'} and
+                    not set(before)&{'but','instead'})
+                if denied:
+                    binding,action,outcome='absent','inspect','goal_missed'
+        if item and action=='reach' and n+1<len(segments):
             na,nb,upcoming=segments[n+1]
             if 'for' in words and (upcoming['outcome']=='goal_missed' or any(i in neg for i in range(na,nb))):
                 outcome='goal_missed'
@@ -345,12 +459,18 @@ def build(text, marks, seconds=30, story=None):
             item,kind,binding,action,direction='','none','gesture','move','up'
         if not item and action=='think' and extra:
             extra=''
-        features=sorted(words & set('brew make prepare seed dry pour water empty full green plug charge cable night morning hit up walk jump clap search inside behind beside under turn balance gravity almost later look sleep shake fill minutes minute audience music song note string behind throw left right center side'.split()))
+        features=sorted(words & set('brew make prepare seed dry pour water empty full green red blue yellow plug charge cable night morning hit up walk jump clap search inside behind beside under turn balance gravity almost later look sleep shake fill minutes minute audience music song note string behind throw left right center side'.split()))
+        if item=='framed-picture':
+            following=set(lemma[b:segments[n+1][1]]) if n+1<len(segments) else set()
+            if any('my' in part and part & {'face','portrait'} or 'selfie' in part for part in (words,following)):
+                features.append('portrait')
         if any(direct.clean(w['w']).startswith('clapp') for w in ws[a:b]):
             features.append('clap')
+        if item and action=='hold' and not extra and words >= {'behind','back'} and kind in ('food','prop','writing','reading','message','money','wearable','sport'):
+            features.append('conceal')
         if 'behind' in words and not extra:
             extra=next((mentions[j] for j in range(a,b) if j in mentions and mentions[j]!=item),'')
-        if 'behind' in words and not extra:
+        if 'behind' in words and not extra and 'conceal' not in features:
             errors.append(dict(shot=n+1,code='spatial_approximation',term='behind'))
         if feature_gap(action,kind,item,words):
             errors.append(dict(shot=n+1,code='approximate_gesture',term=lemma[cue]))
@@ -359,7 +479,7 @@ def build(text, marks, seconds=30, story=None):
         if action=='use' and kind in ('prop','sport','wearable','food','none'):
             errors.append(dict(shot=n+1,code='approximate_gesture',term=item or lemma[cue]))
         focus=next((j for j in range(a,b) if mentions.get(j)==item),cue)
-        key=missing.upper() if missing else direct.clean(ws[focus]['w']).upper()
+        key='' if missing else direct.clean(ws[focus]['w']).upper()
         at=ws[a]['a'] if n else 0
         end=ws[b]['a'] if b<len(ws) else seconds
         shot=dict(scene='compose',actor='lead',start=a,stop=b,at=at,end=end,text=lines[n],
@@ -369,13 +489,19 @@ def build(text, marks, seconds=30, story=None):
                   camera=beat['camera'],outcome=outcome,parked=bool(item and item in placed and action!='place'),
                   features=features,growth=growth)
         shots.append(shot)
-        if item:
+        if item and binding!='absent':
             last=item
+        elif missing or binding=='absent':
+            last=''
         for i,j in direct.captions(ws,a,b):
             caps.append(dict(i=i,j=j,text=' '.join(w['w'] for w in ws[i:j]),
                              a=ws[i]['a'] if i else 0,b=ws[j]['a'] if j<len(ws) else seconds))
     plan=dict(seconds=seconds,words=ws,shots=shots,captions=caps,mood='introspective' if affect[-1]<0 else 'upbeat',
               planner='structured' if online else 'local-minilm',warnings=errors)
+    if cast is not None:
+        assign_roles(plan,segments,syntax,lemma,mentions,PEOPLE,classify,cast['spec']['dialogue'])
+        arrange(plan,lemma,mentions,classify)
+        direct_motion(plan,lemma,mentions,neg,ART,classify)
     check(plan)
     return plan
 
@@ -400,6 +526,8 @@ def lemmas_not_part(lemma,kind):
 
 def check(plan):
     words=plan['words']
+    if 'trajectory' in plan:
+        validate_motion(plan,ART)
     for group,keys in [('shots',('start','stop','at','end')),('captions',('i','j','a','b'))]:
         i=j=0
         a,b,at,end=keys
@@ -407,11 +535,13 @@ def check(plan):
             if not (i==x[a]<x[b]<=len(words) and j==x[at]<x[end]<=plan['seconds'] and
                     x['text']==' '.join(w['w'] for w in words[x[a]:x[b]])):
                 raise ValueError('coverage')
-            if group=='shots' and not (x['actor']=='lead' and x['scene']=='compose' and
+            if group=='shots' and not ((valid_roles(x, compiled=True) if plan.get('roles') else x['actor']=='lead') and x['scene']=='compose' and
                     x[at]<=x['cue']<x[end] and x['cue']==words[x['cueWord']]['a'] and
                     all(x[k] in opts for k,opts in ENUMS.items()) and
-                    all(not x[k] or x[k] in DRAWABLE for k in ('item','extra'))):
+                    all(not x.get(k) or x[k] in DRAWABLE for k in ('item','extra','listeningItem'))):
                 raise ValueError('unsafe scene')
+            if group=='shots' and 'layout' in x:
+                validate_layout(x['layout'],DRAWABLE)
             i,j=x[b],x[end]
         if i!=len(words) or j!=plan['seconds']:
             raise ValueError('incomplete')

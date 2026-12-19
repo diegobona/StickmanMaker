@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一段失控的友情 · 同稿对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#87e8c7;--line:#314151;--muted:#b0c2cf}
+body{margin:0;background:#0b151e;color:#f5f7f5;font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif}
+main{max-width:1200px;margin:auto;padding:28px clamp(14px,4vw,42px) 48px}
+header,nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:20px}
+h1{font-size:clamp(25px,4vw,38px);margin:3px 0;line-height:1.3;letter-spacing:.02em}
+small,small a{color:var(--muted);font-size:13px}
+b,a,summary{color:var(--mint)}
+a{text-underline-offset:4px}small b{letter-spacing:.12em}
+section{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:clamp(18px,3vw,32px)}
+button,summary{cursor:pointer;font:inherit}
+button{background:transparent;border:1px solid var(--line);border-radius:9px;color:inherit;padding:8px 15px;transition:background .14s}
+button:hover{background:#19354a}button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:#0b211f;font-weight:650}
+video{display:block;background:#05090e;width:100%;height:min(69vh,625px);border-radius:14px;object-fit:contain}
+nav{margin-bottom:14px}
+aside{min-width:0}
+.row{justify-content:space-between;margin:10px 0}
+#marks{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+#marks button{padding:8px 3px;font-size:14px}
+time{display:block;font-size:12px;font-variant-numeric:tabular-nums;opacity:.83}
+figure{margin:16px 0 0}
+img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:white;border-radius:10px}
+p{margin:12px 0;color:#dce6ec}
+table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+th,td{padding:11px 3px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--muted);font-weight:500}
+th:first-child,td:first-child{text-align:left}
+td a{color:inherit}
+tbody tr:last-child{color:var(--mint)}
+details{margin-top:16px}
+#note{min-height:5em}
+footer{margin-top:24px;padding-top:8px;border-top:1px solid var(--line)}
+@media(max-width:800px){main{padding-top:16px}section{display:block}video{height:min(58vh,92vw)}button{padding:7px 12px}aside{margin-top:14px}header{margin-bottom:12px}.row{margin:8px 0}table{font-size:12px}th{font-size:11px}th:nth-child(2),td:nth-child(2){display:none}}
+</style>
+<main>
+<header>
+<div><small><b>B2　/　第一人称故事</b>　 ·　同题实验</small><h1>她为什么还在门口？</h1></div>
+<small>同一份中文文案　·　普通话分角色配音　·　30 秒</small>
+</header>
+<section>
+<div>
+<nav aria-label="视频版本">
+<button data-src="compare.mp4" aria-pressed="true">同步对照</button>
+<button data-src="after/runs/B2/film.mp4" aria-pressed="false">优化版</button>
+<button data-src="before/runs/B2/film.mp4" aria-pressed="false">网站首版</button>
+</nav>
+<video controls playsinline preload="metadata" poster="sample.jpg" src="compare.mp4"></video>
+<div class="row"><small>左侧首版按字幕对齐，右侧为原速优化版。对照时播放右侧音轨。</small>
+<a href="after/runs/B2/film.mp4" download="一段失控的友情.mp4">保存优化版 ↓</a></div>
+<details><summary>查看中文原稿与字幕</summary><p lang="zh-CN">初中最后一年，我有个一起画画的朋友。可后来，我走到哪儿，她就跟到哪儿。有一次课间，我去洗手间，她一路跟到了门口。五分钟后，我推开门，她还站在原地。我问：“你怎么还在这儿？”她说：“等你呀。”回到教室，我正低头在本子上画画。咔嚓！我一抬头，她正举着手机，镜头对着我。原来，她一直在偷拍我。</p>
+<a href="after/runs/B2/captions.srt" download>中文字幕 SRT</a></details>
+</div>
+<aside>
+<div class="row"><strong>按情节定位</strong><small>选一个时刻对照参考画面</small></div>
+<div id="marks"></div>
+<figure><img id="photo" alt="参考画面"><figcaption class="row"><small>Jarex · Mi AMIGA se OBSESIONÓ Conmigo · YouTube</small>
+<a id="source" target="_blank" rel="noopener noreferrer">查看原片</a></figcaption></figure>
+<p id="note"></p>
+<small>重点对照原片 00:49–01:26，开头补充两人因画画结识的背景。中文版增加了门口的一问一答和最后的定格。参考图仅供本地评测。 </small>
+</aside>
+</section>
+<footer>
+<table><thead><tr><th>本地网站记录</th><th>文本词元</th><th>两处背景</th><th>点击至完成</th><th>模型费估算</th></tr></thead>
+<tbody>
+<tr><td><a href="before/runs/B2/film.mp4">网站首版</a></td><td>284 入 · 140 出</td><td>图库</td><td>34.0 秒</td><td>¥0.000844</td></tr>
+<tr><td><a href="trial/runs/B2/film.mp4">双人动作版</a></td><td>284 入 · 142 出</td><td>新图、图库</td><td>58.1 秒</td><td>¥0.020727</td></tr>
+<tr><td><a href="after/runs/B2/film.mp4">最终版</a></td><td>284 入 · 142 出</td><td>复用、图库</td><td>29.2 秒</td><td>¥0.000727</td></tr>
+</tbody></table>
+<p><small>按网站日志和每次生图 ¥0.02 估算，三次合计约 ¥0.02230。未计本地配音、渲染、存储和带宽。</small></p>
+</footer></main>
+<script>
+const cues=[
+ [
+  0,
+  2.36,
+  50,
+  "面对观众",
+  "原片在当下讲述和过去的漫画片段之间切换。首版主角指着一座模型学校。新版让讲述者坐在画桌前，桌上的双人像交代两人的关系。"
+ ],
+ [
+  4.54,
+  6.64,
+  67,
+  "跟在身后",
+  "原片用主角走向门口引出另一人。首版只有一个人在家里。新版在走廊展示两个人一前一后，前面的人停步回看。"
+ ],
+ [
+  7.73,
+  11.67,
+  71,
+  "五分钟后",
+  "原片用计时图强调时长。首版没有表现时间流逝。新版关门、计时、再开门，门外的人仍在原地。"
+ ],
+ [
+  12.43,
+  14.26,
+  69,
+  "还在门口",
+  "原片的朋友一直守在门外。新版加了一句问话和回答，按中文语音切到说话者。首版用了男声，新版从“她说”识别出第二位女声。"
+ ],
+ [
+  19.22,
+  21.82,
+  83,
+  "低头画画",
+  "参考画面里主角正在画画。首版只有桌上立着的笔记本。新版用笔尖描出图案，快门响起，主角停笔抬头。"
+ ],
+ [
+  24.07,
+  28.99,
+  86,
+  "是谁在拍",
+  "原片从主角的视线切到举手机的人。首版一度把手机交给主角。新版朋友一直持机，对准主角，再切到取景框和定格照片。"
+ ]
+]
+const v=document.querySelector('video'),nav=[...document.querySelectorAll('nav button')],marks=document.querySelector('#marks')
+let selected=-1
+function sync(i){
+ if(i===selected)return
+ selected=i
+ const [,,ref,label,note]=cues[i]
+ document.querySelector('#photo').src='evidence/shot-'+ref+'.jpg'
+ document.querySelector('#photo').alt='参考画面 · '+label
+ const a=document.querySelector('#source')
+ a.href='https://www.youtube.com/watch?v=AeBNZH6C36Q&t='+ref+'s'
+ a.textContent='原片 '+String(Math.floor(ref/60)).padStart(2,'0')+':'+String(ref%60).padStart(2,'0')+' ↗'
+ document.querySelector('#note').textContent=note
+ ;[...marks.children].forEach((btn,j)=>btn.setAttribute('aria-pressed',j===i))
+}
+cues.forEach(([start,seek,ref,label],i)=>{
+ const btn=document.createElement('button')
+ btn.innerHTML='<time>00:'+String(Math.round(start)).padStart(2,'0')+'</time>'+label
+ btn.onclick=()=>{v.pause();v.currentTime=seek;sync(i)}
+ marks.append(btn)
+})
+nav.forEach(b=>b.onclick=()=>{
+ if(b.getAttribute('aria-pressed')==='true')return
+ const pos=v.currentTime,playing=!v.paused
+ v.pause()
+ nav.forEach(x=>x.setAttribute('aria-pressed',x===b))
+ v.onloadedmetadata=()=>{v.currentTime=pos;if(playing)v.play().catch(()=>{})}
+ v.removeAttribute('poster')
+ v.src=b.dataset.src
+})
+v.ontimeupdate=()=>sync(cues.findLastIndex(c=>c[0]<=v.currentTime))
+sync(0)
+</script>
+</html>

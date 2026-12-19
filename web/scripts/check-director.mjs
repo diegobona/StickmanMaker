@@ -2,7 +2,17 @@
 import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
-import {requestPlan,validateBeats} from '../src/stickman/director.ts'
+import {requestPlan,validateBeats,validateGloss} from '../src/stickman/director.ts'
+
+assert.deepEqual(validateGloss({lines:{1:'she left',0:'This morning'}},2),['This morning','she left'])
+for(const lines of [{0:'One',2:'Three'},{0:'One'},{0:'One',1:'Two',2:'Extra'}]){
+ assert.throws(()=>validateGloss({lines},2),/invalid_gloss/)
+}
+assert.deepEqual(validateGloss({lines:['She said:', 'It’s $18.35', 'Wait…', '£12!']},4),
+ ['She said', "It's 18.35 dollars", 'Wait...', '12 pounds!'])
+for(const lines of [['bad:code'],['https://example.org'],['$foo'],['<div>'],['one','two'],['-'],[''],[42]]){
+ assert.throws(()=>validateGloss({lines},1),/invalid_gloss/)
+}
 
 const config={STICKMAN_LLM_ENABLED:'true',STICKMAN_LLM_API_KEY:'test-placeholder-only',
   STICKMAN_LLM_MODEL:'deepseek-flash',STICKMAN_LLM_BASE_URL:'https://api.deepseek.com'}
@@ -24,6 +34,13 @@ for(const filename of (await readdir(dir)).filter(f=>f.endsWith('.json'))){
   }
   const plan=await requestPlan(config,text,fake)
   assert.deepEqual(plan.beats,r.beats)
+  const cast=r.beats.map(b=>({...b,actor:'guest',recipient:'lead',mode:'dialogue'}))
+  assert.deepEqual(validateBeats({beats:cast},text.split(/\s+/).length),cast)
+  for(const change of [{actor:'other'},{recipient:'guest'},{actor:'both'},{mode:'unknown'},{role:'speaker'}]){
+    const beats=structuredClone(cast)
+    Object.assign(beats[0],change)
+    assert.throws(()=>validateBeats({beats},text.split(/\s+/).length))
+  }
   assert(!JSON.stringify(plan).includes('test-placeholder-only'))
   for(const change of [{ref:3000},{object:'evil.js'},{start:3},{action:'eval'},{cue:-1},{camera:[]},{url:'https://example.invalid'}]){
     const beats=structuredClone(r.beats)

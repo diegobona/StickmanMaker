@@ -245,7 +245,7 @@ function proscenium(){
   for(let [y,r] of [[493,19],[535,27]]){circ(x+43,y,r,plum,ink,3);circ(x+43,y,r*.31,ink)}
  }
 }
-const rearPlanes={bedroom:()=>bedroom(setup().night),lounge,sunroom:conservatory,foyer,
+const rearPlanes={road:()=>street(0),bedroom:()=>bedroom(setup().night),lounge,sunroom:conservatory,foyer,
  kitchen:()=>cookhouse(false),cafe:()=>cookhouse(true),workshop:()=>study(false),library:()=>study(true),
  theatre:proscenium,park:()=>field(),coast:()=>{field();rect(-90,432,750,190,'#54bcc5',ink,3)
  for(let j=0;j<10;j++)line([j*75-20,510+24*sin(j+t),j*75+14,510+24*sin(j+t)],4,white)
@@ -256,7 +256,7 @@ function scenery(){
   c.drawImage(plate,-10+5*(u-.5),-12,560,995)
   return
  }
- layer((d.alter?-1:1)*(u-.5)*7,0,0,1,()=>rearPlanes[d.space]())
+ layer((d.alter?-1:1)*(u-.5)*7,0,0,1,()=>(rearPlanes[d.space]??rearPlanes.lounge)())
  if(d.night&&d.space!=='bedroom'&&d.space!=='theatre'){
   bg('#20225165');halo(243,340,340,'#ffd98789')
  }

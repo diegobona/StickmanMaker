@@ -12,9 +12,17 @@ import time
 ROOT = Path("/tmp/stickman")
 ROOT.mkdir(mode=0o700, exist_ok=True)
 LIMITS = {"input.json": 65536, "voice.wav": 32 * 1024 * 1024}
-PLATES = {name.replace(" ", "-")+"-"+light+".img" for name in
-          json.loads((Path(__file__).parent/"story"/"backdrops.json").read_bytes()) for light in ("day","night")}
+PLATE_CATALOG = Path(__file__).parent/"story"/"backdrops.json"
 OUTPUT = {"film.mp4", "cover.jpg", "timeline.json", "captions.srt", "report.json","shots.jpg"}
+
+
+def allowed_plate(name):
+    # Inventory is produced in a fresh renderer process. Re-read the same
+    # trusted catalogue for uploads so a local background edit takes effect.
+    if not name.endswith(".img"):
+        return False
+    return any(name == place.replace(" ", "-")+"-"+light+".img"
+               for place in json.loads(PLATE_CATALOG.read_bytes()) for light in ("day","night"))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -50,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
             if job.exists():
                 shutil.rmtree(job)
             return self.reply(204)
-        if self.command == "PUT" and (name in LIMITS or name in PLATES):
+        if self.command == "PUT" and (name in LIMITS or allowed_plate(name)):
             for old in ROOT.iterdir():
                 if old.stat().st_mtime < time.time() - 900:
                     shutil.rmtree(old)
@@ -60,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(413)
             job.mkdir(mode=0o700, exist_ok=True)
             file = job / name
-            if name in PLATES:
+            if name not in LIMITS:
                 manifest = job / "background-inventory.json"
                 if not manifest.exists() or name[:-4] not in json.loads(manifest.read_bytes())["missing"][:6]:
                     return self.reply(403)

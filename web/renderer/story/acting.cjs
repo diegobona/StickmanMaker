@@ -72,10 +72,11 @@ function frameScene(render){
   c.translate(-cx,-cy)
   scenery()
   render()
+  if(q.mode==='memory')memoryFrame()
  })
  nearPlane()
 }
-function walkCycle(x,y,z,travel,phase,dir,obj,guest=false){
+function walkCycle(x,y,z,travel,phase,dir,obj,guest){
  const stride=116,steps=travel/stride
  const j=leadPose(x,y,z),swing=sin(steps*PI)
  j[1]=[x,y-127*z+abs(swing)*7];j[2]=[x+15,y-215*z+abs(swing)*7]
@@ -97,7 +98,7 @@ function walkCycle(x,y,z,travel,phase,dir,obj,guest=false){
   const angle=.23*swing,grip=measureProp(obj).grip
   const center=offsetAt(...j[6],-grip[0],-grip[1],angle)
   artProp(obj,...center,angle)
-  handFront(j[6])
+  handFront(j[6]);checkGrip(j[6]);sampleObject(...center,center[1]+measureProp(obj).half)
  }
 }
 function drawRestingProps(d){
@@ -135,6 +136,10 @@ function freeGesture(){
  const inhale=a==='breathe'?sin(PI*(d.song>q.cue?go(t,q.cue,d.song):phase)):0
  if(inhale>0)for(let k=0;k<3;k++)circ(d.table.length?159:265,418,94+84*inhale+30*k,null,'#ffffffb0',4)
  for(let k of [0,2])j[k][1]+=1.3*sin(t*4)-inhale*11
+ if(q.binding==='body'&&a==='show'&&q.direction==='up'){
+  const up=smooth(go(r,0,.77))
+  limb(j,2,5,6,59+16*sin(PI*up),-138-182*up,1,62)
+ }
  const z=1.36,y=652,root=d.table.length?159:262
  let anchor,held
  if(d.restItem){
@@ -145,7 +150,7 @@ function freeGesture(){
  }
  shadow(root,y+4,103)
  if(gaze){j[0][0]+=abs(gaze)*5;j[0][1]+=gaze*5}
- layer(root,y,0,z,()=>actor(j,m,{angle:.057*sin(3*t)+gaze*.28,down:gaze*.8,talk:singing||a==='speak',blink:inhale>.23||(eyes&&(a==='close'?r>.16:r<.24)),look:.2+sin(t*2)*.21}))
+ layer(root,y,0,z,()=>actor(j,m,{angle:.057*sin(3*t)+gaze*.28,down:gaze*.8,talk:singing||(a==='speak'&&(!q.mode||q.mode==='dialogue')),blink:inhale>.23||(eyes&&(a==='close'?r>.16:r<.24)),look:.2+sin(t*2)*.21}))
  if(singing)singingNotes(root,false)
  if(held){
   artProp(d.restItem,...held)
@@ -157,8 +162,8 @@ function freeGesture(){
   if(q.parked){if(!d.table.length)workbench();artProp(q.item,d.stand,deskTop-measureProp(q.item).half)}
   else artProp(q.item,404,440)
  }
- if(q.binding==='unsupported'&&q.word)slip(261,199,q.word,lemon,-.035,.68)
- else if(a==='think'&&m!=='smile')slip(377,247,'?',lemon,.07,.82)
+ // Review terms belong in the job report, never on the character layer.
+ if(a==='think'&&m!=='smile')slip(377,247,'?',lemon,.07,.82)
  if(a==='celebrate'&&r>0)for(let k=0;k<7;k++)spark(80+k*62,228+51*sin(t*5+k),13,lemon,t)
 }
 function playInstrument(){

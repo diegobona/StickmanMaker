@@ -48,6 +48,38 @@ function chooseLocation(shot,prev){
 function directStage(){
  let prev=null,holding='',slot=new Map(),locations=new Map(),seen=new Map(),floorItem='',floorOther='',plantAt=316
  for(const [n,shot] of plan.shots.entries()){
+  if(plan.pov){
+   directions.push(povDirection(shot))
+   continue
+  }
+  if(plan.disguise){
+   directions.push(disguiseDirection(shot))
+   continue
+  }
+  if(plan.fixtures){
+   directions.push(fixtureDirection(shot))
+   continue
+  }
+  if(plan.conversation){
+   directions.push(conversationDirection(shot))
+   continue
+  }
+  if(plan.encounter){
+   directions.push(encounterDirection(shot))
+   continue
+  }
+  if(plan.memory){
+   directions.push(memoryDirection(shot))
+   continue
+  }
+  if(plan.support){
+   directions.push(supportDirection(shot))
+   continue
+  }
+  if(plan.trajectory){
+   directions.push(motionDirection(shot))
+   continue
+  }
   const venue=sceneVenue(shot,prev)
   const space=venue&&venue===prev?.venue?prev.space:chooseLocation(shot,prev)
   const location=venue||space
@@ -63,16 +95,17 @@ function directStage(){
   const neighbor=[...here].filter(([key])=>key!==id).at(-1)
   const free=!neighbor||neighbor[1]>350?315:(kind==='food'?392:397)
   const stand=here.get(id)??free
-  const shared=prev&&prev.location===location
+  const shared=prev&&prev.location===location&&(!shot.mode||(plan.shots[n-1].mode==='memory')===(shot.mode==='memory'))
   const prevShot=plan.shots[n-1]
   const parked=here.has(id)||shot.parked
-  let pull=a==='reach'&&!startHeld&&!['plant','tech','furniture'].includes(kind)
-  if(a==='place'){
+  const movable=!!item&&shot.binding!=='absent'&&!['plant','tech','furniture','control','fixed'].includes(kind)
+  const pull=movable&&a==='reach'&&(!startHeld||shot.interaction==='pickup')
+  if(movable&&a==='place'){
    for(const [o,pos] of here)if(abs(pos-stand)<60)here.delete(o)
    here.set(id,stand);holding=''
   }
   else if(a==='release'){here.delete(id);holding=''}
-  else if(pull||(['hold','drink','eat','read'].includes(a)&&!['plant','tech','furniture','container'].includes(kind))){
+  else if(pull||(movable&&['hold','drink','eat','read'].includes(a)&&kind!=='container')){
    holding=id
    for(const room of locations.values())room.delete(id)
   }else if(a==='move'&&item==='door'){}else if(!item||item!==prevShot?.item)holding=''
@@ -96,6 +129,8 @@ function directStage(){
   if(a==='open'||a==='close')slot.set(id,a==='open'?1:0)
   const same=shared&&id&&id===prev.id
   const handoff=!!(same&&startHeld&&prevShot.action==='reach')
+  if(shot.interaction==='transfer'){holding=id;here.delete(id)}
+  if(shot.interaction==='carry')holding=id
   const carry=holding
   const streak=shared&&prev.view===view&&prev.action===a&&prev.id===id?prev.streak+1:1
   const key=space+'-'+view
@@ -106,6 +141,12 @@ function directStage(){
   const d={id,space,location,venue,night,view,footDown,onFloor,action:a,low:!!low,floorItem,floorOther,planter,shared:!!shared,parked,pull,stand,table,
     opening,startHeld,handoff,carry,streak,alter,wasMoving:!!same&&prevShot.moving,
     growth:prevShot?.growth||0}
+  if(kind==='control'){
+   d.panel=item==='machine'||!!(shared&&prev.panel)
+   d.button=f.find(x=>['green','red','blue','yellow'].includes(x))||
+    (shared&&prev.button)||'green'
+   if(a==='reach'||a==='use')d.view='near'
+  }
   if(!item&&!d.low)d.gesture=gestureFor(a,shot.expression)
   // Allow a held object to survive a pause until a later explicit use.
   if(shared&&!item&&prev.carry&&['react','think','breathe','close','open'].includes(a)){
@@ -117,9 +158,19 @@ function directStage(){
   }
   d.bench=!!(shared&&prev.bench&&d.startHeld||d.pull||d.parked||d.table.length||a==='place')
   stagePerformance(shot,d,prev)
+  if(shot.mode)castDirection(shot,d,prev)
   if(d.duo||a==='move'||a==='run')d.gesture=null
   d.camera=shotCamera(d,shot)
   if(d.join&&prev.camera&&prev.view===d.view)d.camera=prev.camera
+  if(shot.layout){
+   const g=shot.layout,feet=g.objects.every(o=>o.pos==='foot')
+   d.view=feet?'feet':g.scale?'scale':g.dimension==='flow'?'heat':'collection'
+   d.camera=feet?[1.4,269,500]:g.scale?[g.gravity?1.06:g.world?1.08:1.025,270,419]:
+    g.dimension==='flow'?[1.34,270,418]:g.dimension==='temperature'?[1.18,270,400]:
+    g.objects.length>2?[1,270,407]:[g.dimension==='feel'?1.18:1.08,270,403]
+   d.insert='';d.duo=false;d.join=false
+   d.mainGuest=ensemble.dialogue&&shot.performer==='guest'
+  }
   d.streak=shared&&prev.view===d.view&&prev.action===a&&prev.id===id?prev.streak+1:1
   directions.push(d)
   prev=d
@@ -127,11 +178,13 @@ function directStage(){
 }
 const setup=()=>directions[index]
 function useWipe(k){
+ if(plan.trajectory||plan.support||plan.memory||plan.encounter||plan.conversation||plan.fixtures||plan.disguise||plan.pov)return false
  const from=directions[k-1],to=directions[k]
  return !!to&&!!from&&(from.location!==to.location||from.night!==to.night)&&
    plan.shots[k].end-plan.shots[k].at>1
 }
 function lens(n){
+ if(plan.trajectory||plan.support||plan.memory||plan.encounter||plan.conversation||plan.fixtures||plan.disguise||plan.pov)return {z:1,tx:0}
  const d=directions[n],sway=sin(PI*u)
  if(!d||d.space==='road')return {z:1.012+.026*sway,tx:0}
  return {z:1.012+.021*(d.join?1:smooth(u)),tx:(d.alter?1:-1)*2*sway}
@@ -163,10 +216,11 @@ function checkGrip(pt,hand=6){
  stats.maxGripError=max(stats.maxGripError,dist)
  stats.handFrames++
 }
-function checkFeet(floorY,feet=[8,10]){
+function checkFeet(floorY,feet=[8,10],joints=null){
  const stats=currentStats()
  for(const foot of feet){
-  const y=projected(0,floorY)[1]
+  // A rotated insert has a slanted baseline in screen space.
+  const y=projected(joints?.[foot][0]??0,floorY)[1]
   stats.maxFloorError=max(stats.maxFloorError,abs(lastActor[foot][1]-y))
   stats.feet++
  }
@@ -183,8 +237,9 @@ function sampleObject(x,y,bottom){
 }
 function saveMotionReport(){
  const byShot=directions.map((d,i)=>{
-  const {last,...data}=samples.get(i)
-  return {n:i+1,space:d.space,view:d.view,night:d.night,background:backgrounds.has(d.plate)?d.plate:'built-in',join:!!d.join,insert:d.insert||'',action:d.action,item:d.id,repeat:d.streak,...data}
+  const {last,previousObjects,...data}=samples.get(i)
+  const role=plan.shots[i]
+  return {n:i+1,actor:role.actor,recipient:role.recipient,mode:role.mode,interaction:role.interaction,owner:role.ownerAfter,space:d.space,view:d.view,night:d.night,background:backgrounds.has(d.plate)?d.plate:'built-in',join:!!d.join,insert:d.insert||'',action:d.action,item:d.id,repeat:d.streak,...data}
  })
  const checks={version:'performance-2',sets:[...new Set(directions.map(d=>d.space))],
   views:[...new Set(directions.map(d=>d.view))],byShot}

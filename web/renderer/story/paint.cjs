@@ -5,7 +5,7 @@ const controls = require('../../story/catalog.json').rigs
 const textures = new Map()
 async function prepareProps(){
  const {loadImage}=require('@napi-rs/canvas')
- for(const key of new Set(plan.shots.flatMap(x=>[x.item,x.extra]))){
+ for(const key of new Set([plan.support?.prop,plan.memory?.prop,...plan.shots.flatMap(x=>[x.item,x.extra,x.listeningItem,...(x.layout?.objects.map(o=>o.item)||[])])] )){
   if(!Object.hasOwn(artBank,key))continue
   const svg='<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 32 32">'+artBank[key]+'</svg>'
   textures.set(key,await loadImage(Buffer.from(svg)))
@@ -299,8 +299,16 @@ function floorSearch(){
 
 function performScene(){
  const d=setup()
+ if(q.layout)return compareObjects()
+ if(q.mode&&q.item==='door')return doorAction()
+ if(d.exchange)return exchange()
+ if(d.sharedObject)return sharedObject()
+ if(d.pass)return passBy()
+ if(q.interaction==='point')return indicate()
  if(d.duo)return conversation()
+ if(q.interaction==='carry')return freeGesture()
  if(q.kind==='instrument')return playInstrument()
+ if(q.kind==='control'&&q.binding!=='absent')return operatePanel()
  if(d.low)return floorSearch()
  if(q.item==='hot-beverage'&&q.action==='use'&&(feature('brew')||feature('make')||feature('prepare')))return brewDrink()
  if(q.item==='window'||q.item==='door')return openPanel()
@@ -326,6 +334,14 @@ function performScene(){
 }
 function composeShot(){
  currentStats().frames++
+ if(plan.pov)return illustratePov()
+ if(plan.disguise)return illustrateDisguise()
+ if(plan.fixtures)return illustrateFixtures()
+ if(plan.encounter)return illustrateEncounter()
+ if(plan.conversation)return illustrateConversation()
+ if(plan.memory)return illustrateMemory()
+ if(plan.support)return illustrateSupport()
+ if(plan.trajectory)return illustrateMotion()
  if(q.kind==='rig')return rideRig(controls[q.item])
  frameScene(performScene)
 }

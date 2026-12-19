@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>面试桌两端 · 同题试片</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10171c;color:#f1f4ef;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;color-scheme:dark}
+main{max-width:1380px;margin:auto;padding:22px 32px}h1,h2,h3,p{margin:0}h1{font-size:26px}h2{font-size:19px}
+a,summary,.tag{color:#94e3bf;text-underline-offset:4px}a,small,summary,.tag{font-size:13px}small,.dim,footer{color:#b1c4cc;font-size:13px}.tag{font-weight:bold;letter-spacing:1.6px}
+.row,header,.spread{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header,.spread{justify-content:space-between}header{border-bottom:1px solid #38454e;padding-bottom:14px}
+button,select{font:inherit;font-size:14px;padding:7px 11px;border-radius:8px;border:1px solid #42535d;background:#1a2730;color:inherit}
+button,select,summary{cursor:pointer}
+button[aria-pressed=true],#play{background:#94e3bf;color:#0c261b;font-weight:bold}
+button:hover{border-color:#94e3bf}button:disabled{opacity:.6;cursor:default}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,.65fr) minmax(290px,.85fr);gap:22px;margin-top:16px}
+.pic{display:flex;align-items:center;justify-content:center;border-radius:10px;background:#090f12;height:clamp(315px,47vh,505px);overflow:hidden;margin:8px 0}
+.pic img,.pic video{width:100%;height:100%;object-fit:contain}
+#beats{gap:7px;margin:16px 0}#beats button{flex:1;min-width:110px;text-align:left;line-height:1.45}#beats span{display:block;font-size:12px;opacity:.82}
+.box{border:1px solid #344550;border-radius:12px;padding:16px;background:#1b262e}#note{padding:12px;border-radius:7px;background:#392e20;color:#ffe4b1;margin:10px 0}
+#quote{margin:6px 0 8px;font-size:16px}#decision{font-size:14px;line-height:1.7;padding:6px 0}
+#intro{padding-top:10px;font-size:14px}#script{padding:9px 0;color:#dbe8ed}
+#right{min-width:0}details{margin-top:8px}footer{margin-top:14px;padding:14px 0 28px;border-top:1px solid #344550}
+table{border-collapse:collapse;text-align:left;width:100%;font-size:14px}td,th{padding:9px;border-bottom:1px solid #344550}td:first-child,td:nth-child(2),td:nth-child(3){white-space:nowrap}
+#versions{margin-top:14px;overflow:auto}#versions table{min-width:745px}tr.sel{background:#1c342e}
+@media(max-width:960px){main{padding:14px}.grid{grid-template-columns:1.1fr 1fr}#right{grid-column:1/-1}}
+@media(max-width:590px){.grid{gap:10px;grid-template-columns:1fr 1fr}.pic{height:62vw}h1{font-size:21px}#beats button{min-width:86px;font-size:13px;padding:5px}#beats{gap:4px}#col1 h2,#col2 h2{font-size:15px}.box{padding:12px}#col1 .spread,#col2 .spread{display:block}#col1,#col2{min-width:0}#choice{max-width:100%}.row{gap:6px}#shot{font-size:12px}}
+</style>
+<main>
+<header><div><div class="tag">STICKMAN STUDIO　 /　 C13b</div><h1>面试桌两端 · 同题对比</h1><small>Job Interview　/　ExplosmEntertainment　·　原片 00:15–00:33　·　网站 30 秒</small></div>
+<div class="row"><label for="choice">网站版本</label><select id="choice"></select></div></header>
+<p id="intro"></p>
+<nav id="beats" class="row" aria-label="按原片情节选择"></nav>
+<div class="grid">
+<section id="col1"><div class="spread"><h2>参考片段 · 抽帧</h2><a id="source" rel="noreferrer">查看原片</a></div>
+<div class="pic"><img id="still" alt="原片所选节点"></div><p id="original"></p><small>参考图随网站播放位置切换，点击上方时间链接可看原作。</small></section>
+<section id="col2"><div class="spread"><h2 id="title">网站成片</h2><a id="file">打开 MP4</a></div>
+<div class="pic"><video playsinline controls preload="auto" id="film"></video></div>
+<div class="row"><button id="play">从头播放</button><button id="replay">回放此处</button></div></section>
+<section id="right" class="box"><div class="tag" id="shot"></div><h2 id="beat"></h2>
+<p id="quote" lang="en"></p><p id="note"></p>
+<div class="tag">本版调整</div><p id="idea"></p><p id="decision"></p>
+<p class="dim" id="metrics"></p><details><summary>查看网站输入原文</summary><p id="script"></p><a id="evidence">网站截图</a>　<a id="strip">分镜图</a>　<a id="srt">字幕</a></details>
+</section>
+</div>
+<div id="versions"><table><thead><tr><th>切换</th><th>用时</th><th>模型费估算</th><th>观察</th></tr></thead><tbody id="list"></tbody></table></div>
+<footer><p>选取面试主段。两侧按问题、回答、反应和揭晓对应，片长与构图不同。参考侧为发布页抽帧，网站侧直接播放原始导出。短片含自杀相关的黑色幽默。</p>
+<p id="cost"></p><a href="../format-audit/index.html#C1">另看上轮跨题材测试</a>　<a href="README.md">测试记录</a></footer>
+</main>
+<script>
+const {events,rows,preferred,intro,comments}=__DATA__
+const $=id=>document.getElementById(id)
+const set=(id,x)=>$(id).textContent=x
+function add(parent,tag,s){const e=document.createElement(tag);e.textContent=s;parent.append(e);return e}
+const film=$('film')
+const fmt=t=>'00:'+t.toFixed(1).padStart(4,'0')
+let cur,beat=1,ready=false
+function mark(n){
+ beat=n
+ const [t,start,end,label,msg]=events[n],p=cur.points[n]
+ $('still').src='evidence/C1-'+t+'.jpg'
+ $('source').href='https://www.youtube.com/watch?v=GSLiPJ4l4RY&t='+start+'s'
+ set('source','原片 00:'+start+'–00:'+end+' ↗')
+ set('beat',label)
+ set('shot','网站第 '+p.i+' 镜　'+fmt(p.start)+'–'+fmt(p.stop))
+ set('quote',p.text)
+ set('original',msg)
+ set('note',comments[cur.k][n])
+ Array.from($('beats').children).forEach((b,i)=>b.setAttribute('aria-pressed',i===n))
+}
+function seek(n,play=false){
+ film.pause()
+ mark(n)
+ const p=cur.points[n]
+ film.currentTime=play?p.start+.002:(p.start+p.stop)/2
+ if(play)film.play().catch(()=>{})
+}
+function select(k){
+ film.pause()
+ ready=false
+ cur=rows.find(r=>r.k===k)||rows.find(r=>r.k===preferred)
+ $('choice').value=cur.k
+ for(const tr of $('list').children)tr.classList.toggle('sel',tr.dataset.key===cur.k)
+ const base='runs/'+cur.k+'/'
+ $('file').href=base+'film.mp4'
+ $('evidence').href=base+'site.jpg'
+ $('strip').href=base+'shots.jpg'
+ $('srt').href=base+'captions.srt'
+ set('script',cur.script)
+ set('metrics',cur.elapsed.toFixed(2)+' 秒 · 约 ¥'+cur.cost.toFixed(5)+' · '+(cur.reason?'本地回退 '+cur.reason:'AI 分镜'))
+ set('title','网站成片 · '+cur.k)
+ set('idea',cur.idea);set('decision',cur.result)
+ film.poster=base+'cover.jpg';film.src=base+'film.mp4'
+ seek(beat)
+}
+function change(k){if(location.hash==='#'+k)select(k);else location.hash=k}
+events.forEach(([t,start,end,label],n)=>{
+ const btn=add($('beats'),'button','')
+ add(btn,'span','0'+(n+1)+'　00:'+start)
+ add(btn,'b',label)
+ btn.onclick=()=>seek(n)
+})
+rows.forEach(r=>{
+ const op=add($('choice'),'option',r.k+' · '+r.title.split(' · ').at(-1)+(r.k===preferred?'（推荐）':''))
+ op.value=r.k
+ const tr=add($('list'),'tr','')
+ tr.dataset.key=r.k
+ const btn=add(add(tr,'td',''),'button',r.k+(r.k===preferred?' 推荐':''))
+ btn.onclick=()=>{change(r.k);window.scrollTo(0,0)}
+ add(tr,'td',r.elapsed.toFixed(2)+' 秒')
+ add(tr,'td','¥'+r.cost.toFixed(5))
+ add(tr,'td',r.result)
+})
+film.onloadedmetadata=()=>ready=true
+film.ontimeupdate=()=>{
+ if(!ready||film.seeking||!cur)return
+ const i=cur.points.findLastIndex(p=>p.start<=film.currentTime+.001)
+ if(i>=0&&i!==beat)mark(i)
+}
+$('choice').onchange=()=>change($('choice').value)
+$('replay').onclick=()=>seek(beat,true)
+$('play').onclick=()=>seek(0,true)
+set('intro',intro)
+set('cost',rows.length+' 个版本只更换英文正文，均使用同一生成引擎、同一角色版本和 Heart 旁白。DeepSeek '+rows.length+' 次，兔子生图 0 次。按返回用量估算总计约 ¥'+rows.reduce((v,r)=>v+r.cost,0).toFixed(5)+'，不含本机计算。')
+window.onhashchange=()=>select(location.hash.slice(1))
+select(location.hash.slice(1))
+</script></html>

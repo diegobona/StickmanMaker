@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>水突然消失 · 同稿对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#87e8c7;--line:#314151;--muted:#b0c2cf}
+body{margin:0;background:#0b151e;color:#f5f7f5;font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif}
+main{max-width:1200px;margin:auto;padding:28px clamp(14px,4vw,42px) 48px}
+header,nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:20px}
+h1{font-size:clamp(25px,4vw,38px);margin:3px 0;line-height:1.3;letter-spacing:.02em}
+small,small a{color:var(--muted);font-size:13px}
+b,a,summary{color:var(--mint)}
+a{text-underline-offset:4px}small b{letter-spacing:.12em}
+section{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:clamp(18px,3vw,32px)}
+button,summary{cursor:pointer;font:inherit}
+button{background:transparent;border:1px solid var(--line);border-radius:9px;color:inherit;padding:8px 15px;transition:background .14s}
+button:hover{background:#19354a}button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:#0b211f;font-weight:650}
+video{display:block;background:#05090e;width:100%;height:min(69vh,625px);border-radius:14px;object-fit:contain}
+nav{margin-bottom:14px}
+aside{min-width:0}
+.row{justify-content:space-between;margin:10px 0}
+#marks{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+#marks button{padding:8px 3px;font-size:14px}
+time{display:block;font-size:12px;font-variant-numeric:tabular-nums;opacity:.83}
+figure{margin:16px 0 0}
+img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:white;border-radius:10px}
+p{margin:12px 0;color:#dce6ec}
+table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+th,td{padding:11px 3px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--muted);font-weight:500}
+th:first-child,td:first-child{text-align:left}
+td a{color:inherit}
+tbody tr:last-child{color:var(--mint)}
+details{margin-top:16px}
+#note{min-height:5em}
+footer{margin-top:24px;padding-top:8px;border-top:1px solid var(--line)}
+@media(max-width:800px){main{padding-top:16px}section{display:block}video{height:min(58vh,92vw)}button{padding:7px 12px}aside{margin-top:14px}header{margin-bottom:12px}.row{margin:8px 0}table{font-size:12px}th{font-size:11px}th:nth-child(2),td:nth-child(2){display:none}}
+</style>
+<main>
+<header>
+<div><small><b>A2　/　科普旁白</b>　 ·　同题实验</small><h1>假如海水突然消失</h1></div>
+<small>同一份中文文案　·　同一段普通话配音　·　30 秒</small>
+</header>
+<section>
+<div>
+<nav aria-label="视频版本">
+<button data-src="compare.mp4" aria-pressed="true">同步对照</button>
+<button data-src="after/runs/A2/film.mp4" aria-pressed="false">优化版</button>
+<button data-src="before/runs/A2/film.mp4" aria-pressed="false">网站首版</button>
+</nav>
+<video controls playsinline preload="metadata" poster="sample.jpg" src="compare.mp4"></video>
+<div class="row"><small>左右画面共用优化版音轨，切换版本可保留进度。</small>
+<a href="after/runs/A2/film.mp4" download="水突然消失.mp4">保存优化版 ↓</a></div>
+<details><summary>查看中文原稿与字幕</summary><p lang="zh-CN">假如地球上的水突然消失，谁会最先发现？看，岸边有人在游泳，远处还漂着一艘帆船。就在这一刻，海水消失了！假设空气立刻填满了原来有水的地方。没有了浮力，人和船一起往下掉。岸边水浅，游泳的人很快就落到了沙地上。再看远处，一秒钟过去，帆船已经下落了将近五米，却还没碰到海底。</p>
+<a href="after/runs/A2/captions.srt" download>中文字幕 SRT</a></details>
+</div>
+<aside>
+<div class="row"><strong>按情节定位</strong><small>选一个时刻对照参考画面</small></div>
+<div id="marks"></div>
+<figure><img id="photo" alt="参考画面"><figcaption class="row"><small>xkcd’s What If? · YouTube</small>
+<a id="source" target="_blank" rel="noopener noreferrer">查看原片</a></figcaption></figure>
+<p id="note"></p>
+<small>参考原片约 00:10–00:42，选取泳者和船失去浮力后的不同结果。原片先画出真空，再设定空气补位。本片直接采用空气补位的假设。仅比较情节，不逐秒对齐。</small>
+</aside>
+</section>
+<footer>
+<table><thead><tr><th>本地网站记录</th><th>分镜</th><th>生图</th><th>点击至完成</th><th>模型费估算</th></tr></thead>
+<tbody>
+<tr><td><a href="before/runs/A2/film.mp4">首版</a></td><td>分句翻译</td><td>0 张</td><td>35.5 秒</td><td>¥0.000728</td></tr>
+<tr><td><a href="trial/runs/A2/film.mp4">剖面初版</a></td><td>分句翻译</td><td>1 张</td><td>72.7 秒</td><td>¥0.020724</td></tr>
+<tr><td><a href="after/runs/A2/film.mp4">优化版</a></td><td>分句翻译</td><td>缓存</td><td>38.0 秒</td><td>¥0.000720</td></tr>
+</tbody></table>
+<p><small>按文本接口返回的用量与每张 ¥0.02 的生图单价估算。三次共约 ¥0.02217，未计本地配音、渲染、电费、存储和带宽。采用慢放和理想自由落体示意，人物、船和剖面未按真实比例绘制。</small></p>
+</footer></main>
+<script>
+const cues=[
+ [
+  0,
+  1.4,
+  6,
+  "开场提问",
+  "原片先提出地球水体消失的假设。首版把一滴水画在客厅里，优化版直接让观众看到水上和水下，提问时仍保留水面。"
+ ],
+ [
+  4.01,
+  8.83,
+  11,
+  "水面支撑",
+  "参考片中泳者和船都浮在水面。初版的船像一件手持道具。优化版先跟拍泳者，再拉开距离，箭头提示浮力。"
+ ],
+ [
+  9.77,
+  10.48,
+  13,
+  "海水消失",
+  "首版仍有海水。优化版让水单独消失，在原位留下虚线。人物、船和沙地在同一剖面里保持连续。"
+ ],
+ [
+  11.77,
+  13.16,
+  14,
+  "空气补位",
+  "原片随后说明，按空气立刻取代水的假设推演。优化版用流向箭头表现空气进入空下来的区域。慢放计时器表示从水消失开始经过的时间。"
+ ],
+ [
+  16.93,
+  20.59,
+  29,
+  "浅处触底",
+  "原片展示泳者落到浅滩。首版在这里切回人物举着一滴水。优化版用同一个下落时钟驱动人和船，先到达沙地的人停止下落。"
+ ],
+ [
+  22.3,
+  28.01,
+  35,
+  "深处还在落",
+  "原片用更大的剖面展示一秒后的落差。优化版保留岸边人物，将镜头移向远处的船。计时器到 1 秒时，标尺显示约 4.9 米，船下仍有一段距离。"
+ ]
+]
+const v=document.querySelector('video'),nav=[...document.querySelectorAll('nav button')],marks=document.querySelector('#marks')
+let selected=-1
+function sync(i){
+ if(i===selected)return
+ selected=i
+ const [,,ref,label,note]=cues[i]
+ document.querySelector('#photo').src='evidence/ref-'+ref+'.jpg'
+ document.querySelector('#photo').alt='参考画面 · '+label
+ const a=document.querySelector('#source')
+ a.href='https://www.youtube.com/watch?v=4ZVtHknKuvg&t='+ref+'s'
+ a.textContent='原片 00:'+String(ref).padStart(2,'0')+' ↗'
+ document.querySelector('#note').textContent=note
+ ;[...marks.children].forEach((btn,j)=>btn.setAttribute('aria-pressed',j===i))
+}
+cues.forEach(([start,seek,ref,label],i)=>{
+ const btn=document.createElement('button')
+ btn.innerHTML='<time>00:'+String(Math.round(start)).padStart(2,'0')+'</time>'+label
+ btn.onclick=()=>{v.pause();v.currentTime=seek;sync(i)}
+ marks.append(btn)
+})
+nav.forEach(b=>b.onclick=()=>{
+ if(b.getAttribute('aria-pressed')==='true')return
+ const pos=v.currentTime,playing=!v.paused
+ v.pause()
+ nav.forEach(x=>x.setAttribute('aria-pressed',x===b))
+ v.onloadedmetadata=()=>{v.currentTime=pos;if(playing)v.play().catch(()=>{})}
+ v.removeAttribute('poster')
+ v.src=b.dataset.src
+})
+v.ontimeupdate=()=>sync(cues.findLastIndex(c=>c[0]<=v.currentTime))
+sync(0)
+</script>
+</html>

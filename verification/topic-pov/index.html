@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>我这不是在问你吗 · 同稿对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#87e8c7;--line:#314151;--muted:#b0c2cf}
+body{margin:0;background:#0b151e;color:#f5f7f5;font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif}
+main{max-width:1200px;margin:auto;padding:28px clamp(14px,4vw,42px) 48px}
+header,nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:20px}
+h1{font-size:clamp(25px,4vw,38px);margin:3px 0;line-height:1.3;letter-spacing:.02em}
+small,small a{color:var(--muted);font-size:13px}
+b,a,summary{color:var(--mint)}
+a{text-underline-offset:4px}small b{letter-spacing:.12em}
+section{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:clamp(18px,3vw,32px)}
+button,summary{cursor:pointer;font:inherit}
+button{background:transparent;border:1px solid var(--line);border-radius:9px;color:inherit;padding:8px 15px;transition:background .14s}
+button:hover{background:#19354a}button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:#0b211f;font-weight:650}
+video{display:block;background:#05090e;width:100%;height:min(69vh,625px);border-radius:14px;object-fit:contain}
+nav{margin-bottom:14px}
+aside{min-width:0}
+.row{justify-content:space-between;margin:10px 0}
+#marks{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+#marks button{padding:8px 3px;font-size:14px}
+time{display:block;font-size:12px;font-variant-numeric:tabular-nums;opacity:.83}
+figure{margin:16px 0 0}
+img{display:block;width:100%;height:clamp(208px,29vh,315px);object-fit:contain;background:#05090e;border-radius:10px}
+p{margin:12px 0;color:#dce6ec}
+table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+th,td{padding:11px 3px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--muted);font-weight:500}
+th:first-child,td:first-child{text-align:left}
+td a{color:inherit}
+tbody tr:last-child{color:var(--mint)}
+details{margin-top:16px}
+#note{min-height:5em}
+footer{margin-top:24px;padding-top:8px;border-top:1px solid var(--line)}
+@media(max-width:800px){main{padding-top:16px}section{display:block}video{height:min(58vh,92vw)}button{padding:7px 12px}aside{margin-top:14px}header{margin-bottom:12px}.row{margin:8px 0}table{font-size:12px}th{font-size:11px}th:nth-child(2),td:nth-child(2){display:none}}
+</style>
+<main>
+<header>
+<div><small><b>E1　/　第一人称对话</b>　 ·　同题实验</small><h1>我这不是在问你吗</h1></div>
+<small>同一份中文文案　·　普通话分角色配音　·　30 秒</small>
+</header>
+<section>
+<div>
+<nav aria-label="视频版本">
+<button data-src="compare.mp4" aria-pressed="true">同步对照</button>
+<button data-src="after/runs/E1/film.mp4" aria-pressed="false">优化版</button>
+<button data-src="before/runs/E1/film.mp4" aria-pressed="false">网站首版</button>
+</nav>
+<video controls playsinline preload="metadata" poster="sample.jpg" src="compare.mp4"></video>
+<div class="row"><small>左侧首版按语句对齐，右侧为原速优化版。对照时播放右侧音轨。</small>
+<a href="after/runs/E1/film.mp4" download="我这不是在问你吗.mp4">保存优化版 ↓</a></div>
+<details><summary>查看中文原稿与字幕</summary><p lang="zh-CN">教室里，老师坐在我对面。他举起字卡，问：“这三个字怎么念？”我说：“不知道。”他翻到一团乱麻。我说：“理不清。”他又翻出一张白纸。我说：“一片空白。”他举起球棒，问：“这题怎么样？”我说：“棒！”最后是成语填空。老师问：“不耻下，缺哪个字？”我说：“问。”老师说：“我这不是在问你吗！”</p>
+<a href="after/runs/E1/captions.srt" download>中文字幕 SRT</a></details>
+</div>
+<aside>
+<div class="row"><strong>按情节定位</strong><small>选一个时刻对照参考画面</small></div>
+<div id="marks"></div>
+<figure><img id="photo" alt="参考画面"><figcaption class="row"><small>Nutshell Animations · Its Time For Your Test · YouTube</small>
+<a id="source" target="_blank" rel="noopener noreferrer">查看原片</a></figcaption></figure>
+<p id="note"></p>
+<small>原片约 16 秒。中文改编保留五轮问答，英语谐音换成了中文一字双关，角色用网站的固定造型。原片画面仅供本地对照。 </small>
+</aside>
+</section>
+<footer>
+<table><thead><tr><th>本地网站记录</th><th>文本词元</th><th>三处背景</th><th>点击至完成</th><th>模型费估算</th></tr></thead>
+<tbody>
+<tr><td><a href="before/runs/E1/film.mp4">网站首版</a></td><td>307 入 · 186 出</td><td>图库</td><td>40.7 秒</td><td>¥0.000926</td></tr>
+<tr><td><a href="trial/runs/E1/film.mp4">首次优化</a></td><td>307 入 · 186 出</td><td>生成 2 张 · 图库 1 张</td><td>75.8 秒</td><td>¥0.040926</td></tr>
+<tr><td><a href="after/runs/E1/film.mp4">最终版</a></td><td>307 入 · 186 出</td><td>复用 2 张 · 图库 1 张</td><td>33.5 秒</td><td>¥0.000926</td></tr>
+</tbody></table>
+<p><small>按接口用量和每次生图 ¥0.02 估算，三次成功导出合计约 ¥0.04278。另有一次本地配音环境缺少依赖，4.38 秒结束，已计入请求次数。该次文本费未记录，按同稿估计约 ¥0.001，未计本地配音、渲染、存储和带宽。</small></p>
+</footer></main>
+<script>
+const cues=[
+ [
+  0,
+  4.95,
+  2,
+  "字卡出题",
+  "原片用英文缩写开场。首版把字卡画成了一张银行卡。现在老师面向镜头展示三个汉字，“不知道”可以是正确的读法，也听起来像学生在放弃。"
+ ],
+ [
+  6.33,
+  7.17,
+  3,
+  "回答反打",
+  "原片切回学生。首版两个人并排站着。现在从老师这一侧看过去，只有学生开口，老师手中的卡只露出背面。"
+ ],
+ [
+  7.9,
+  9.05,
+  5,
+  "翻到绳结",
+  "原片用绳结的英文谐音接梗。首版没有这件道具。新版从学生视角向下看，旧卡退出，新卡翻正，一团缠绕的线让回答“理不清”有了两层意思。"
+ ],
+ [
+  11.32,
+  12.8,
+  7,
+  "一片空白",
+  "原片第三题靠图标缺失文字提示答案。中文版换成一张白纸，学生摊开手，说出自己的脑子和面前的纸共同的状态。"
+ ],
+ [
+  15.24,
+  17.49,
+  9,
+  "亮出实物",
+  "原片用球棒提问。首版把球棒画成了棒球。新版让老师握住手柄，剪回学生时仍能在近处看见球棒，学生同时竖起拇指。"
+ ],
+ [
+  19.77,
+  29.27,
+  14,
+  "补上一个字",
+  "原片用字母 Y 与 why 收尾。新版让学生回答缺字，先给出“不耻下＿”，说完才补上“问”。切到老师肩前，再回到同一张桌子看两人的反应。"
+ ]
+]
+const v=document.querySelector('video'),nav=[...document.querySelectorAll('nav button')],marks=document.querySelector('#marks')
+let selected=-1
+function sync(i){
+ if(i===selected)return
+ selected=i
+ const [,,ref,label,note]=cues[i]
+ document.querySelector('#photo').src='evidence/shot-'+ref+'.jpg'
+ document.querySelector('#photo').alt='参考画面 · '+label
+ const a=document.querySelector('#source')
+ a.href='https://www.youtube.com/watch?v=qZLXiXZGm5M&t='+ref+'s'
+ a.textContent='原片 '+String(Math.floor(ref/60)).padStart(2,'0')+':'+String(ref%60).padStart(2,'0')+' ↗'
+ document.querySelector('#note').textContent=note
+ ;[...marks.children].forEach((btn,j)=>btn.setAttribute('aria-pressed',j===i))
+}
+cues.forEach(([start,seek,ref,label],i)=>{
+ const btn=document.createElement('button')
+ btn.innerHTML='<time>00:'+String(Math.floor(seek)).padStart(2,'0')+'</time>'+label
+ btn.onclick=()=>{v.pause();v.currentTime=seek;sync(i)}
+ marks.append(btn)
+})
+nav.forEach(b=>b.onclick=()=>{
+ if(b.getAttribute('aria-pressed')==='true')return
+ const pos=v.currentTime,playing=!v.paused
+ v.pause()
+ nav.forEach(x=>x.setAttribute('aria-pressed',x===b))
+ v.onloadedmetadata=()=>{v.currentTime=pos;if(playing)v.play().catch(()=>{})}
+ v.removeAttribute('poster')
+ v.src=b.dataset.src
+})
+v.ontimeupdate=()=>sync(cues.findLastIndex(c=>c[0]<=v.currentTime))
+sync(0)
+</script>
+</html>

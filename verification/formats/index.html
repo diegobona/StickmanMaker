@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>C11 · 火柴人动画参考库</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#162f38;--dim:#526872;--teal:#06685e;--line:#d6dedc;--paper:#f7f8f5}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+main{margin:auto;max-width:1160px;padding:36px 28px 64px}header{display:flex;align-items:center;gap:26px}
+.brand{height:98px;width:98px;flex:none}h1,h2,h3,p{margin:0}h1{font-size:clamp(27px,4vw,40px);letter-spacing:-1px;line-height:1.4}
+small,.note,header p,.meta{color:var(--dim)}small,.number,time,.meta{font-variant-numeric:tabular-nums}
+.kicker{color:var(--teal);font-size:12px;font-weight:750;letter-spacing:1.6px}
+nav{display:flex;flex-wrap:wrap;gap:7px;margin-top:28px}button,select,input{font:inherit;font-size:14px;color:var(--ink);border:1px solid var(--line);padding:7px 12px;background:white;border-radius:8px}
+button,select{cursor:pointer}button[aria-pressed=true],button:hover{color:white;background:var(--ink);border-color:var(--ink)}
+form{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:12px 0 22px}input{flex:1;min-width:160px}output{font-size:14px;color:var(--dim);padding-left:7px}
+summary{color:var(--teal);cursor:pointer;font-size:14px}
+details{border-left:3px solid #92b8ae;background:#eaf2ee;padding:9px 16px;margin:14px 0 24px}
+details p,.note{font-size:14px}details p{margin-top:6px}
+section{margin:30px 0}h2{font-size:20px}h2 span,.ref{font-size:13px;letter-spacing:1px;color:var(--teal);font-weight:750;margin-right:8px}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:12px}
+article{display:flex;flex-direction:column;gap:9px;border:1px solid var(--line);border-radius:14px;background:#fff;padding:21px 22px}
+h3{font-size:19px}.meta{font-size:13px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.number{color:var(--teal);font-weight:700}a{color:var(--teal);text-underline-offset:3px;overflow-wrap:anywhere}a:hover{color:#953e23}
+.title{color:var(--dim);font-size:13px}.test{background:#f4f6f6;border-radius:7px;padding:10px 13px;font-size:14px}
+.test b{color:var(--teal);margin-right:8px}.tools{margin-top:auto;padding-top:6px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:14px}
+.jump{background:var(--teal);color:white;padding:6px 13px;border-radius:7px;text-decoration:none}.jump:hover{color:white;background:var(--ink)}
+footer{padding-top:19px;border-top:1px solid var(--line);font-size:13px;color:var(--dim)}
+@media(max-width:760px){.cards{grid-template-columns:1fr}main{padding:24px 16px}header{gap:12px}.brand{display:none}article{padding:16px}button{padding:6px 10px}input{min-width:100%}output{margin-left:auto;padding:0}}
+</style>
+<main>
+<header>
+<svg class="brand" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="22" fill="#14383e"/><g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><circle cx="40" cy="26" r="10"/><path d="M40 37L48 58L34 67L24 82 M48 58L64 62L69 81 M23 54L30 43L42 43L52 48L66 37"/></g><path d="M64 16L64 33L80 24Z" fill="#ffca69"/><path d="M16 87H84" stroke="#8dc4ba" stroke-width="3" stroke-linecap="round"/></svg>
+<div><div class="kicker">STICKMAN　 /　 C11　 ·　 2026.12.19</div>
+<h1>火柴人动画参考库</h1><p>8 种表现形式，16 条参考作品。点击时间可直接查看对应镜头。</p></div></header>
+<nav aria-label="按表现形式筛选" id="cats"></nav>
+<form id="filter"><input type="search" id="search" aria-label="检索作品" placeholder="搜索片名、创作者或动作，如「卡片」">
+<select id="aspect" aria-label="画幅"><option value="">所有画幅</option><option>竖屏</option><option>横屏</option></select>
+<select id="length" aria-label="时长"><option value="">所有时长</option><option value="short">1 分钟内</option><option value="long">超过 1 分钟</option></select>
+<button type="reset">重置</button><output id="count" aria-live="polite"></output></form>
+<details><summary>选片依据与测试边界</summary>
+<p>按单个平台累计播放量和对生成测试的价值选片。14 条超过百万播放。日期、播放量取采集时的本地页面，因时区可能相差一天。时长采用播放器显示值，数据不会自动更新。</p>
+<p>使用 Edge 抽查画面，结合发布者说明及公开字幕。长片只研究标注片段。样本包括经典线条火柴人及简笔卡通变体。没有通看所有原片，也未逐条核听完整音轨。</p>
+<p>14 条在所选平台的播放量超过 100 万。E2 约 30.8 万次、F1 约 62.2 万次，分别保留了面向镜头发指令和将角色心声加入既有画面的例子。E1 和 E2 只标注片段中的主观视角，后续测试还应单独检查持续第一人称机位。F1 是二次剪辑，公开页未登录仅试看开头 30 秒，选取的两个时间点都在试看区间。H1 的 B 站发布页显示约 170.8 万播放，与 YouTube 去重，两个平台不累加。</p>
+<p>C12 使用新写的英文文案，统一走网站入口。摄影视角、对白或无旁白输入如果受限，直接记录失败。卡片上的测试问题尚未在网站执行。</p></details>
+<div id="results"></div>
+<footer>原视频保留在 YouTube 和哔哩哔哩，仅在点击链接时访问。中文短标题概括观看重点。D1 另参照<a href="https://filmot.com/sidebyside/S3znT2T3A0M/en/pl/English/Polish/Exit%2B-%2BCyanide%2B%26%2BHappiness%2BShorts/ExplosmEntertainment">公开字幕</a>核对剧情。</footer>
+</main>
+<script>
+const groups=[
+ [
+  "A",
+  "科普旁白",
+  "P0",
+  "旁白提出假设，画面按先后顺序解释原因和后果。",
+  "固定一个观察对象，检查变化前、触发时、变化后三个状态。"
+ ],
+ [
+  "B",
+  "第一人称故事",
+  "P0",
+  "由“我”复述经历，观众可以从外部看到主角。",
+  "保留讲述者身份，区分回忆和现在。"
+ ],
+ [
+  "C",
+  "双人对话",
+  "P0",
+  "两名说话者轮流占据叙事焦点。",
+  "核对每句的声音、嘴型、视线以及另一人的反应。"
+ ],
+ [
+  "D",
+  "搞笑剧情反转",
+  "P0",
+  "先让观众形成预期，再用画面或对白改变理解。",
+  "在关键动作前暂停，确认画面没有提前泄露结局。"
+ ],
+ [
+  "E",
+  "第一人称 POV 对话",
+  "P1",
+  "观众处在交谈者的位置，镜头代表视线。",
+  "检查对方是否朝向镜头，以及观众这一侧的回答、手或道具是否有反应。"
+ ],
+ [
+  "F",
+  "内心独白",
+  "P1",
+  "由角色表达没有说出口的想法、感受或假想。",
+  "内心音轨不能驱动当面对白口型，想象结束后要回到原先的状态。"
+ ],
+ [
+  "G",
+  "无对白动作喜剧",
+  "P1",
+  "动作、停顿和物件变化承担叙事。",
+  "静音并遮住文字后检查动作因果，记录网站能否关闭配音。"
+ ],
+ [
+  "H",
+  "动作冒险与跑酷",
+  "P2",
+  "目标、障碍和连续运动决定节奏。",
+  "检查起跳、越障、落点与前进方向，失败后检测人物及道具状态。"
+ ]
+]
+const records=[
+ {
+  "id": "A1",
+  "title": "What if you threw a baseball at nearly light speed?",
+  "cn": "极速投球",
+  "author": "xkcd's What If?",
+  "date": "2024-02-07",
+  "views": 3482865,
+  "seconds": 194,
+  "layout": "横屏",
+  "url": "https://www.youtube.com/watch?v=3EI08o-IGYk",
+  "obs": "约 16 秒，画面左右分栏演示两种速度，球和人物的位置便于比较。",
+  "test": "在同一场地演示两种速度，确保变化归到球，人物大小保持一致。",
+  "start": 15,
+  "times": [
+   15
+  ]
+ },
+ {
+  "id": "A2",
+  "title": "What if Earth’s Water Suddenly Disappeared?",
+  "cn": "水突然消失",
+  "author": "xkcd's What If?",
+  "date": "2026-08-26",
+  "views": 1103224,
+  "seconds": 183,
+  "layout": "横屏",
+  "url": "https://www.youtube.com/watch?v=4ZVtHknKuvg",
+  "obs": "约 15 秒，岸线、漂浮物和水面下的剖面同时出现，图中标出了空缺处。",
+  "test": "先交代支撑面，再让支撑面消失，检查物体与人物是否作出相应反应。",
+  "start": 14,
+  "times": [
+   14
+  ]
+ },
+ {
+  "id": "B1",
+  "title": "My First Job",
+  "cn": "第一份工作",
+  "author": "brewstewfilms",
+  "date": "2019-07-27",
+  "views": 9956412,
+  "seconds": 254,
+  "layout": "横屏",
+  "url": "https://www.youtube.com/watch?v=ooa1wW1mERc",
+  "obs": "约 20 秒，工装、帽子和胸牌交代身份，面部反应占据画面中央。",
+  "test": "从现在的讲述切换至入职当天，用同一张脸和不同工装区分时段。",
+  "start": 19,
+  "times": [
+   20
+  ]
+ },
+ {
+  "id": "B2",
+  "title": "Mi AMIGA se OBSESIONÓ Conmigo",
+  "cn": "一段失控的友情",
+  "author": "Jarex",
+  "date": "2026-09-23",
+  "views": 1373256,
+  "seconds": 504,
+  "layout": "横屏",
+  "url": "https://www.youtube.com/watch?v=AeBNZH6C36Q",
+  "obs": "约 50 秒，一个角色正面摊手讲述，另一人出现在侧面。这条西语样本混用简笔人物与漫画表情。",
+  "test": "主角讲到过去的朋友时，检查谁经历了事件，谁在当前时间讲述。",
+  "start": 49,
+  "times": [
+   50
+  ]
+ },
+ {
+  "id": "C1",
+  "title": "Job Interview",
+  "cn": "面试桌两端",
+  "author": "ExplosmEntertainment",
+  "date": "2019-01-03",
+  "views": 1957233,
+  "seconds": 69,
+  "layout": "横屏",
+  "url": "https://www.youtube.com/watch?v=GSLiPJ4l4RY",
+  "obs": "约 31 秒，两人隔桌相对，候选人的夸张外形与面试官的手势都在镜头里。片头含推广，直接看这段即可。",
+  "test": "让提问者中途停下，检查应答时另一人是否只做表情反应。",
+  "start": 30,
+  "times": [
+   5,
+   30,
+   57
+  ]
+ },
+ {
+  "id": "C2",
+  "title": "POV: You’re Poor",
+  "cn": "汤锅旁的账户播报",
+  "author": "Nutshell Animations",
+  "date": "2024-04-15",
+  "views": 12785703,
+  "seconds": 13,
+  "layout": "竖屏",
+  "url": "https://www.youtube.com/watch?v=zUcd5JPO6hw",
+  "obs": "朋友坐在锅里，主角含泪调味。播报金额后主角伸手拉人，听清欠款又继续调味。画面采用旁观机位。",
+  "test": "区分两人对话与设备播报，核对递接、拉人和反转的时机。",
+  "start": 5,
+  "times": [
+   1,
+   5,
+   10
+  ]
+ },
+ {
+  "id": "D1",
+  "title": "Exit",
+  "cn": "餐厅里的一笔交易",
+  "author": "ExplosmEntertainment",
+  "date": "2016-12-08",
+  "views": 7945581,
+  "seconds": 162,
+  "layout": "横屏",
+  "url": "https://www.youtube.com/watch?v=S3znT2T3A0M",
+  "obs": "约 13 秒，客人坐着、服务生俯身听。对白把买走出口标识的交易变成之后找不到出口的伏笔。",
+  "test": "用一个被移走的物品制造反转，检查它是否一直缺席到包袱揭晓。",
+  "start": 12,
+  "times": [
+   13
+  ]
+ },
+ {
+  "id": "D2",
+  "title": "Creeper Prank",
+  "cn": "恶作剧的真相",
+  "author": "Alan Becker",
+  "date": "2022-10-01",
+  "views": 37427449,
+  "seconds": 40,
+  "layout": "竖屏",
+  "url": "https://www.youtube.com/watch?v=BkwdfnffeMw",
+  "obs": "约 4 秒角色近距离遇到威胁，约 16 秒切到水面，约 37 秒露出藏在伪装里的人。",
+  "test": "让同一件伪装物先制造误会再揭晓，检查角色切换和最后一拍。",
+  "start": 36,
+  "times": [
+   4,
+   15,
+   29,
+   37
+  ]
+ },
+ {
+  "id": "E1",
+  "title": "Its Time For Your Test",
+  "cn": "轮到你答题",
+  "author": "Nutshell Animations",
+  "date": "2025-03-30",
+  "views": 10802833,
+  "seconds": 16,
+  "layout": "竖屏",
+  "url": "https://www.youtube.com/watch?v=qZLXiXZGm5M",
+  "obs": "约 2 秒，对面的人把题卡朝向镜头，约 4 秒反打到回答者，约 7 秒俯看手里的卡片，约 14 秒回到双人镜头。",
+  "test": "让屏幕对面的人展示两件道具，检查观众看到的正反面、出题者视线和答句归属。",
+  "start": 2,
+  "times": [
+   2,
+   4,
+   7,
+   12,
+   14
+  ]
+ },
+ {
+  "id": "E2",
+  "title": "Picture Day",
+  "cn": "校园拍照日",
+  "author": "Nutshell Animations",
+  "date": "2026-04-29",
+  "views": 308384,
+  "seconds": 53,
+  "layout": "竖屏",
+  "url": "https://www.youtube.com/watch?v=zqaWP5N5OVs",
+  "obs": "约 4 秒，摄影师面向镜头示范歪头，约 10 秒举起相机朝观众拍摄，约 12 秒切到被拍者。后面还有旁观机位。",
+  "test": "让对方朝镜头发出两条不同指令，观察镜头高度或手部回应，不能无故多出第三人。",
+  "start": 3,
+  "times": [
+   3,
+   10,
+   12,
+   43
+  ]
+ },
+ {
+  "id": "F1",
+  "cn": "用独白重述角色经历",
+  "title": "小紫内心独白",
+  "author": "井上鲸（配文剪辑）",
+  "url": "https://www.bilibili.com/video/BV13P7MzeEAg/",
+  "date": "2025-06-01",
+  "views": 622000,
+  "approx": "约 62.2 万",
+  "seconds": 104,
+  "start": 3,
+  "times": [
+   3,
+   13
+  ],
+  "layout": "横屏",
+  "obs": "约 3 秒用三个人物的距离和重影交代家庭关系，约 13 秒切回单人动作。投稿者标明原动画来自 Alan Becker，此处研究剪辑者加入的内心独白。",
+  "test": "一个角色旁观另一人的动作，分别写当下所见与没有说出的想法，检查声音归属。"
+ },
+ {
+  "id": "F2",
+  "title": "Introverts",
+  "cn": "内向者的心里话",
+  "author": "Nutshell Animations",
+  "date": "2024-07-13",
+  "views": 1281186,
+  "seconds": 14,
+  "layout": "竖屏",
+  "url": "https://www.youtube.com/watch?v=CiBAUwfb2I8",
+  "obs": "约 1 秒和 5 秒是表情近景，10 秒切到零食袋，13 秒又回到脸上。借鉴角色的心理反应与表面措辞之间的反差。",
+  "test": "同一事件分别写“心里想”和“嘴上说”，检查表情和说话动作是否分开。",
+  "start": 9,
+  "times": [
+   1,
+   5,
+   10,
+   12
+  ]
+ },
+ {
+  "id": "G1",
+  "title": "Walk Cycles",
+  "cn": "同一台跑步机，不同的走法",
+  "author": "Alan Becker",
+  "date": "2025-10-04",
+  "views": 18217833,
+  "seconds": 31,
+  "layout": "竖屏",
+  "url": "https://www.youtube.com/watch?v=1fyNs_modAw",
+  "obs": "约 3 秒轻快迈步，14 秒改成手倒立，26 秒另一个角色以新的姿态上场。上方有短标签。",
+  "test": "同一物件上切换两种运动节奏，重心和接触点必须随动作改变。",
+  "start": 13,
+  "times": [
+   2,
+   14,
+   26
+  ]
+ },
+ {
+  "id": "G2",
+  "title": "Egg",
+  "cn": "蛋壳里的意外",
+  "author": "Alan Becker",
+  "date": "2025-11-22",
+  "views": 8318981,
+  "seconds": 33,
+  "layout": "竖屏",
+  "url": "https://www.youtube.com/watch?v=XyRFmWZuimk",
+  "obs": "约 3 秒接触整颗蛋，15 秒角色手中有蛋、旁边已有碎壳，27 秒多只小动物围住角色。",
+  "test": "让一件物品分阶段打开。旧状态不能和新状态无故并存。",
+  "start": 14,
+  "times": [
+   2,
+   14,
+   27
+  ]
+ },
+ {
+  "id": "H1",
+  "title": "Trial Chamber",
+  "cn": "试炼密室",
+  "author": "Alan Becker",
+  "date": "2026-01-24",
+  "views": 7674536,
+  "seconds": 30,
+  "layout": "竖屏",
+  "url": "https://www.youtube.com/watch?v=8FWBws2MZf8",
+  "obs": "约 3 秒主角在两把梯子之间，10 秒穿过楼层，19 秒借助绳索腾空，27 秒落到新平台。 同一作品也在 B 站发布，计为一条。",
+  "test": "用普通平台、绳索和梯子测试纵向移动，观察人物是否穿过障碍或悬空。",
+  "start": 18,
+  "times": [
+   3,
+   10,
+   19,
+   27
+  ],
+  "alt": "https://www.bilibili.com/video/av115953278910748/"
+ },
+ {
+  "id": "H2",
+  "title": "Stickman VS Minecraft: Impossible Obstacle Course - AVM Shorts Animation",
+  "cn": "连续越障",
+  "author": "Sticktoon",
+  "date": "2021-03-31",
+  "views": 4517186,
+  "seconds": 706,
+  "layout": "横屏",
+  "url": "https://www.youtube.com/watch?v=bd-00k0-r0s",
+  "obs": "约 57 秒，黄色人物跑向一列间隔不同的落脚点，下方为危险区域。",
+  "test": "设置两段距离不同的跳跃，检查人物能否在同侧起跳、落到指定平台。",
+  "start": 55,
+  "times": [
+   56
+  ]
+ }
+]
+const $=id=>document.getElementById(id)
+let selected=''
+const format=t=>[Math.floor(t/60),t%60].map(n=>String(n).padStart(2,'0')).join(':')
+function element(parent,tag,text,cls=''){
+ const el=document.createElement(tag)
+ el.className=cls
+ if(text) el.textContent=text
+ parent.append(el)
+ return el
+}
+function link(row,text,url,cls){
+ const a=element(row,'a',text,cls)
+ a.href=url
+ a.target='stickmanReference'
+ a.rel='noreferrer'
+ return a
+}
+for(const [key,label] of [['','全部'],...groups]){
+ const btn=element($('cats'),'button',label)
+ btn.dataset.key=key
+ btn.onclick=()=>{selected=key;render()}
+}
+function render(){
+ const root=$('results')
+ root.replaceChildren()
+ const query=$('search').value.trim().toLowerCase()
+ for(const btn of $('cats').children)btn.setAttribute('aria-pressed',btn.dataset.key===selected)
+ let total=0
+ for(const [g,name,level,what,goal] of groups){
+  if(selected && g!==selected)continue
+  const rows=records.filter(d=>d.id[0]===g && (!$('aspect').value||$('aspect').value===d.layout)
+    && (!$('length').value||($('length').value==='short')===(d.seconds<=60))
+    && [name,d.id,d.title,d.cn,d.author,d.obs,d.test].join(' ').toLowerCase().includes(query))
+  if(!rows.length)continue
+  total+=rows.length
+  const section=element(root,'section')
+  const h=element(section,'h2')
+  element(h,'span',g+' / '+level)
+  h.append(name)
+  element(section,'p',what+goal,'note')
+  const wrap=element(section,'div','','cards')
+  for(const d of rows){
+   const card=element(wrap,'article')
+   const top=element(card,'div','','meta')
+   element(top,'span',d.author+' · '+d.date)
+   const views=element(top,'span', (d.approx||(d.views/10000).toFixed(1)+' 万')+' 播放','number')
+   views.title=(d.approx||d.views.toLocaleString())+' 次播放'
+   const caption=element(card,'div')
+   const title=element(caption,'h3')
+   element(title,'span',d.id,'ref')
+   title.append(d.cn)
+   link(caption,d.title,d.url,'title')
+   element(card,'p',d.obs)
+   const test=element(card,'div','','test')
+   element(test,'b','网站要测什么')
+   test.append(d.test)
+   const bar=element(card,'div','','tools')
+   const param=d.url.includes('bilibili')?'?t='+d.start:'&t='+d.start+'s'
+   link(bar,'▶　看 '+format(d.start)+' 片段',d.url+param,'jump')
+   link(bar,'原片 '+format(d.seconds),d.url)
+   if(d.alt)link(bar,'B 站版',d.alt)
+   element(bar,'small',d.layout)
+  }
+ }
+ if(!total)element(root,'p','没有匹配的作品，试试重置筛选。')
+ $('count').textContent=total+' / '+records.length+' 条'
+}
+$('filter').oninput=render
+$('filter').onsubmit=e=>e.preventDefault()
+$('filter').onreset=()=>{selected='';setTimeout(render)}
+render()
+</script>
+</html>

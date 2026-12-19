@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>这不就是我的周二吗 · 同稿对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#87e8c7;--line:#314151;--muted:#b0c2cf}
+body{margin:0;background:#0b151e;color:#f5f7f5;font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif}
+main{max-width:1200px;margin:auto;padding:28px clamp(14px,4vw,42px) 48px}
+header,nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:20px}
+h1{font-size:clamp(25px,4vw,38px);margin:3px 0;line-height:1.3;letter-spacing:.02em}
+small,small a{color:var(--muted);font-size:13px}
+b,a,summary{color:var(--mint)}
+a{text-underline-offset:4px}small b{letter-spacing:.12em}
+section{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:clamp(18px,3vw,32px)}
+button,summary{cursor:pointer;font:inherit}
+button{background:transparent;border:1px solid var(--line);border-radius:9px;color:inherit;padding:8px 15px;transition:background .14s}
+button:hover{background:#19354a}button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:#0b211f;font-weight:650}
+video{display:block;background:#05090e;width:100%;height:min(69vh,625px);border-radius:14px;object-fit:contain}
+nav{margin-bottom:14px}
+aside{min-width:0}
+.row{justify-content:space-between;margin:10px 0}
+#marks{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+#marks button{padding:8px 3px;font-size:14px}
+time{display:block;font-size:12px;font-variant-numeric:tabular-nums;opacity:.83}
+figure{margin:16px 0 0}
+img{display:block;width:100%;height:clamp(208px,29vh,315px);object-fit:contain;background:#05090e;border-radius:10px}
+p{margin:12px 0;color:#dce6ec}
+table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+th,td{padding:11px 3px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--muted);font-weight:500}
+th:first-child,td:first-child{text-align:left}
+td a{color:inherit}
+tbody tr:last-child{color:var(--mint)}
+details{margin-top:16px}
+#note{min-height:5em}
+footer{margin-top:24px;padding-top:8px;border-top:1px solid var(--line)}
+@media(max-width:800px){main{padding-top:16px}section{display:block}video{height:min(58vh,92vw)}button{padding:7px 12px}aside{margin-top:14px}header{margin-bottom:12px}.row{margin:8px 0}table{font-size:12px}th{font-size:11px}th:nth-child(2),td:nth-child(2){display:none}}
+</style>
+<main>
+<header>
+<div><small><b>F2　/　内心独白</b>　 ·　同题实验</small><h1>这不就是我的周二吗</h1></div>
+<small>同一份中文文案　·　普通话分角色配音　·　30 秒</small>
+</header>
+<section>
+<div>
+<nav aria-label="视频版本">
+<button data-src="compare.mp4" aria-pressed="true">同步对照</button>
+<button data-src="after/runs/F2/film.mp4" aria-pressed="false">优化版</button>
+<button data-src="before/runs/F2/film.mp4" aria-pressed="false">网站首版</button>
+</nav>
+<video controls playsinline preload="metadata" poster="sample.jpg" src="compare.mp4"></video>
+<div class="row"><small>左侧首版按语句对齐，右侧为原速优化版。对照时播放右侧音轨。</small>
+<a href="after/runs/F2/film.mp4" download="这不就是我的周二吗.mp4">保存优化版 ↓</a></div>
+<details><summary>查看中文原稿与字幕</summary><p lang="zh-CN">他拽住我，说：“你被绑架了！”我吓得直哆嗦。他说：“赎金一百万！钱没到，你就一个人待在这儿。”铁门咔哒一声锁上了。他指着墙角说：“陪你的只有你自己，还有那袋薯片。”我心想：“没人打扰，还有零食！”我脱口而出：“这不就是我平时的周二晚上吗？”他问：“什么？”我赶紧改口：“救命啊！”</p>
+<a href="after/runs/F2/captions.srt" download>中文字幕 SRT</a></details>
+</div>
+<aside>
+<div class="row"><strong>按情节定位</strong><small>选一个时刻对照参考画面</small></div>
+<div id="marks"></div>
+<figure><img id="photo" alt="参考画面"><figcaption class="row"><small>Nutshell Animations · Introverts · YouTube</small>
+<a id="source" target="_blank" rel="noopener noreferrer">查看原片</a></figcaption></figure>
+<p id="note"></p>
+<small>参考短片约 14 秒。中文稿保留独处、薯片和说漏嘴的反转，用一次内心独白和一个幻想镜头把变化展开为 30 秒。参考画面只用于本地对照。 </small>
+</aside>
+</section>
+<footer>
+<table><thead><tr><th>本地网站记录</th><th>文本词元</th><th>背景来源</th><th>点击至完成</th><th>模型费估算</th></tr></thead>
+<tbody>
+<tr><td><a href="before/runs/F2/film.mp4">网站首版</a></td><td>291 入 · 160 出</td><td>原有素材</td><td>29.2 秒</td><td>¥0.000931</td></tr>
+<tr><td><a href="trial/runs/F2/film.mp4">首次优化</a></td><td>291 入 · 161 出</td><td>生成 2 张</td><td>66.4 秒</td><td>¥0.040810</td></tr>
+<tr><td><a href="revised/runs/F2/film.mp4">调整配音与动作</a></td><td>291 入 · 162 出</td><td>复用 2 张</td><td>52.9 秒</td><td>¥0.000814</td></tr>
+<tr><td><a href="after/runs/F2/film.mp4">最终版</a></td><td>291 入 · 163 出</td><td>复用 2 张</td><td>49.0 秒</td><td>¥0.000818</td></tr>
+</tbody></table>
+<p><small>四次提交使用同一份 105 字中文稿。总模型费约 ¥0.04337，按文本接口用量和每张图 ¥0.02 估算，未计本地配音和渲染算力、存储、网络，未核对账单。部分导出与离线回放同时运行。</small></p>
+</footer></main>
+<script>
+const cues=[
+ [
+  0,
+  0.81,
+  1,
+  "突然被抓",
+  "原片把两个人挤在同一画面。首版两个人站在客厅聊天。新版先给出抓住衣领、主角被拽近的全景，再切对方的脸。"
+ ],
+ [
+  3.07,
+  6.35,
+  4,
+  "开出赎金",
+  "原片用正反打反复切换强势和惊恐的表情。首版只出现钱袋。新版让主角先颤抖，接着在对方报出金额时弹出对应的数字。"
+ ],
+ [
+  7.84,
+  10.36,
+  6,
+  "铁门落锁",
+  "原片突然切远，交代一个人被关起来。新版从走廊切向空房，铁门滑入，门闩扣上。首版只看见客厅旁的木门。"
+ ],
+ [
+  12.1,
+  16.59,
+  9,
+  "发现薯片",
+  "参考在约 9.8 秒露出零食。首版把它画成了背包。新版跟着手指切到薯片特写，下一镜看主角的眼神。"
+ ],
+ [
+  17.16,
+  23.62,
+  11,
+  "不小心说漏",
+  "原片的转折只用一句话。中文稿先让眼神发亮，心声期间闭口，短暂想象自己独享零食。说出平时的习惯时，日历从对白里提取星期几。"
+ ],
+ [
+  24.88,
+  29.69,
+  13,
+  "假装害怕",
+  "原片用对方的疑惑打断主角。新版留出音乐停顿，主角捂嘴改口，抓住栏杆呼救。最后半秒的笑意是新增的小动作。"
+ ]
+]
+const v=document.querySelector('video'),nav=[...document.querySelectorAll('nav button')],marks=document.querySelector('#marks')
+let selected=-1
+function sync(i){
+ if(i===selected)return
+ selected=i
+ const [,,ref,label,note]=cues[i]
+ document.querySelector('#photo').src='evidence/'+(ref===9?'beat-098':'shot-'+String(ref).padStart(2,'0'))+'.jpg'
+ document.querySelector('#photo').alt='参考画面 · '+label
+ const a=document.querySelector('#source')
+ a.href='https://www.youtube.com/watch?v=CiBAUwfb2I8&t='+ref+'s'
+ a.textContent='原片 '+String(Math.floor(ref/60)).padStart(2,'0')+':'+String(ref%60).padStart(2,'0')+' ↗'
+ document.querySelector('#note').textContent=note
+ ;[...marks.children].forEach((btn,j)=>btn.setAttribute('aria-pressed',j===i))
+}
+cues.forEach(([start,seek,ref,label],i)=>{
+ const btn=document.createElement('button')
+ btn.innerHTML='<time>00:'+String(Math.floor(seek)).padStart(2,'0')+'</time>'+label
+ btn.onclick=()=>{v.pause();v.currentTime=seek;sync(i)}
+ marks.append(btn)
+})
+nav.forEach(b=>b.onclick=()=>{
+ if(b.getAttribute('aria-pressed')==='true')return
+ const pos=v.currentTime,playing=!v.paused
+ v.pause()
+ nav.forEach(x=>x.setAttribute('aria-pressed',x===b))
+ v.onloadedmetadata=()=>{v.currentTime=pos;if(playing)v.play().catch(()=>{})}
+ v.removeAttribute('poster')
+ v.src=b.dataset.src
+})
+v.ontimeupdate=()=>sync(cues.findLastIndex(c=>c[0]<=v.currentTime))
+sync(0)
+</script>
+</html>

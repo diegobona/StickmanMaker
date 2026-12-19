@@ -1,42 +1,54 @@
 // Read-only from the timeline. Random access (covers, scrubbing, full encodes)
 // must sample the same performance regardless of which frames were drawn first.
 const faceShapes={
+ stunned:[-.65,-.15,0,.93,0],
  focused:[.62,0,0,0,0], smile:[0,1,0,0,0], joy:[0,1,9,0,1],
  worried:[-1,-.72,0,0,0], scared:[-1,-.2,9,1,0], pain:[-1,-1,0,0,1],
  o:[-.25,0,8,.77,0], neutral:[0,0,0,0,0]
 }
 function performanceAt(m,opts){
+ // A printed portrait borrows the character's costume, never their live expression.
+ if(opts.portrait)return {look:0,down:0,tilt:0,brow:0,lift:0,blink:false,smile:1,open:0,wide:0,joy:0}
  const d=setup(),guest=!!opts.guest,prev=plan.shots[index-1]
  const cue=opts.cue??min(q.cue,q.at+D*.48)
  const local=t-cue
  const beat=(offset,length)=>sin(PI*go(local,offset,offset+length))**2
- const voice=opts.talk??(!d.duo&&q.action==='speak')
+ const inner=plan.thoughts?.some(v=>v.a<=t&&t<v.b)
+ const voice=!inner&&(opts.talk??(!d.duo&&q.action==='speak'&&(!q.mode||q.mode==='dialogue')))
  const from=d.shared&&!guest?prev.expression:'neutral'
  const target=faceShapes[m]||faceShapes.neutral
  const r=smooth(go(local,-.116,.196))
  const [brow,smile,gap,wide,joy]=target.map((x,i)=>mix((faceShapes[from]||faceShapes.neutral)[i],x,r))
  // A saccade precedes the head. Return to the listener after a reaction.
- const scan=q.action==='read'?(.7-((t*1.46)%1))*.26:0
+ const scan=q.action==='read'&&!plan.memory&&!plan.encounter&&!plan.conversation&&!plan.fixtures&&!plan.disguise&&!plan.pov?(.7-((t*1.46)%1))*.26:0
  const aimed=(opts.look??.52)+scan
  const advance=smooth(go(local,-.225,-.09))
- const finish=(!d.duo&&!q.item&&q.action==='react')?smooth(go(u,.6,.9)):0
+ const finish=(!plan.memory&&!plan.encounter&&!plan.conversation&&!plan.fixtures&&!plan.disguise&&!plan.pov&&!d.duo&&!q.item&&q.action==='react')?smooth(go(u,.6,.9)):0
  const look=cap(mix(.12,aimed,advance)*(1-finish),-1,1)
  const down=cap((opts.down||0)*advance,-.82,.82)
  const blinkPhase=guest?(t+.59)%3.19:(t+.21)%2.83
- const blink=opts.blink||blinkPhase>0&&blinkPhase<.106||m==='worried'&&local>.44&&local<.537
+ const blink=opts.blink||(!opts.holdEyes&&(blinkPhase>0&&blinkPhase<.106||m==='worried'&&local>.44&&local<.537))
  const stress=beat(-.05,.36)
  const lift=3.6*stress+(q.action==='think'?2.2:0)
  const tilt=.068*stress-.045*beat(.24,.42)+.027*look
- let open=gap
+ let open=inner?0:gap
  if(voice){
-  const word=plan.words.find(w=>t>=w.a&&t<w.b)
-  const v=word?go(t,word.a,word.b):0
+  const word=(opts.syllables||plan.words).find(w=>t>=w.a&&t<w.b)
+  const v=word?go(t,word.a,opts.syllables?min(word.a+.31,word.b):word.b):0
   open=word?8.6*abs(sin(v*PI*cap(Math.round((word.b-word.a)*4.6),1,3))):0
  }
  const stats=currentStats()
+ if(inner){
+  stats.innerFaces=(stats.innerFaces||0)+1
+  if(open>1.5)stats.thoughtMouth=(stats.thoughtMouth||0)+1
+ }
  if(!guest){stats.acting++;if(blink)stats.blinks++}
  else stats.guestFrames++
- if(voice&&open>1.5)stats.speaking++
+ if(voice&&open>1.5){
+  stats.speaking++
+  const key=guest?'guestSpeaking':'leadSpeaking'
+  stats[key]=(stats[key]||0)+1
+ }
  return {look,down,tilt,brow,lift,blink,smile,open,wide,joy}
 }
 function pairDirection(shot,d,prev){
@@ -96,8 +108,8 @@ function conversation(){
   const counter=guest&&d.table.length>0
   const x=guest?(counter?414:393):148,z=guest?1.14:1.22
   const who=guest?'guest':'lead'
-  const laughing=d.laugh===who
-  const talk=d.chorus||d.speaker===who
+  const laughing=d.laugh===who||d.laugh==='both'
+  const talk=d.chorus||d.speaker===who||d.speaker==='both'
   const v=go(t,cue+(talk?0:.19),q.end)
   const wave=sin(PI*v),nod=sin(PI*cap(v*2.6))**2
   const scared=talk&&(d.nervous||q.expression==='scared')
@@ -116,6 +128,9 @@ function conversation(){
   const folded=scared?wave:0
   const right=[36+(counter?49:64)*engage+lift*(42+15*sin(t*11)), -135-(counter?112:88)*engage-(talk?0:10*nod)-lift*139]
   limb(j,2,5,6,...tweenPoint(right,[18,-192],folded),1,60)
+  const listenItem=q.listeningItem&&who===q.recipient?q.listeningItem:''
+  if(listenItem)limb(j,2,5,6,58,-182,1,63)
+  if(talk&&q.action==='stop')limb(j,2,5,6,95,-221-12*wave,1,62)
   shadow(x,653,88,10)
   layer(x,650,0,z,()=>{
    if(guest)c.scale(-1,1)
@@ -124,6 +139,11 @@ function conversation(){
    actor(j,expression,{guest,talk:talk&&t>=cue,cue,blink:!guest&&inhale>.26,look:.72,
     down:guest?-.21:.15,angle:talk?-.047+.074*nod:.13*nod})
    if(!guest)checkFeet(0)
+   if(listenItem){
+    const [gx,gy]=measureProp(listenItem).grip
+    artProp(listenItem,j[6][0]-gx,j[6][1]-gy)
+    handFront(j[6])
+   }
    if(talk&&engage>.14){
     const [hx,hy]=j[6]
     line([hx-5,hy+1,hx+9,hy-3],6)
@@ -180,6 +200,9 @@ function shotCamera(d,shot){
    sprout:[2.29,d.planter-12,391],scroll:[2.22,234,346]}
   return cameras[d.insert]
  }
+ if(shot.kind==='control'&&d.view==='near')return [1.22,268,446]
+ if(d.view==='exchange')return [1.09,270,407]
+ if(d.view==='door')return [1,270,405]
  if(d.view==='laugh')return [1.82,d.laugh==='guest'?364:179,d.seated?422:354]
  if(d.view==='two-shot')return [1.18,270,347]
  if(d.view==='pair')return [1.08,270,403]

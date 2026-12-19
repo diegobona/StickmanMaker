@@ -5,7 +5,7 @@ import { bindEnvironment, localPreview } from '../commerce/worker.ts'
 import { availableCredits } from '../commerce/tasks.ts'
 import { fromRow, latestCast, saveCast } from './cast.ts'
 import { create } from './create.ts'
-import { prepareScenes, type ImageEnv } from './backdrops.ts'
+import { prepareScenes, publishScenes, type ImageEnv } from './backdrops.ts'
 import { requestPlan, type DirectorEnv } from './director.ts'
 
 type BlobData = {
@@ -443,9 +443,13 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
       sources=await prepareScenes({db,bucket,owner,id,attempt,call,
         env:job.charge?env:{}}).catch(()=>undefined)
       await checkpoint('animation')
-      const report = (await (await call('render', 'POST')).json()) as { frames: number; seconds: number }
+      const report = (await (await call('render', 'POST')).json()) as { frames: number; seconds: number; motion?:{backgrounds?:string[]} }
       if (report.frames !== 900 || report.seconds !== 30) throw Error('qc')
       await checkpoint('saving')
+      if(job.charge && sources && Array.isArray(report.motion?.backgrounds)){
+        await publishScenes({db,bucket,owner,id,attempt,call,env},sources,report.motion.backgrounds)
+          .catch(()=>console.warn('Optional scene library update failed'))
+      }
       for (const name of formats.keys()) await storeFile(name)
       await checkpoint('verifying', undefined, attempt)
       pending.length = 0

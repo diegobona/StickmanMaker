@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>盐呢 · 同稿对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#87e8c7;--line:#314151;--muted:#b0c2cf}
+body{margin:0;background:#0b151e;color:#f5f7f5;font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif}
+main{max-width:1200px;margin:auto;padding:28px clamp(14px,4vw,42px) 48px}
+header,nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:20px}
+h1{font-size:clamp(25px,4vw,38px);margin:3px 0;line-height:1.3;letter-spacing:.02em}
+small,small a{color:var(--muted);font-size:13px}
+b,a,summary{color:var(--mint)}
+a{text-underline-offset:4px}small b{letter-spacing:.12em}
+section{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:clamp(18px,3vw,32px)}
+button,summary{cursor:pointer;font:inherit}
+button{background:transparent;border:1px solid var(--line);border-radius:9px;color:inherit;padding:8px 15px;transition:background .14s}
+button:hover{background:#19354a}button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:#0b211f;font-weight:650}
+video{display:block;background:#05090e;width:100%;height:min(69vh,625px);border-radius:14px;object-fit:contain}
+nav{margin-bottom:14px}
+aside{min-width:0}
+.row{justify-content:space-between;margin:10px 0}
+#marks{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+#marks button{padding:8px 3px;font-size:14px}
+time{display:block;font-size:12px;font-variant-numeric:tabular-nums;opacity:.83}
+figure{margin:16px 0 0}
+img{display:block;width:100%;height:clamp(202px,28vh,310px);object-fit:contain;background:white;border-radius:10px}
+p{margin:12px 0;color:#dce6ec}
+table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+th,td{padding:11px 3px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--muted);font-weight:500}
+th:first-child,td:first-child{text-align:left}
+td a{color:inherit}
+tbody tr:last-child{color:var(--mint)}
+details{margin-top:16px}
+#note{min-height:5em}
+footer{margin-top:24px;padding-top:8px;border-top:1px solid var(--line)}
+@media(max-width:800px){main{padding-top:16px}section{display:block}video{height:min(58vh,92vw)}button{padding:7px 12px}aside{margin-top:14px}header{margin-bottom:12px}.row{margin:8px 0}table{font-size:12px}th{font-size:11px}th:nth-child(2),td:nth-child(2){display:none}}
+</style>
+<main>
+<header>
+<div><small><b>C2　/　双人对话</b>　 ·　同题实验</small><h1>盐呢？</h1></div>
+<small>同一份中文文案　·　普通话分角色配音　·　30 秒</small>
+</header>
+<section>
+<div>
+<nav aria-label="视频版本">
+<button data-src="compare.mp4" aria-pressed="true">同步对照</button>
+<button data-src="after/runs/C2/film.mp4" aria-pressed="false">优化版</button>
+<button data-src="before/runs/C2/film.mp4" aria-pressed="false">网站首版</button>
+</nav>
+<video controls playsinline preload="metadata" poster="sample.jpg" src="compare.mp4"></video>
+<div class="row"><small>左侧首版按语句对齐，右侧为原速优化版。对照时播放右侧音轨。</small>
+<a href="after/runs/C2/film.mp4" download="盐呢.mp4">保存优化版 ↓</a></div>
+<details><summary>查看中文原稿与字幕</summary><p lang="zh-CN">那天，我穷得连晚饭都吃不起了。朋友坐进汤锅，递给我一瓶盐。他说：“少放点，我怕咸。”我正抹眼泪，手机突然响了：“您的账户有两百四十四美元，二十七美分。”我扔下盐瓶，伸手去拉他：“快出来！咱俩去吃火锅！”他刚爬到一半，手机又补了两个字：“欠款。”我们对视了几秒。他默默坐回锅里，问我：“盐呢？”</p>
+<a href="after/runs/C2/captions.srt" download>中文字幕 SRT</a></details>
+</div>
+<aside>
+<div class="row"><strong>按情节定位</strong><small>选一个时刻对照参考画面</small></div>
+<div id="marks"></div>
+<figure><img id="photo" alt="参考画面"><figcaption class="row"><small>Nutshell Animations · POV: You’re Poor · YouTube</small>
+<a id="source" target="_blank" rel="noopener noreferrer">查看原片</a></figcaption></figure>
+<p id="note"></p>
+<small>参考原片约 13 秒。中文版补了空钱包和两人的对话，保留原片的分段播报。下方数据含三次成功出片，另有三次校验失败和一次文本排查。参考图仅供本地评测。 </small>
+</aside>
+</section>
+<footer>
+<table><thead><tr><th>本地网站记录</th><th>文本词元</th><th>厨房背景</th><th>点击至完成</th><th>模型费估算</th></tr></thead>
+<tbody>
+<tr><td><a href="before/runs/C2/film.mp4">网站首版</a></td><td>306 入 · 188 出</td><td>无调用</td><td>31.5 秒</td><td>¥0.001058</td></tr>
+<tr><td><a href="trial/runs/C2/film.mp4">双人动作版</a></td><td>306 入 · 188 出</td><td>新图</td><td>64.3 秒</td><td>¥0.020933</td></tr>
+<tr><td><a href="after/runs/C2/film.mp4">最终版</a></td><td>306 入 · 188 出</td><td>复用</td><td>40.0 秒</td><td>¥0.000933</td></tr>
+</tbody></table>
+<p><small>按接口用量和每次生图 ¥0.02 估算，三次出片与四次排查合计约 ¥0.02598。未计本地配音、渲染、存储和带宽。</small></p>
+</footer></main>
+<script>
+const cues=[
+ [
+  0,
+  4.96,
+  1,
+  "递盐瓶",
+  "参考开场已经有人坐在锅里。中文版从空钱包讲起。原引擎把汤锅画成花盆，两人都站着。新版让锅沿挡住身体，两人递接盐瓶。"
+ ],
+ [
+  6.3,
+  8.7,
+  3,
+  "擦眼泪",
+  "原片里一只手拿调料，一只手抹眼泪。首版出现了手机。新版用另一只手擦泪，镜头贴近脸，盐粒继续落下。"
+ ],
+ [
+  10,
+  14.49,
+  5,
+  "听到金额",
+  "原片分段报出美元和美分。首版只出现一枚金币。新版按语音位置逐步显示完整金额，先不说这笔钱是什么。"
+ ],
+ [
+  15.1,
+  17.84,
+  7,
+  "快出来",
+  "原片在听到数字后马上拉人出锅。首版主角朝空处伸手。新版让盐瓶落在桌面，两人抓住彼此的手，一只脚跨过锅沿。"
+ ],
+ [
+  21.68,
+  23.9,
+  8,
+  "最后两个字",
+  "原片后半句才说明这笔钱是债务。首版只剩一张脸。新版由手机播报，数字变红，音乐压低，双方停住后互看。"
+ ],
+ [
+  26.47,
+  28.79,
+  12,
+  "又坐回去",
+  "原片用继续调味收尾。首版又回到了花盆。中文版让朋友指着之前掉落的盐瓶，问出最后一句话。"
+ ]
+]
+const v=document.querySelector('video'),nav=[...document.querySelectorAll('nav button')],marks=document.querySelector('#marks')
+let selected=-1
+function sync(i){
+ if(i===selected)return
+ selected=i
+ const [,,ref,label,note]=cues[i]
+ document.querySelector('#photo').src='evidence/shot-'+ref+'.jpg'
+ document.querySelector('#photo').alt='参考画面 · '+label
+ const a=document.querySelector('#source')
+ a.href='https://www.youtube.com/watch?v=zUcd5JPO6hw&t='+ref+'s'
+ a.textContent='原片 00:'+String(ref).padStart(2,'0')+' ↗'
+ document.querySelector('#note').textContent=note
+ ;[...marks.children].forEach((btn,j)=>btn.setAttribute('aria-pressed',j===i))
+}
+cues.forEach(([start,seek,ref,label],i)=>{
+ const btn=document.createElement('button')
+ btn.innerHTML='<time>00:'+String(Math.round(start)).padStart(2,'0')+'</time>'+label
+ btn.onclick=()=>{v.pause();v.currentTime=seek;sync(i)}
+ marks.append(btn)
+})
+nav.forEach(b=>b.onclick=()=>{
+ if(b.getAttribute('aria-pressed')==='true')return
+ const pos=v.currentTime,playing=!v.paused
+ v.pause()
+ nav.forEach(x=>x.setAttribute('aria-pressed',x===b))
+ v.onloadedmetadata=()=>{v.currentTime=pos;if(playing)v.play().catch(()=>{})}
+ v.removeAttribute('poster')
+ v.src=b.dataset.src
+})
+v.ontimeupdate=()=>sync(cues.findLastIndex(c=>c[0]<=v.currentTime))
+sync(0)
+</script>
+</html>

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一颗蛋孵出了一大家子 · 同稿对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#87e8c7;--line:#314151;--muted:#b0c2cf}
+body{margin:0;background:#0b151e;color:#f5f7f5;font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif}
+main{max-width:1200px;margin:auto;padding:28px clamp(14px,4vw,42px) 48px}
+header,nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:20px}
+h1{font-size:clamp(25px,4vw,38px);margin:3px 0;line-height:1.3;letter-spacing:.02em}
+small,small a{color:var(--muted);font-size:13px}
+b,a,summary{color:var(--mint)}
+a{text-underline-offset:4px}small b{letter-spacing:.12em}
+section{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:clamp(18px,3vw,32px)}
+button,summary{cursor:pointer;font:inherit}
+button{background:transparent;border:1px solid var(--line);border-radius:9px;color:inherit;padding:8px 15px;transition:background .14s}
+button:hover{background:#19354a}button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:#0b211f;font-weight:650}
+video{display:block;background:#05090e;width:100%;height:min(69vh,625px);border-radius:14px;object-fit:contain}
+nav{margin-bottom:14px}
+aside{min-width:0}
+.row{justify-content:space-between;margin:10px 0}
+#marks{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+#marks button{padding:8px 3px;font-size:14px}
+time{display:block;font-size:12px;font-variant-numeric:tabular-nums;opacity:.83}
+figure{margin:16px 0 0}
+img{display:block;width:100%;height:clamp(208px,29vh,315px);object-fit:contain;background:#05090e;border-radius:10px}
+p{margin:12px 0;color:#dce6ec}
+table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+th,td{padding:11px 3px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--muted);font-weight:500}
+th:first-child,td:first-child{text-align:left}
+td a{color:inherit}
+tbody tr:last-child{color:var(--mint)}
+details{margin-top:16px}
+#note{min-height:5em}
+footer{margin-top:24px;padding-top:8px;border-top:1px solid var(--line)}
+@media(max-width:800px){main{padding-top:16px}section{display:block}video{height:min(58vh,92vw)}button{padding:7px 12px}aside{margin-top:14px}header{margin-bottom:12px}.row{margin:8px 0}table{font-size:12px}th{font-size:11px}th:nth-child(2),td:nth-child(2){display:none}}
+@media(max-width:490px){nav{display:grid;grid-template-columns:repeat(2,1fr)}nav button{padding:7px 5px}}</style>
+<main>
+<header>
+<div><small><b>G2　/　无对白动作 · 中文改编</b>　 ·　同题实验</small><h1>一颗蛋孵出了一大家子</h1></div>
+<small>同一份中文文案　·　主角用普通话讲述　·　30 秒</small>
+</header>
+<section>
+<div>
+<nav aria-label="视频版本">
+<button data-src="compare.mp4" aria-pressed="true">同步对照</button>
+<button data-src="after/runs/G2/film.mp4" aria-pressed="false">优化版</button>
+<button data-src="before/runs/G2/film.mp4" aria-pressed="false">网站首版</button>
+<button data-src="action/film.mp4" aria-pressed="false">纯动作版</button></nav>
+<video controls playsinline preload="metadata" poster="sample.jpg" src="compare.mp4"></video>
+<div class="row"><small>左侧首版按语句对齐，右侧为原速优化版。对照时播放右侧音轨。</small>
+<a href="after/runs/G2/film.mp4" download="一颗蛋孵出了一大家子.mp4">保存优化版 ↓</a></div>
+<details><summary>查看中文原稿与字幕</summary><p lang="zh-CN">一支画笔在农场画了颗比我还高的蛋。我敲了敲，蛋壳裂开了。里面居然还有一颗蛋！我又剥了一层，又一层，满地都是蛋壳。最后，只剩手心里这颗小不点。小鸡探出头。我摸摸它，它亲了我一下。身后，所有蛋壳都冒出了小鸡。我低声说：“我可不是你们的妈妈！”它们全扑了上来。</p>
+<a href="after/runs/G2/captions.srt" download>中文字幕 SRT</a></details>
+</div>
+<aside>
+<div class="row"><strong>按情节定位</strong><small>选一个时刻对照参考画面</small></div>
+<div id="marks"></div>
+<figure><img id="photo" alt="参考画面"><figcaption class="row"><small>Alan Becker · Egg · YouTube</small>
+<a id="source" target="_blank" rel="noopener noreferrer">查看原片</a></figcaption></figure>
+<p id="note"></p>
+<small>原片约 33 秒。中文版用网站的红帽主角和春日农场背景表现连续开壳。纯动作版关闭了文字和人声，可单独检查动作是否清楚。原片画面仅供本地对照。 </small>
+</aside>
+</section>
+<footer>
+<table><thead><tr><th>本地网站记录</th><th>文本词元</th><th>背景来源</th><th>点击至完成</th><th>模型费估算</th></tr></thead>
+<tbody>
+<tr><td><a href="before/runs/G2/film.mp4">网站首版</a></td><td>277 入 · 151 出</td><td>原有素材</td><td>35.6 秒</td><td>¥0.000881</td></tr>
+<tr><td><a href="trial/runs/G2/film.mp4">首次优化</a></td><td>277 入 · 149 出</td><td>备用背景</td><td>107.9 秒</td><td>¥0.020748</td></tr>
+<tr><td><a href="revised/runs/G2/film.mp4">接入农场</a></td><td>277 入 · 146 出</td><td>复用 1 张</td><td>52.8 秒</td><td>¥0.000736</td></tr>
+<tr><td><a href="after/runs/G2/film.mp4">最终版</a></td><td>277 入 · 148 出</td><td>复用 1 张</td><td>54.6 秒</td><td>¥0.000744</td></tr>
+</tbody></table>
+<p><small>四次网站提交使用同一份 108 字中文稿。首次优化已生成并缓存 1 张农场图，渲染服务未更新场景清单，当次用了备用背景。后两次复用同一张农场图。纯动作版从最终版存档在本地单独导出，无需额外模型调用。总模型费约 ¥0.02311，按文本接口用量和每张图 ¥0.02 估算，未计本地配音和渲染算力、存储、网络，未核对账单。部分导出与离线回放同时运行。</small></p>
+</footer></main>
+<script>
+const cues=[
+ [
+  0,
+  3.48,
+  2,
+  "画出巨蛋",
+  "原片开场，一支笔在空白画布上画出巨蛋。首版在客厅的桌上放了一颗小蛋。现在笔尖经过的地方留下轮廓，最后填上斑点和颜色，体积比主角还大。"
+ ],
+ [
+  3.88,
+  5.22,
+  5,
+  "敲出裂纹",
+  "原片里主角敲蛋后出现裂纹。首版鸡蛋几乎没变化。现在手和敲击声同拍，裂纹沿壳面扩展，两半沿同一条裂缝分开。"
+ ],
+ [
+  5.4,
+  11.44,
+  15,
+  "层层开壳",
+  "原片中每剥开一层，里面还有一颗更小的蛋。首版没有碎壳。现在连续剥开三层，地面留下六片壳，手里只剩最小的那颗。"
+ ],
+ [
+  13.14,
+  18.99,
+  23,
+  "掌心孵化",
+  "原片推近，主角摸了摸刚出壳的小鸡。首版画面里一直没有小鸡。新镜头里小鸡先探头，红帽子伸手轻抚，小鸡侧过脸贴到他的脸颊。"
+ ],
+ [
+  19.81,
+  22.68,
+  27,
+  "身后动静",
+  "原片一拉远，主角身后全是雏鸟。新版也先让他回头，再让六只小鸡从原先的壳里接连冒出来。首版只给了主角一个近景。"
+ ],
+ [
+  24.48,
+  27.73,
+  30,
+  "一拥而上",
+  "首版误加了一位对话者。新版由红帽子自己说“我可不是你们的妈妈”，小鸡们随后扑了上去。原片停在烟尘中，中文版让主角和最小的小鸡探出头，再相视一笑。"
+ ]
+]
+const v=document.querySelector('video'),nav=[...document.querySelectorAll('nav button')],marks=document.querySelector('#marks')
+let selected=-1
+function sync(i){
+ if(i===selected)return
+ selected=i
+ const [,,ref,label,note]=cues[i]
+ document.querySelector('#photo').src='evidence/'+('shot-'+String(ref).padStart(2,'0'))+'.jpg'
+ document.querySelector('#photo').alt='参考画面 · '+label
+ const a=document.querySelector('#source')
+ a.href='https://www.youtube.com/watch?v=XyRFmWZuimk&t='+ref+'s'
+ a.textContent='原片 '+String(Math.floor(ref/60)).padStart(2,'0')+':'+String(ref%60).padStart(2,'0')+' ↗'
+ document.querySelector('#note').textContent=note
+ ;[...marks.children].forEach((btn,j)=>btn.setAttribute('aria-pressed',j===i))
+}
+cues.forEach(([start,seek,ref,label],i)=>{
+ const btn=document.createElement('button')
+ btn.innerHTML='<time>00:'+String(Math.floor(seek)).padStart(2,'0')+'</time>'+label
+ btn.onclick=()=>{v.pause();v.currentTime=seek;sync(i)}
+ marks.append(btn)
+})
+nav.forEach(b=>b.onclick=()=>{
+ if(b.getAttribute('aria-pressed')==='true')return
+ const pos=v.currentTime,playing=!v.paused
+ v.pause()
+ nav.forEach(x=>x.setAttribute('aria-pressed',x===b))
+ v.onloadedmetadata=()=>{v.currentTime=pos;if(playing)v.play().catch(()=>{})}
+ v.removeAttribute('poster')
+ v.src=b.dataset.src
+})
+v.ontimeupdate=()=>sync(cues.findLastIndex(c=>c[0]<=v.currentTime))
+sync(0)
+</script>
+</html>

@@ -13,13 +13,22 @@ function actorRim(j){
  for(const i of [4,6])circ(...j[i],7.5,color)
 }
 function head(x,y,ang,m,opts={}){
- const {hat,glasses}=costume(opts.guest)
+ if(opts.covered)return
+ const {hat,glasses}=opts.profile||costume(opts.guest)
  const [cloth,shade]=accent(opts.guest)
  const face=performanceAt(m,opts)
  layer(x,y,ang+face.tilt,1,()=>{
+  const moveHat=()=>{
+   c.save()
+   if(opts.reverseCap)c.scale(-1,1)
+   if(opts.hatLift)c.translate(-.16*opts.hatLift,-opts.hatLift)
+  }
+  moveHat()
   if(hat==='cap')path([-41,-15,-83,-21,'q',-91,-24,-79,-30,-30,-39],shade,ink,5)
+  c.restore()
   circ(0,0,46,white,ink,5.5)
   path([-44,-6,'q',-35,39,16,41,'q',-11,53,-33,31,'q',-47,17,-44,-6],'#f2d8b6',null)
+  moveHat()
   if(hat==='cap'){
    path([-48,-13,'c',-50,-67,17,-79,41,-27,'q',-1,-32,-48,-13],cloth,ink,5)
    path([-45,-19,'q',-44,-46,-19,-53,'q',-37,-38,-27,-24],shade,null)
@@ -36,11 +45,26 @@ function head(x,y,ang,m,opts={}){
     line([-27,-22,-20,-22],2,shade)
    })
   }
+  c.restore()
+  if(opts.profile?.hair==='part'){
+   path([-45,-1,'q',-56,-46,-17,-49,'q',-6,-62,17,-49,'q',29,-54,39,-54,
+    'q',36,-49,33,-44,'q',51,-36,46,-5,33,-19,22,-30,'q',-8,-17,-32,-25,-41,-1],
+     '#33425e',ink,3.8)
+   line([-34,-36,'q',-16,-44,1,-41],3,'#71829d')
+   line([-41,-19,-39,-6],5,'#46567b')
+  }
+  if(opts.profile?.flower)memoryBlossom(-34,-38,1.09)
   const {look,down,brow,blink,smile,open,wide,joy}=face
   const center=look*(glasses?13:16),ey=down*8+1
   for(const i of [-1,1]){
    const ex=center+i*15,dy=ey+i*.45
    circ(ex+i*4,dy+12,6,'#ffac91',null,0,3)
+   if(opts.tears)fade(opts.tears,()=>{
+    const x=ex+3*i,y=dy+7+(glasses?4:0),drip=(t*1.62+i*.17)%1
+    line([x,y,x+i*1.2,y+14],6,'#73d5ff')
+    line([x-1,y,x-1,y+9],1.6,white)
+    fade(1-drip**4,()=>circ(x+2*i,y+13+drip**2*28,3.5,'#76dfff','#276496',1.3,5))
+   })
    if(glasses){
     circ(ex,dy,12.6,'#c2edfc75',ink,3,11.3)
     line([ex-8,dy-4,ex-5,dy-7],2,white)
@@ -53,12 +77,20 @@ function head(x,y,ang,m,opts={}){
     circ(px,py,4.1-.45*wide,ink,null,0,6.1-2*wide)
     circ(px+1.1,py-2,1.18,white)
    }
+   if(opts.sparkle&&!blink){
+    circ(ex,dy,8.1,ink)
+    spark(ex,dy,7+sin(t*9),lemon,.12)
+   }
    const by=dy-(glasses?14:10)-wide*3-face.lift*(i===-1?1:.62)
    line([ex-i*5,by+brow*3,'q',ex,by-1.4,ex+i*6,by-brow*3],2.7)
   }
   if(glasses)line([center-2,ey,center+2,ey],3)
   const my=ey+18,l=6.6+abs(smile)*3.4-2.6*wide
-  if(open>1.5){
+  if(opts.alarm&&open>1.5){
+   const width=5.7+open*.52
+   circ(center,my,width,ink,ink,1.4,1+open*.89)
+   if(open>5.2)line([center-width*.53,my+open*.49,'q',center,my+open*.25,center+width*.53,my+open*.49],2.4,pink)
+  }else if(open>1.5){
    path([center-l,my-smile*2,'q',center,my+smile,center+l,my-smile*2,
     'q',center,my+open*1.75+smile*4,center-l,my-smile*2],ink,ink,2.6)
    if(open>6)line([center-2,my+open*.56,center+2,my+open*.56],2.6,pink)

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Stickman Studio · 网站首版试片</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#10171c;--card:#1b262e;--text:#f5f6f1;--muted:#b0c2ca;--line:#34414a;--green:#93e3bd;--yellow:#ffd18a;--ink:#0b1b18}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1440px;margin:auto;padding:25px 32px}
+a{color:var(--green);text-underline-offset:4px;text-decoration-color:#487763} a:hover{text-decoration-color:currentColor}
+h1,h2,p{margin:0}h1{font-size:27px;font-weight:700}h2{font-size:24px;line-height:1.36}
+h3{font-size:15px;letter-spacing:.05em;margin:0 0 6px;font-weight:600}
+header,.row,.controls,.tabs,.stat,.downloads{display:flex;align-items:center;gap:14px}
+header{justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
+small,footer,.dim{color:var(--muted);font-size:13px}
+.top{color:var(--green);font-size:12px;font-weight:700;letter-spacing:.14em}
+.stat{display:grid;grid-template-columns:repeat(4,auto);gap:clamp(12px,3vw,46px)}
+.stat b{display:block;font-size:20px}
+.tabs{flex-wrap:wrap;margin-bottom:21px;gap:7px}
+button,select{font:inherit;font-size:14px;color:var(--text);border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--green)}
+button[aria-pressed=true]{color:var(--ink);background:var(--green);border-color:var(--green)}
+button:disabled{cursor:default;opacity:.46}
+.grid{display:grid;grid-template-columns:clamp(265px,22vw,328px) clamp(280px,calc((100vh - 255px) * .5625),425px) minmax(288px,1fr);gap:clamp(14px,2.1vw,30px);align-items:start}
+#list{max-height:max(560px,calc(100vh - 230px));overflow-y:auto;scrollbar-color:#465760 transparent}
+.item{display:grid;grid-template-columns:39px minmax(0,1fr) auto;align-items:center;width:calc(100% - 6px);gap:10px;padding:8px 10px;margin-bottom:6px;text-align:left;background:transparent;border-radius:9px;border-color:transparent}
+.item[aria-current=true]{background:#203a36;border-color:#539c81}
+.item img{border-radius:5px;object-fit:cover;width:39px;height:62px}
+.item b{display:block;color:white;font-size:15px;overflow-wrap:anywhere}
+.item small{font-size:12px;white-space:normal}
+.item .duration{text-align:right;font-size:13px}
+.item .duration small{display:block}
+#watch{min-width:0}
+video,.empty{display:block;width:100%;aspect-ratio:9/16;background:black;border-radius:12px;object-fit:contain}
+.empty{padding:32px;color:var(--yellow)}
+.controls{margin-top:12px;justify-content:space-between;font-size:13px;gap:4px}
+.controls label{display:flex;align-items:center;gap:3px}
+input{accent-color:var(--green)}
+#caption{margin-top:4px}
+#detail{min-width:0}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+.facts>div{padding:11px 14px;background:var(--card);border-radius:9px;min-width:0}
+.facts b{display:block;font-size:20px;overflow-wrap:anywhere}
+.facts small{display:block}
+.insight{background:#352e25;color:#ffe2b7;padding:13px 15px;border-radius:9px;margin:12px 0}
+.insight h3{color:var(--yellow);font-size:13px}
+#script{font-size:15px;color:#dce7ea;line-height:1.65}
+.downloads{flex-wrap:wrap;gap:6px 16px;margin-top:13px;font-size:14px}
+details{font-size:14px;margin:12px 0;color:#ccd8df}
+summary{cursor:pointer;color:var(--green)}
+details img{width:100%;margin-top:10px}
+footer{border-top:1px solid var(--line);padding:13px 0 24px;margin-top:18px;line-height:1.85}
+@media(max-width:990px){main{padding:16px}.grid{grid-template-columns:minmax(255px,36%) 1fr}#list{grid-column:span 2;grid-row:2;display:grid;grid-template-columns:repeat(2,1fr);max-height:none}.stat{gap:20px}.tabs{margin-bottom:15px}}
+@media(max-width:640px){.grid{display:flex;flex-direction:column;align-items:stretch}#watch{order:1;width:min(100%,325px);margin:auto}#detail{order:2}#list{order:3;display:block}.stat{grid-template-columns:1fr 1fr;gap:5px 26px;width:100%}h1{font-size:23px}.stat b{font-size:18px}.tabs button{padding:5px 9px}#script{font-size:14px}}
+</style>
+<main>
+<header><div><div class="top">STICKMAN STUDIO　 /　 C12</div>
+<h1>网站首版试片</h1><small>2026.12.19　·　同一引擎与角色　·　每条只提交一次</small></div>
+<div class="stat" id="stats"></div></header>
+<nav class="tabs" id="tabs" aria-label="选择类型"></nav>
+<div class="grid">
+<nav id="list" aria-label="播放列表"></nav>
+<section id="watch"><div id="stage"></div><div class="controls"><button id="prev">上一条</button><label><input type="checkbox" id="auto" checked>连播</label><button id="next">下一条</button></div></section>
+<article id="detail"></article>
+</div>
+<footer><div class="downloads"><a href="first-pass.mp4">按顺序播放合集 MP4</a><a href="costs.csv">逐条费用表 CSV</a><a href="README.md">测试说明</a><a href="../formats/index.html">C11 参考库</a><a href="https://api-docs.deepseek.com/zh-cn/quick_start/pricing/" target="_blank" rel="noreferrer">DeepSeek 计价依据</a></div>
+<p>耗时从点击生成到页面显示结果，包含排队、渲染和页面轮询。费用仅计本轮外部模型。DeepSeek 按返回的用量估算，分镜校验不通过时仍计费。未计本地算力、网络、已有素材和未来云端支出。</p>
+<p>单一英文音色 Heart。双人场景共用同一个声音。网站强制配音，G 组保留动作描述被朗读的实际结果。动画效果为分镜抽检记录，播放器可直接核对首版原片。</p></footer>
+</main>
+<script>
+const data=__RESULTS__
+const $=id=>document.getElementById(id)
+function add(p,t,v,cls){
+ const el=document.createElement(t)
+ if(v!==undefined)el.textContent=v
+ if(cls)el.className=cls
+ p.append(el)
+ return el
+}
+function link(p,v,url){
+ const a=add(p,'a',v)
+ a.href=url
+ return a
+}
+const money=x=>x==null?'待核实':'¥'+x.toFixed(5)
+const {rows,stats}=data
+const ready=rows.filter(i=>i.ready)
+const summary=[['首版出片',ready.length+' / '+rows.length],['出片平均耗时',stats.readyMean.toFixed(1)+' 秒'],['含失败模型费估算',money(stats.total)],['本地分镜回退',stats.fallback+' 条']]
+for(const [label,value] of summary){
+ const item=add($('stats'),'div')
+ add(item,'small',label)
+ add(item,'b',value)
+}
+let current=rows.find(x=>x.id===location.hash.slice(1))||rows[0],filter=''
+const visible=()=>rows.filter(x=>!filter||filter===x.group)
+for(const name of ['',...new Set(rows.map(r=>r.group))]){
+ const btn=add($('tabs'),'button',name||'全部')
+ btn.dataset.group=name
+ btn.onclick=()=>{filter=name;openFilm(visible()[0],false)}
+}
+function openFilm(r,play){
+ current=r
+ const root='runs/'+r.id+'/'
+ const items=visible()
+ const pos=items.indexOf(r)
+ document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.group===filter))
+ $('prev').disabled=pos===0
+ $('next').disabled=pos===items.length-1
+ const list=$('list'),y=list.scrollTop
+ list.replaceChildren()
+ for(const row of items){
+  const b=add(list,'button',undefined,'item')
+  b.setAttribute('aria-current',r===row)
+  b.onclick=()=>openFilm(row,true)
+  if(row.ready){ const img=add(b,'img');img.src='runs/'+row.id+'/cover.jpg';img.alt='' }
+  else add(b,'small','失败')
+  const desc=add(b,'div')
+  add(desc,'small',row.id+'　'+row.group)
+  add(desc,'b',row.title)
+  const metric=add(b,'div',row.elapsed.toFixed(1)+'s','duration')
+  add(metric,'small',money(row.cost))
+ }
+ list.scrollTop=y
+ const active=list.querySelector('[aria-current=true]')
+ if(list.scrollHeight>list.clientHeight){
+  const dy=active.getBoundingClientRect().top-list.getBoundingClientRect().top
+  if(dy<0||dy+active.offsetHeight>list.clientHeight)list.scrollTop+=dy-list.clientHeight*.4
+ }
+ $('stage').replaceChildren()
+ if(r.ready){
+  const v=add($('stage'),'video')
+  v.poster=root+'cover.jpg';v.controls=true;v.playsInline=true;v.preload='metadata';v.src=root+'film.mp4'
+  v.onended=()=>{const next=items.slice(pos+1).find(i=>i.ready);if($('auto').checked&&next)openFilm(next,true)}
+  if(play)v.play().catch(()=>{})
+ }else add($('stage'),'p','首次提交失败　'+r.error,'empty')
+ const d=$('detail')
+ d.replaceChildren()
+ add(d,'div',r.id+'　 /　'+r.group,'top')
+ add(d,'h2',r.title)
+ add(d,'p',r.start+' 提交　·　'+r.shots+' 镜　·　'+r.spent+' 秒测试额度','dim')
+ const facts=add(d,'div',undefined,'facts')
+ for(const [k,v] of [['网站用时',r.elapsed.toFixed(2)+' 秒'],['模型费估算',money(r.cost)],['实际分镜',r.plan],['新生图请求',r.pictures+' 次']]){
+  const el=add(facts,'div');add(el,'small',k);add(el,'b',v)
+ }
+ const n=add(d,'div',undefined,'insight')
+ add(n,'h3','首版观察')
+ add(n,'p',r.note)
+ add(d,'h3','提交的英文文案')
+ add(d,'p',r.script).id='script'
+ const a=add(d,'div',undefined,'downloads')
+ if(r.ready){
+  for(const [name,file] of [['原片 MP4','film.mp4'],['字幕 SRT','captions.srt'],['网站截图','site.jpg'],['质检记录','report.json']])link(a,name,root+file)
+  const detail=add(d,'details')
+  add(detail,'summary','展开分镜缩略图')
+  const im=add(detail,'img');im.src=root+'shots.jpg';im.alt='每个镜头的代表帧'
+ }else link(a,'查看网站失败截图',root+'site.jpg')
+ const u=r.usage
+ const detail=add(d,'details')
+ add(detail,'summary','展开用量与过程记录')
+ add(detail,'p','DeepSeek Flash　输入 '+(u.input??'未知')+'，其中缓存命中 '+(u.hit??0)+'，输出 '+(u.output??'未知')+' token。')
+ add(detail,'p','分镜 '+money(r.text)+'，生图 '+money(r.images)+'。'+(r.reason?'分镜记录 '+r.reason+'。':'')+'网站队列执行 '+r.tries+' 次。')
+ if(r.ready)add(detail,'p','场景素材　'+(r.scenes.map(s=>s.plate+' ('+s.source+')').join('、')||'内置布景'))
+ add(detail,'p',r.events.map(e=>e[1]+' '+e[0].toFixed(1)+'s').join(' → '))
+}
+function move(n){let a=visible();let r=a[a.indexOf(current)+n];if(r)openFilm(r,true)}
+$('prev').onclick=()=>move(-1)
+$('next').onclick=()=>move(1)
+openFilm(current,false)
+</script></html>

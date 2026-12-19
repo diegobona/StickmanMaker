@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>再歪一点点 · 同稿对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#87e8c7;--line:#314151;--muted:#b0c2cf}
+body{margin:0;background:#0b151e;color:#f5f7f5;font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif}
+main{max-width:1200px;margin:auto;padding:28px clamp(14px,4vw,42px) 48px}
+header,nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:20px}
+h1{font-size:clamp(25px,4vw,38px);margin:3px 0;line-height:1.3;letter-spacing:.02em}
+small,small a{color:var(--muted);font-size:13px}
+b,a,summary{color:var(--mint)}
+a{text-underline-offset:4px}small b{letter-spacing:.12em}
+section{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:clamp(18px,3vw,32px)}
+button,summary{cursor:pointer;font:inherit}
+button{background:transparent;border:1px solid var(--line);border-radius:9px;color:inherit;padding:8px 15px;transition:background .14s}
+button:hover{background:#19354a}button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:#0b211f;font-weight:650}
+video{display:block;background:#05090e;width:100%;height:min(69vh,625px);border-radius:14px;object-fit:contain}
+nav{margin-bottom:14px}
+aside{min-width:0}
+.row{justify-content:space-between;margin:10px 0}
+#marks{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+#marks button{padding:8px 3px;font-size:14px}
+time{display:block;font-size:12px;font-variant-numeric:tabular-nums;opacity:.83}
+figure{margin:16px 0 0}
+img{display:block;width:100%;height:clamp(208px,29vh,315px);object-fit:contain;background:#05090e;border-radius:10px}
+p{margin:12px 0;color:#dce6ec}
+table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+th,td{padding:11px 3px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--muted);font-weight:500}
+th:first-child,td:first-child{text-align:left}
+td a{color:inherit}
+tbody tr:last-child{color:var(--mint)}
+details{margin-top:16px}
+#note{min-height:5em}
+footer{margin-top:24px;padding-top:8px;border-top:1px solid var(--line)}
+@media(max-width:800px){main{padding-top:16px}section{display:block}video{height:min(58vh,92vw)}button{padding:7px 12px}aside{margin-top:14px}header{margin-bottom:12px}.row{margin:8px 0}table{font-size:12px}th{font-size:11px}th:nth-child(2),td:nth-child(2){display:none}}
+</style>
+<main>
+<header>
+<div><small><b>E2　/　第一人称对话</b>　 ·　同题实验</small><h1>再歪一点点</h1></div>
+<small>同一份中文文案　·　普通话分角色配音　·　30 秒</small>
+</header>
+<section>
+<div>
+<nav aria-label="视频版本">
+<button data-src="compare.mp4" aria-pressed="true">同步对照</button>
+<button data-src="after/runs/E2/film.mp4" aria-pressed="false">优化版</button>
+<button data-src="before/runs/E2/film.mp4" aria-pressed="false">网站首版</button>
+</nav>
+<video controls playsinline preload="metadata" poster="sample.jpg" src="compare.mp4"></video>
+<div class="row"><small>左侧首版按语句对齐，右侧为原速优化版。对照时播放右侧音轨。</small>
+<a href="after/runs/E2/film.mp4" download="再歪一点点.mp4">保存优化版 ↓</a></div>
+<details><summary>查看中文原稿与字幕</summary><p lang="zh-CN">学校拍照那天，摄影师朝我招手。他说：“看镜头，头往左歪一点。”我照着做了。他说：“再歪一点。”我问：“这样吗？”他又说：“再来一点点。”我的耳朵都贴上肩膀了。他举起相机，笑着说：“完美，笑一个！”咔嚓！拿到照片，我把它转了九十度。头倒是正了，领带却飞起来了。</p>
+<a href="after/runs/E2/captions.srt" download>中文字幕 SRT</a></details>
+</div>
+<aside>
+<div class="row"><strong>按情节定位</strong><small>选一个时刻对照参考画面</small></div>
+<div id="marks"></div>
+<figure><img id="photo" alt="参考画面"><figcaption class="row"><small>Nutshell Animations · Picture Day · YouTube</small>
+<a id="source" target="_blank" rel="noopener noreferrer">查看原片</a></figcaption></figure>
+<p id="note"></p>
+<small>原片约 54 秒。选用开头第一次拍照的情节，借用结尾看照片的结构，另写了旋转相纸的中文笑点。参考画面仅用于本地对照。</small>
+</aside>
+</section>
+<footer>
+<table><thead><tr><th>本地网站记录</th><th>文本词元</th><th>背景来源</th><th>点击至完成</th><th>模型费估算</th></tr></thead>
+<tbody>
+<tr><td><a href="before/runs/E2/film.mp4">首个可播放版</a></td><td>286 入 · 156 出</td><td>教室图库和程序绘制</td><td>40.4 秒</td><td>¥0.000785</td></tr>
+<tr><td><a href="trial/runs/E2/film.mp4">首次优化</a></td><td>286 入 · 157 出</td><td>新生成 2 张</td><td>72.8 秒</td><td>¥0.040789</td></tr>
+<tr><td><a href="after/runs/E2/film.mp4">最终版</a></td><td>286 入 · 157 出</td><td>复用 2 张</td><td>44.5 秒</td><td>¥0.000789</td></tr>
+</tbody></table>
+<p><small>前两次提交分别在 13.3 秒、19.6 秒因配音过短、音效轨为空而失败。修正停顿和音效后才有可播放首版，画面仍用原有调度。三次成功的模型费约 ¥0.04236。计入两次失败后约 ¥0.044，第一次用量按同稿估计。未计本地配音、渲染、存储及带宽。</small></p>
+</footer></main>
+<script>
+const cues=[
+ [
+  0,
+  2.8,
+  0,
+  "招手入场",
+  "原片由摄影师招呼下一位。首版只有学生在书桌前。新版先交代拍照现场，再从学生眼前看摄影师招手，用过肩镜头确认双方的位置。"
+ ],
+ [
+  4.48,
+  6.31,
+  3,
+  "歪头示范",
+  "原片里摄影师边说边歪头。首版只显示学生。新版让摄影师一手托住相机，另一只手示范方向，学生听完后第一次歪头。"
+ ],
+ [
+  8.98,
+  11.87,
+  5,
+  "再歪一点",
+  "原片用重复的指令推进笑点。第二次沿用第一次的方向，学生继续歪头，摊手问“这样吗？”。切回摄影师时，学生眼前的礼堂也随之倾斜。"
+ ],
+ [
+  13.63,
+  17.1,
+  9,
+  "贴到肩膀",
+  "原片用全身弯曲夸大最后一次调整。中文版按文案让学生的头几乎横过来，切近景让观众看到帽檐、眼神和汗滴。"
+ ],
+ [
+  18.27,
+  19.93,
+  10,
+  "举机拍照",
+  "首版把相机当成手机。新版双手举机，再切进取景框。学生笑了以后才闪光，音轨用机械快门替代朗读拟声词。"
+ ],
+ [
+  22.91,
+  28.47,
+  45,
+  "照片揭晓",
+  "原片结尾几个人一起看照片。中文版只拍一名学生，保留看到成片后的意外。快门那一刻的姿势留在相纸上，转正人脸后，领带横了过来。"
+ ]
+]
+const v=document.querySelector('video'),nav=[...document.querySelectorAll('nav button')],marks=document.querySelector('#marks')
+let selected=-1
+function sync(i){
+ if(i===selected)return
+ selected=i
+ const [,,ref,label,note]=cues[i]
+ document.querySelector('#photo').src='evidence/shot-'+String(ref).padStart(2,'0')+'.jpg'
+ document.querySelector('#photo').alt='参考画面 · '+label
+ const a=document.querySelector('#source')
+ a.href='https://www.youtube.com/watch?v=zqaWP5N5OVs&t='+ref+'s'
+ a.textContent='原片 '+String(Math.floor(ref/60)).padStart(2,'0')+':'+String(ref%60).padStart(2,'0')+' ↗'
+ document.querySelector('#note').textContent=note
+ ;[...marks.children].forEach((btn,j)=>btn.setAttribute('aria-pressed',j===i))
+}
+cues.forEach(([start,seek,ref,label],i)=>{
+ const btn=document.createElement('button')
+ btn.innerHTML='<time>00:'+String(Math.floor(seek)).padStart(2,'0')+'</time>'+label
+ btn.onclick=()=>{v.pause();v.currentTime=seek;sync(i)}
+ marks.append(btn)
+})
+nav.forEach(b=>b.onclick=()=>{
+ if(b.getAttribute('aria-pressed')==='true')return
+ const pos=v.currentTime,playing=!v.paused
+ v.pause()
+ nav.forEach(x=>x.setAttribute('aria-pressed',x===b))
+ v.onloadedmetadata=()=>{v.currentTime=pos;if(playing)v.play().catch(()=>{})}
+ v.removeAttribute('poster')
+ v.src=b.dataset.src
+})
+v.ontimeupdate=()=>sync(cues.findLastIndex(c=>c[0]<=v.currentTime))
+sync(0)
+</script>
+</html>

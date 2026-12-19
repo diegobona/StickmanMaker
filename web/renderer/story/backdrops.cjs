@@ -26,13 +26,28 @@ function sceneVenue(shot,prev){
   return false
  })
  const builtIn=/\b(park|bedroom|kitchen|caf[eé]|hallway|coast|beach|library|workshop|office|garden|stage|home|outdoors|playground|theatre|theater|lounge|restaurant)\b/.test(text)
- if(['rig','vehicle','instrument','plant'].includes(shot.kind)||['road','water','outside','sky'].includes(shot.setting)&&!place)return ''
- if(place)return place
- if(builtIn||shot.setting==='kitchen'||shot.item==='door')return ''
+ if(['rig','vehicle','instrument','plant'].includes(shot.kind))return ''
+ const unreal=['hypothetical','negated'].includes(shot.outcome)
+ if(place&&(!unreal||/^(?:at|in|inside) /.test(text)))return place
+ if(!prev?.venue)return ''
+ // A destination mentioned as a wish isn't a cut. Broad planner settings
+ // cannot override an established venue without a change of location.
+ if(unreal)return prev.venue
+ if(builtIn||shot.item==='door'||/\b(?:outside|outdoors|street|road|sidewalk|sky|ocean|shore|left the building)\b/.test(text))return ''
  return prev?.venue||''
 }
 function planBackdrops(){
  const tasks=new Set()
+ for(const v of plan.disguise?.scenes||[]){
+  if(Object.hasOwn(extraLocations,v.place))tasks.add(v.place.replaceAll(' ','-')+'-day')
+ }
+ for(const v of plan.fixtures?.rooms||[]){
+  if(fixtureArt.has(v.key))tasks.add(v.key+'-day')
+ }
+ // A short location change can fall entirely between two shot midpoints.
+ for(const v of plan.encounter?.scenes||[]){
+  if(encounterArt.has(v.place))tasks.add(v.place.replaceAll(' ','-')+'-day')
+ }
  for(const d of directions){
   if(!d.venue)continue
   d.plate=d.venue.replaceAll(' ','-')+(d.night?'-night':'-day')

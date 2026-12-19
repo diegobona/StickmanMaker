@@ -15,6 +15,7 @@ export const size = '941x1672'
 
 
 for (const [name, place] of Object.entries(places)) {
+  const skyline = name === 'island coast' || name === 'lake shore'
   for (const light of ['day', 'night'])
     descriptions.set(
       name.replaceAll(' ', '-') + '-' + light,
@@ -23,7 +24,9 @@ for (const [name, place] of Object.entries(places)) {
         ' at ' +
         light +
         '. Straight-on eye level. Clean hand-drawn cel animation artwork, bold simplified forms, restrained highlights, deep navy ink outlines, luminous turquoise, cream and warm coral accents, atmospheric depth. ' +
-        'Keep the focal details high and towards the edges, quiet in the middle. Show an uninterrupted level floor spanning the entire bottom third, starting 65% down from the top of the image. ' +
+        (skyline
+          ? 'This is the distant backdrop of an animation. Compose the entire island skyline as a horizontal band in the middle third between 38% and 66% from the top. A dramatic sky fills the top half. Low hills on the right. A flat stretch of pale dry sand along the bottom third. No water, ocean, waves, boats, birds or buildings. '
+          : 'Keep the focal details high and towards the edges, quiet in the middle. Show an uninterrupted level floor spanning the entire bottom third, starting 65% down from the top of the image. ') +
         'No people, stick figures, signage, text, labels, logos, borders, panels or foreground objects. No photographic or 3D styling.',
     )
 }

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>极速投球 · 同稿对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#87e8c7;--line:#314151;--muted:#b0c2cf}
+body{margin:0;background:#0b151e;color:#f5f7f5;font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif}
+main{max-width:1200px;margin:auto;padding:28px clamp(14px,4vw,42px) 48px}
+header,nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:20px}
+h1{font-size:clamp(25px,4vw,38px);margin:3px 0;line-height:1.3;letter-spacing:.02em}
+small,small a{color:var(--muted);font-size:13px}
+b,a,summary{color:var(--mint)}
+a{text-underline-offset:4px}small b{letter-spacing:.12em}
+section{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:clamp(18px,3vw,32px)}
+button,summary{cursor:pointer;font:inherit}
+button{background:transparent;border:1px solid var(--line);border-radius:9px;color:inherit;padding:8px 15px;transition:background .14s}
+button:hover{background:#19354a}button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:#0b211f;font-weight:650}
+video{display:block;background:#05090e;width:100%;height:min(69vh,625px);border-radius:14px;object-fit:contain}
+nav{margin-bottom:14px}
+aside{min-width:0}
+.row{justify-content:space-between;margin:10px 0}
+#marks{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+#marks button{padding:8px 3px;font-size:14px}
+time{display:block;font-size:12px;font-variant-numeric:tabular-nums;opacity:.83}
+figure{margin:16px 0 0}
+img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:white;border-radius:10px}
+p{margin:12px 0;color:#dce6ec}
+table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+th,td{padding:11px 3px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--muted);font-weight:500}
+th:first-child,td:first-child{text-align:left}
+td a{color:inherit}
+tbody tr:last-child{color:var(--mint)}
+details{margin-top:16px}
+#note{min-height:5em}
+footer{margin-top:24px;padding-top:8px;border-top:1px solid var(--line)}
+@media(max-width:800px){main{padding-top:16px}section{display:block}video{height:min(58vh,92vw)}button{padding:7px 12px}aside{margin-top:14px}header{margin-bottom:12px}.row{margin:8px 0}table{font-size:13px}th{font-size:12px}}
+</style>
+<main>
+<header>
+<div><small><b>A1　/　科普旁白</b>　 ·　同题实验</small><h1>如果棒球以 90% 光速飞出</h1></div>
+<small>同一份英文文案　·　同一段配音　·　30 秒</small>
+</header>
+<section>
+<div>
+<nav aria-label="视频版本">
+<button data-src="compare.mp4" aria-pressed="true">同步对照</button>
+<button data-src="after/runs/A1/film.mp4" aria-pressed="false">优化版</button>
+<button data-src="before/runs/A1/film.mp4" aria-pressed="false">网站首版</button>
+</nav>
+<video controls playsinline preload="metadata" poster="sample.jpg" src="compare.mp4"></video>
+<div class="row"><small>左右画面共用优化版音轨，切换版本可保留进度。</small>
+<a href="after/runs/A1/film.mp4" download="极速投球.mp4">保存优化版 ↓</a></div>
+<details><summary>查看英文原稿与字幕</summary><p lang="en">A pitcher throws a baseball. Now imagine that same pitch at ninety percent of the speed of light. Compare the two speeds. While the ordinary ball barely moves, the faster one crosses the field. Look closer. Air molecules normally flow around a moving ball. At this speed, they seem almost frozen. They cannot move aside in time. The ball crashes straight into them.</p>
+<a href="after/runs/A1/captions.srt" download>英文字幕 SRT</a></details>
+</div>
+<aside>
+<div class="row"><strong>按情节定位</strong><small>选一个时刻对照参考画面</small></div>
+<div id="marks"></div>
+<figure><img id="photo" alt="参考画面"><figcaption class="row"><small>xkcd’s What If? · YouTube</small>
+<a id="source" target="_blank" rel="noopener noreferrer">查看原片</a></figcaption></figure>
+<p id="note"></p>
+<small>原片为横屏，取约 00:09–00:55 的核心含义。我们把速度对比改为上下两条轨道，先展示正常绕流，再看空气来不及移开的情况。画面按情节匹配，顺序和时间不同。</small>
+</aside>
+</section>
+<footer>
+<table><thead><tr><th>本地网站记录</th><th>分镜</th><th>生图</th><th>点击至完成</th><th>模型费估算</th></tr></thead>
+<tbody>
+<tr><td><a href="before/runs/A1/film.mp4">首版</a></td><td>本地回退</td><td>0 张</td><td>35.9 秒</td><td>¥0.00296</td></tr>
+<tr><td><a href="trial/runs/A1/film.mp4">球场初版</a></td><td>AI</td><td>1 张</td><td>58.6 秒</td><td>¥0.02258</td></tr>
+<tr><td><a href="after/runs/A1/film.mp4">优化版</a></td><td>AI</td><td>缓存</td><td>33.7 秒</td><td>¥0.00258</td></tr>
+</tbody></table>
+<p><small>按文本接口返回的用量与每张 ¥0.02 的生图单价估算。三次共约 ¥0.0281，未计本地配音、渲染、电费、存储和带宽。速度图为示意，未模拟真实距离比例及碰撞后的核反应。</small></p>
+</footer></main>
+<script>
+const cues=[
+ [0,.8,15,'投手出手','原作把注意力放在出手后的球。首版里投手站在沙发旁。优化版从抬腿、引臂到挥臂放球，飞行轨迹从手腕的实际位置开始。'],
+ [2.91,6.2,19,'高速飞行','首版切成了人物想事情。优化版切到球的跟拍特写，等旁白读到速度数字才显示数值，球场背景与首镜共用。'],
+ [7.62,11.3,15,'同一时长','参考画面左右并排对照。首版把棒球换成了足球。优化版让同一颗棒球从两个相同的起点出发，计时器停止时可直接比较走过的距离。'],
+ [17.17,19.4,49,'正常绕流','原作画出气流绕开球身。首版只有人物举球。优化版里，分子的轨迹在球前分开，经过球的两侧后重新汇合。'],
+ [21.04,23.4,43,'空气近乎静止','参考画面用速度数字说明两者相差多大。优化版让空气分子逐渐静止，球继续靠近，保留了接触前的间隙。'],
+ [26.94,27.86,55,'迎面碰撞','首版的球仍停在人物手里。优化版在球的前缘与分子接触时才出现闪光，音效与动作同步。此处收尾，未延伸到原作后续的核反应。']
+]
+const v=document.querySelector('video'),nav=[...document.querySelectorAll('nav button')],marks=document.querySelector('#marks')
+let selected=-1
+function sync(i){
+ if(i===selected)return
+ selected=i
+ const [,,ref,label,note]=cues[i]
+ document.querySelector('#photo').src='evidence/ref-'+ref+'.jpg'
+ document.querySelector('#photo').alt='参考画面 · '+label
+ const a=document.querySelector('#source')
+ a.href='https://www.youtube.com/watch?v=3EI08o-IGYk&t='+ref+'s'
+ a.textContent='原片 00:'+ref+' ↗'
+ document.querySelector('#note').textContent=note
+ ;[...marks.children].forEach((btn,j)=>btn.setAttribute('aria-pressed',j===i))
+}
+cues.forEach(([start,seek,ref,label],i)=>{
+ const btn=document.createElement('button')
+ btn.innerHTML='<time>00:'+String(Math.round(start)).padStart(2,'0')+'</time>'+label
+ btn.onclick=()=>{v.pause();v.currentTime=seek;sync(i)}
+ marks.append(btn)
+})
+nav.forEach(b=>b.onclick=()=>{
+ if(b.getAttribute('aria-pressed')==='true')return
+ const pos=v.currentTime,playing=!v.paused
+ v.pause()
+ nav.forEach(x=>x.setAttribute('aria-pressed',x===b))
+ v.onloadedmetadata=()=>{v.currentTime=pos;if(playing)v.play().catch(()=>{})}
+ v.removeAttribute('poster')
+ v.src=b.dataset.src
+})
+v.ontimeupdate=()=>sync(cues.findLastIndex(c=>c[0]<=v.currentTime))
+sync(0)
+</script>
+</html>

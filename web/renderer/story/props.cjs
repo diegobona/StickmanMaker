@@ -2,6 +2,11 @@
 // a grip point and a persistent state. Dimensions are in stage units.
 const deskTop=492
 const measureProp=key=>{
+ if(primitiveShapes.has(key))return {d:88,half:42,grip:[-23,9]}
+ if(key==='wallet')return {d:92,half:31,grip:[-34,9]}
+ if(key==='rice-sack')return {d:89,half:52,grip:[-32,8]}
+ if(key==='coat')return {d:121,half:58,grip:[-35,-40]}
+ if(key==='fork')return {d:89,half:46,grip:[0,21]}
  if(key==='mobile-phone')return {d:89,half:44.5,grip:[-16,10]}
  if(key==='hot-beverage')return {d:96,half:26,grip:[-24,6]}
  if(key==='tumbler-glass')return {d:82,half:36,grip:[-21,6]}
@@ -51,9 +56,102 @@ function workbench(slide=0){
  rect(x,y,328,21,kitchen?cream:butter,ink,4,6)
  line([x+9,y+6,x+286,y+6],2.7,white)
 }
+// Controls have a world-space mounting point. A reach stops short of the cap,
+// and only a completed press changes its depth. The housing never follows a wrist.
+function controlCap(color,depth=0){
+ const tint=({green:'#25c887',red:'#fb4747',yellow:lemon,blue})[color]||teal
+ circ(0,0,32,navy,ink,4)
+ circ(0,-2,27,cream,ink,2)
+ circ(0,-2,22,teal,ink,3)
+ circ(0,-8+depth*6,22,tint,ink,3)
+ line([-13,-13+depth*6,'q',-9,-22+depth*6,2,-21+depth*6],3.7,white)
+}
+function machinery(turn){
+ rect(-68,-132,186,372,'#477e92',ink,5,18)
+ rect(-60,-121,170,266,'#95c8ce',ink,4,12)
+ for(const x of [-54,62])rect(x,240,44,14,navy,ink,3,4)
+ for(let k=0;k<4;k++)line([-35,164+k*14,81,164+k*14],5,navy)
+ rect(-40,-100,132,55,navy,ink,4,8)
+ for(let k=0;k<3;k++)circ(-12+36*k,-73,10,[mint,lemon,orange][k],ink,2)
+ for(const [x,y,r,spin] of [[25,86,34,1],[72,48,19,-1.8]]){
+  layer(x,y,turn*spin,r/34,()=>{
+   for(let k=0;k<8;k++)layer(0,0,k*PI/4,1,()=>rect(-6,-36,12,13,navy,ink,2,3))
+   circ(0,0,28,navy,ink,3);circ(0,0,13,cream,ink,3)
+   line([0,0,0,-8],4,ink)
+  })
+ }
+}
+function operatePanel(){
+ const d=setup(),x=320,y=397,r=actionTime()
+ const press=q.action==='use',reach=q.action==='reach'
+ const touch=press?smooth(go(r,0,.6)):reach?smooth(r):0
+ const depth=press?sin(PI*go(r,.6,1)):0
+ const elapsed=max(0,t-q.cue)
+ const turn=q.action==='stop'?min(t,q.cue)*2.6+.55*(1-Math.exp(-elapsed*4.7)):
+   press?max(0,elapsed-.68)*2.6:0
+ if(d.panel)layer(x,y,0,1,()=>machinery(turn))
+ else rect(x-54,y-57,108,109,'#aad4d4',ink,4,12)
+ const target=[x-(press?8:45),y-6+depth*6]
+ layer(x,y,0,1,()=>controlCap(d.button,depth))
+ const hand=tweenPoint([204,488],target,touch,27)
+ const j=workPose({x:158,hand,lean:10+28*touch,dip:5*touch,eye:.94})
+ handFront(j[6],-.23)
+ if(press&&touch===1)checkGrip(target)
+ sampleObject(x,y,d.panel?y+254:y+52)
+ if(press)effectPings(x,y,go(r,.66,1),mint)
+}
 function artProp(key,x,y,angle=0,open=1){
  const {d}=measureProp(key)
- if(key==='open-book'){
+ if(primitiveShapes.has(key))return layer(x,y,angle,1,()=>solidObject({item:key},88))
+ if(key==='framed-picture'&&feature('portrait')){
+  layer(x,y,angle,1,()=>{
+   rect(-43,-47,86,94,white,ink,3.5,5)
+   rect(-36,-40,72,71,pale,ink,2,2)
+   layer(4,1,0,.54,()=>head(0,0,0,'smile',{portrait:true}))
+  })
+ }else if(key==='wallet'){
+  layer(x,y,angle,1,()=>{
+   rect(-45,-30,86,60,'#9e503b',ink,4,8)
+   for(let k=0;k<2;k++)rect(-36+k*7,-38-k*5,62,31,k?mint:lemon,ink,3,4)
+   line([-18,-32,18,-32],3,teal)
+   rect(-45,-25,87,55,'#c77148',ink,4,7)
+   for(let k=0;k<8;k++)line([-38+k*10,21,-34+k*10,21],2,butter)
+   rect(8,-10,39,21,rust,ink,3,5);circ(20,0,5,lemon,ink,2)
+  })
+ }else if(key==='fork'){
+  layer(x,y,angle,1,()=>{
+   for(const [width,color] of [[11,ink],[5,'#c8e0e9']]){
+    line([0,41,0,-14],width,color)
+    line([-12,-42,-12,-22,'q',-12,-13,0,-13,'q',12,-13,12,-22,12,-42],width,color)
+    line([0,-42,0,-14],width,color)
+   }
+  })
+ }else if(key==='rice-sack'){
+  layer(x,y,angle,1,()=>{
+   path([-35,-51,35,-51,29,-37,'q',48,4,38,42,41,51,-41,51,-37,42,'q',-47,7,-29,-37],cream,ink,4)
+   rect(-33,-46,66,8,teal,null,0,3)
+   line([-33,41,34,41],5,teal)
+   circ(0,2,30,jade,ink,3)
+   for(let k=0;k<6;k++)circ(-15+(k%3)*14+(k>2?4:0),-6+15*floor(k/3),4,white,null,0,8,.58)
+   line([-29,-27,-33,-11],4,white)
+  })
+ }else if(key==='coat'){
+  const color=feature('red')?orange:feature('green')?jade:feature('yellow')?lemon:blue
+  layer(x,y,angle,1,()=>{
+   path([-13,-51,-42,-37,-60,28,-43,36,-31,3,-34,55,34,55,31,3,43,36,60,28,42,-37,13,-51],color,ink,4)
+   path([-17,-54,17,-54,0,-24],navy,ink,3)
+   for(const side of [-1,1]){
+    c.save();c.scale(side,1)
+    path([0,-23,16,-55,27,-37,9,-18],pale,ink,3)
+    line([12,27,23,17],4,ink)
+    c.restore()
+   }
+   line([0,-24,0,54],3,ink)
+   rect(-3,-21,6,13,lemon,ink,2,2)
+  })
+ }else if(key==='machine'||key==='push-button'){
+  layer(x,y,angle,1,()=>controlCap('green'))
+ }else if(key==='open-book'){
   layer(x,y,angle,1,()=>{
    for(const side of [-1,1]){
     c.save();c.scale(side*(side===1?1:.1+.9*open),1)
@@ -115,6 +213,16 @@ function effectPings(x,y,r,color=lemon){
 }
 function phoneUI(x,y){
  const time=feature('minute')||feature('minutes')
+ if(q.mode==='message'){
+  const incoming=q.recipient==='lead'
+  const pop=back(go(t,q.at,q.at+min(.38,D*.5)))
+  if(pop>.03)layer(378,241,0,pop*.93,()=>{
+   bubble(0,0,146,72,incoming?white:mint)
+   layer(-37,0,0,.40,()=>head(0,0,0,'smile',{portrait:true,guest:incoming&&ensemble.dialogue}))
+   for(let k=0;k<3;k++)circ(5+17*k,3*sin(t*6-k),4,ink)
+  })
+  return
+ }
  if(time){clock(371,242,1.02,2+max(0,t-q.cue)*7);return}
  for(let k=0;k<2;k++){
   const v=back(go(t,q.at+.2+k*.44,q.at+.52+k*.44))
@@ -129,7 +237,7 @@ function handleProp(){
  const d=setup(),a=q.action,item=q.item,progress=clockOf(q.cue,q.end,1.55)
  const {half,grip,d:size}=measureProp(item)
  const bed=d.space==='bedroom'&&q.kind==='message'&&!d.night
- const stationary=d.parked||['plant','tech','container','writing'].includes(q.kind)
+ const stationary=d.parked||(['plant','tech','container','writing'].includes(q.kind)&&(!q.mode||q.ownerBefore!==q.performer))
  const reach=d.pull,place=a==='place',toss=a==='release',consume=['eat','drink'].includes(a)
  const absent=q.binding==='absent'
  const onTable=[d.stand,deskTop-half-1]
@@ -173,6 +281,11 @@ function handleProp(){
   const pos=[293,(highBefore?350+headHeight:394+headHeight*.4)+(fromReach?0:2.3*sin(q.at*3))]
   loc=tweenPoint(loc,pos,carryBlend)
   angle=mix(angle,fromReach?0:.05*sin(q.at*3.5),carryBlend)
+ }
+ const conceal=feature('conceal')?smooth(go(r,0,.89)):0
+ if(conceal){
+  loc=tweenPoint(loc,[108,448],conceal,31)
+  angle-=.18*conceal
  }
  const [px,py]=loc,aim=offsetAt(px,py,...grip,angle)
  let hand=aim,probe=null,swipeTip=null
@@ -228,13 +341,14 @@ function handleProp(){
  }
  const prevBlend=previous?.action==='reach'?.34:0
  const transfer=mix(reachBlend,prevBlend,carryBlend)
- const j=workPose({x,hand,lean:lean+32*(transfer-reachBlend),dip:14*transfer,seated:bedSeat,blink:consume&&effort>.95,
+ if(conceal>.57)artProp(item,px,py,angle,opening)
+ const j=workPose({x,hand,lean:lean+11*conceal+32*(transfer-reachBlend),dip:14*transfer,seated:bedSeat,blink:consume&&effort>.95,
     other:swipeTip||pageHand,angle:consume?-.18*effort:0})
  if(absent){
   bubble(382,262,145,120);fade(.6,()=>artProp(item,384,262));line([343,304,421,222],6,orange);return
  }
  if(tableNeeded)shadow(px,deskTop-1,size*.36,4)
- artProp(item,px,py,angle,opening)
+ if(conceal<=.57)artProp(item,px,py,angle,opening)
  sampleObject(px,py,py+half)
  if(attached){
   if(item==='backpack'||d.stand>350)line([...j[5],...j[6]],9)
@@ -250,7 +364,7 @@ function handleProp(){
  if(swipeTip){
   if(feature('minute')||feature('minutes'))clock(px+25,py-78,.53,2+max(0,t-q.cue)*7)
   line([...j[3],...j[4]],9);handFront(j[4],angle,.88);checkGrip(swipeTip,4)
- }else if(q.kind==='message'&&['inspect','work'].includes(a))phoneUI(px,py)
+ }else if(q.kind==='message'&&(['inspect','work'].includes(a)||q.mode==='message'))phoneUI(px,py)
  if(a==='reach')effectPings(onTable[0],onTable[1]-half,go(r,.33,.64))
  if(q.outcome==='goal_missed'&&!absent)slip(367,252,'?',lemon,.06,.96)
  if(q.outcome==='goal_met')effectPings(px,py-half,phase,mint)

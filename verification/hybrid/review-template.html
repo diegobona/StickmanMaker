@@ -25,7 +25,7 @@ video{width:100%;aspect-ratio:9/16;display:block;background:#191919;border-radiu
 <div><video controls playsinline preload="metadata" id="screen"></video><div id="links"></div></div>
 <article><h2 id="title"></h2><p id="tags"></p><div id="remark"></div><div id="counts"></div><div id="shots"></div></article>
 </section>
-<footer>每条只取第一次输出。点击英文分镜可跳到对应镜头。评分基于每镜头三处抽帧、原文和分镜记录，是本次人工判断。黄色表示情节只表达了一部分。费用只含模型调用，文本按用量估算。</footer>
+<footer>前八条是原始首版，最后两条保留失败记录并展示离线修复版。点击英文分镜可跳到对应镜头。评分基于每镜头三处抽帧、原文和分镜记录，是本次人工判断。黄色表示情节只表达了一部分。费用只含模型调用，文本按用量估算。</footer>
 </main>
 <script>
 const jobs=/*RECORDS*/[]
@@ -33,14 +33,14 @@ const el=id=>document.getElementById(id),v=el('screen')
 const lab={'+':['符合','good'],'~':['部分','mid'],'-':['错配','bad']}
 const node=(tag,t,cls)=>{let e=document.createElement(tag);if(t!=null)e.textContent=t;if(cls)e.className=cls;return e}
 const sec=t=>'0:'+String(Math.floor(t)).padStart(2,'0')
-const base=r=>'runs/'+r.id+'/'
+const base=r=>r.folder+'/'+r.id+'/'
 let current
-el('totals').textContent=jobs.filter(j=>j.state==='ready').length+' / '+jobs.length+' 条成片　·　'+jobs.reduce((s,j)=>s+(j.shots||[]).length,0)+' 个镜头'
+el('totals').textContent=jobs.filter(j=>j.state==='ready').length+' 条首版成功　·　'+jobs.filter(j=>j.folder==='recovered').length+' 条恢复　·　'+jobs.reduce((s,j)=>s+(j.shots||[]).length,0)+' 个镜头'
 jobs.forEach((r,i)=>{
  const btn=node('button'),thumb=node('img'),name=node('span',r.title)
- if(r.state==='ready')thumb.src=base(r)+'cover.jpg'
+ if(r.shots)thumb.src=base(r)+'cover.jpg'
  thumb.alt=''
- name.append(node('small',String(i+1).padStart(2,'0')+'　'+r.group+'　'+r.seconds.toFixed(1)+' 秒'))
+ name.append(node('small',String(i+1).padStart(2,'0')+'　'+r.group+'　'+(r.state==='ready'?r.seconds.toFixed(1)+' 秒':'恢复版')))
  btn.append(thumb,name);btn.onclick=()=>show(i);el('films').append(btn)
 })
 function jump(t){v.currentTime=t;v.play().catch(()=>{})}
@@ -49,11 +49,11 @@ function show(i){
  ;[...el('films').children].forEach((e,j)=>e.classList.toggle('on',i===j))
  el('title').textContent=r.title
  for(const id of ['shots','counts','links','remark','tags'])el(id).replaceChildren()
- if(r.state!=='ready'){v.removeAttribute('src');v.removeAttribute('poster');v.load();el('remark').textContent=r.error||r.state;return}
+ if(!r.shots){v.removeAttribute('src');v.removeAttribute('poster');v.load();el('remark').textContent=r.error||r.state;return}
  const prefix=base(r)
  v.poster=prefix+'cover.jpg';v.src=prefix+'film.mp4'
  const charges=r.textCny==null||r.imageCny==null?'费用待核对':'模型费约 ¥'+(r.textCny+r.imageCny).toFixed(4)
- el('tags').textContent='生成 '+r.seconds.toFixed(1)+' 秒　·　新图 '+r.imageCalls+' 张　·　'+charges
+ el('tags').textContent=(r.state==='ready'?'首版 '+r.seconds.toFixed(1)+' 秒':'首版失败，原配音重渲染 '+r.recoverySeconds.toFixed(1)+' 秒')+'　·　生图请求 '+r.imageCalls+' 次　·　'+charges
  for(const [file,title] of [['film.mp4','竖屏原片'],['captions.srt','字幕'],['sample.jpg','三帧抽检'],['report.json','技术记录']]){
   const a=node('a',title);a.href=prefix+file;if(file.endsWith('srt'))a.download=r.id+'.srt';el('links').append(a)
  }

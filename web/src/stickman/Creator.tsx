@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { validateText } from './create.ts'
+import { hanCount, validateText } from './create.ts'
 import type { Cast, CastVersion } from './cast.ts'
 import { CastEditor } from './CastEditor.tsx'
 import './creator.css'
@@ -13,7 +13,7 @@ type Job = Item & {
   links: Record<string, string>
   shots: { scene: string }[]
 }
-type Balance = { seconds: number; voice: string }
+type Balance = { seconds: number; voice: string; localPlanner?: boolean }
 const states: Record<string, string> = {
   queued: '排队中',
   rendering: '正在配音、渲染或质检',
@@ -23,7 +23,7 @@ const states: Record<string, string> = {
 }
 const stages: Record<string, string> = {
   preparing: '准备素材',
-  speech: '生成英文配音',
+  speech: '生成配音',
   backdrops: '匹配与准备场景背景',
   animation: '制作动画与混音',
   saving: '保存视频和字幕',
@@ -33,6 +33,9 @@ const progress = (item: Item) =>
   item.state === 'rendering' ? (stages[item.stage] ?? states.rendering) : states[item.state]
 const messages: Record<string, string> = {
   script_length: '请调整到 60–85 个英文单词。',
+  script_zh_length: '请调整到 95–148 个汉字，标点不计入。',
+  script_zh_symbols: '请用中文和常用标点，数字请写成汉字。',
+  zh_planner: '中文分镜暂不可用，请检查文本模型配置后重试。',
   script_english: '请使用英文正文和常用标点，避免单独的符号。',
   insufficient_credits: '可用秒数不足。',
   container_409: '旁白无法自然适配 30 秒，请调整文案长度。已释放预留。',
@@ -65,8 +68,17 @@ const reviewAdvice: Record<string, string> = {
   subtitle_area: '道具可能进入字幕区域。',
   motion_step: '物件位置变化较快，请检查是否跳动。',
   repeated_view: '连续多次使用同一机位和动作。',
-  missing_prop: '缺少对应道具，请检查画面。',
-  unresolved_object: '未能识别要操作的物件，请检查画面。',
+  quantity_limit: '物件数量超出可清晰展示的范围，建议拆分镜头。',
+  material_unclear: '材质暂时无法准确表现，请检查物件外观。',
+  comparison_unclear: '比较对象或方向不明确，未推断大小或轻重，请补充名称和比较结果。',
+  placement_unclear: '放置位置不明确或超出可用位置，请检查道具位置。',
+  prop_overlap: '物件画面可能重叠，建议拆开演示。',
+  support_gap: '物件和承托面可能脱离，请检查摆放位置。',
+  count_mismatch: '画面中的物件数量与计划不符，请复核这个镜头。',
+  guest_unavailable: '涉及配角，当前为单人模式。请开启双人模式后重新生成。',
+  role_unclear: '角色指代或道具归属不清，请补充谁对谁做了什么。',
+  missing_prop: '缺少可用道具，已用动作代替。请改用具体、常见的物品名称后重新生成。',
+  unresolved_object: '未识别出可用道具，已用动作代替。请写清操作的物品和动作后重新生成。',
 }
 
 function StoryReview({ url }: { url: string }) {
@@ -184,10 +196,12 @@ export function Creator() {
       active = false
     }
   }, [scope, status, adopt])
-  const count = text.trim() ? text.trim().split(/\s+/).length : 0
+  const han = hanCount(text)
+  const count = han || (text.trim() ? text.trim().split(/\s+/).length : 0)
   let issue = ''
   try {
     validateText(text)
+    if (han && balance?.localPlanner) issue = messages.zh_planner
   } catch (e) {
     issue = messages[(e as Error).message]
   }
@@ -301,7 +315,7 @@ export function Creator() {
       ) : (
         <div className="sm-grid">
           <section>
-            <h1>把英文文案变成短片</h1>
+            <h1>把文案变成短片</h1>
             <p>{ready ? 'Kokoro 离线配音' : '配音未就绪'} · 竖屏 1080P</p>
             {saved && draft && (
               <CastEditor
@@ -336,13 +350,13 @@ export function Creator() {
                 重新加载角色
               </button>
             )}
-            <label htmlFor="story">英文正文</label>
+            <label htmlFor="story">中文或英文正文</label>
             <textarea
               id="story"
-              lang="en"
+              lang={han ? 'zh-CN' : 'en'}
               maxLength={1200}
               value={text}
-              placeholder="粘贴 60–85 个英文单词，建议 70–75 词。"
+              placeholder="粘贴 95–148 个汉字或 60–85 个英文单词。"
               onChange={(e) => {
                 setText(e.target.value)
                 submission.current = ''
@@ -350,7 +364,7 @@ export function Creator() {
               }}
             />
             <p aria-live="polite">
-              {count} 词　{count ? issue : ''}
+              {count} {han ? '字 · 普通话配音与中文字幕' : '词'}　{count ? issue : ''}
             </p>
             <p>预计 30 秒，成功扣 30 秒。可用 {balance?.seconds ?? '…'} 秒。</p>
             <button type="button" disabled={!canSend} onClick={() => void submit()}>

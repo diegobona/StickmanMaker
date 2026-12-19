@@ -292,14 +292,24 @@
     "train": [
       "railway"
     ],
-    "camera": [
-      "photograph",
-      "photo"
-    ],
+    "framed-picture": ["photograph", "photo", "picture", "snapshot", "portrait", "selfie"],
+    "coat": ["jacket", "overcoat", "parka"],
+    "shortcake": ["cake", "slice of cake"],
+    "balance-scale": ["scale", "weighing scale", "balance scale"],
+    "block": ["cube", "cuboid"],
+    "sphere": ["orb"],
+    "rod": ["bar", "stick"],
+    "rock": ["stone", "pebble"],
+    "cooked-rice": ["rice"],
+    "rice-sack": ["rice bag", "rice sack", "bag of rice", "sack of rice", "packet of rice"],
+    "wallet": ["billfold"],
+    "machine": ["machinery", "machine tool"],
+    "push-button": ["button", "push button", "switch"],
     "bottle-with-popping-cork": [
       "champagne"
     ]
   },
+  "drawn": ["flowerpot", "desk", "drawer", "wallet", "rice-sack", "fork", "push-button", "machine", "block", "sphere", "rod", "cylinder"],
   "rigs": {
     "bicycle": {
       "radius": 56,
@@ -370,8 +380,9 @@
     "furniture": "desk drawer window door chair bed",
     "power": "electric-plug battery low-battery",
     "liquid": "droplet",
-    "wearable": "running-shoe flat-shoe mans-shoe glasses",
-    "food": "red-apple banana pear peach bread sandwich hamburger pizza tangerine green-apple"
+    "control": "machine push-button",
+    "wearable": "coat running-shoe flat-shoe mans-shoe glasses",
+    "food": "shortcake birthday-cake cooked-rice red-apple banana pear peach bread sandwich hamburger pizza tangerine green-apple"
   },
   "actions": {
     "reach": "reach grab pick take catch collect fetch retrieve",
@@ -444,7 +455,7 @@
     "rig": "wheel tire tyre brake handlebar axle pedal saddle deck frame spoke grip",
     "instrument": "string chord tune melody song note fret rhythm music",
     "message": "screen button app alert text inbox notification",
-    "tech": "screen monitor trackpad",
+    "tech": "screen monitor trackpad button",
     "reading": "page cover spine paragraph sentence",
     "plant": "soil root stem leaf petal bud",
     "container": "pocket zipper flap",

@@ -7,7 +7,7 @@ import { create } from '../src/stickman/create.ts'
 import { processStickman, stickmanHttp, sweepJobs } from '../src/stickman/service.ts'
 import { availableCredits } from '../src/commerce/tasks.ts'
 const f = fixture()
-for (const file of ['0009_stickman', '0010_local_generation', '0011_stages','0012_backdrops']) {
+for (const file of ['0009_stickman', '0010_local_generation', '0011_stages','0012_backdrops','0013_scene_library']) {
   f.sqlite.exec(await readFile('commerce/migrations/' + file + '.sql', 'utf8'))
 }
 const { context, cookie } = await seedIdentity(f.sqlite, 'recovery')
@@ -81,7 +81,9 @@ const env = {
   STICKMAN_RENDERER: { get: () => stub, idFromName: (s) => s },
   STICKMAN_BUCKET: {
     put,
-    delete: async (keys) => keys.forEach((k) => cache.delete(k)),
+    async delete(keys) {
+      for (const key of keys) cache.delete(key)
+    },
     async head(key) {
       if (breakAfterFilm) {
         breakAfterFilm = false

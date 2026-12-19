@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {fixture,seedIdentity} from '../commerce/tests/fixture.ts'
-import {prepareScenes} from '../src/stickman/backdrops.ts'
+import {prepareScenes,publishScenes} from '../src/stickman/backdrops.ts'
 import {endpoint,model,size,descriptions} from '../src/stickman/images.ts'
 const f=fixture(),db=f.db,run=(s,...a)=>f.sqlite.prepare(s).run(...a)
-for(const file of ['0009_stickman','0010_local_generation','0011_stages','0012_backdrops']){
+for(const file of ['0009_stickman','0010_local_generation','0011_stages','0012_backdrops','0013_scene_library']){
  f.sqlite.exec(await readFile('commerce/migrations/'+file+'.sql','utf8'))
 }
 const off={STICKMAN_IMAGE_ENABLED:'false'}
@@ -58,24 +58,48 @@ assert.equal((await prepareScenes(j))[0].source,'cache')
 assert.equal((await prepareScenes({...job(a,[one]),env:off}))[0].source,'cache')
 assert.equal((await prepareScenes({...job(b,[one]),env:off}))[0].source,'disabled')
 assert.equal(sends,1)
+const [entry]=batch.flat().filter(s=>s.source==='generated')
+await publishScenes(j,[entry],[])
+await publishScenes(j,[{...entry,plate:'../uploads'}],['../uploads'])
+assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM sm_scene_library').get().n,0)
 const first=[...store.keys()][0]
+await publishScenes(j,[entry],[one])
+const shared=[...store.keys()].find(k=>k.startsWith('library/scenes/'))
+assert(shared&&!shared.includes(a))
+const privateBefore=store.get(first)
+store.delete(first)
+const second=job(b,[one])
+assert.equal((await prepareScenes(second))[0].source,'shared')
+assert.equal(rows(second.id).length,0)
+assert.equal(sends,1)
+assert.equal(f.sqlite.prepare("SELECT count(*) AS n FROM sm_image_cache WHERE account_id=?").get(b).n,0)
+store.set(first,privateBefore)
+store.set(shared,new Uint8Array(60).buffer)
+assert.equal((await prepareScenes(second))[0].source,'corrupt')
+assert.equal((await prepareScenes(j))[0].source,'cache')
 store.set(first,new Uint8Array(60).buffer)
 assert.equal((await prepareScenes(j))[0].source,'corrupt')
 assert.equal(sends,1)
 const fault=job(a,keys.slice(0,7))
+// Workers resolve cache lookups concurrently. Bind each fault to its
+// requested plate, not to the order in which fetch happens to run.
+const faultByPrompt=new Map(keys.slice(0,6).map((key,i)=>[descriptions.get(key),i+1]))
 let count=0
 fault.send=async(_url,options)=>{
  assert.equal(options.method,'POST')
- switch(++count){
+ count++
+ switch(faultByPrompt.get(JSON.parse(options.body).prompt)){
  case 1:throw new DOMException('test','TimeoutError')
  case 2:return Response.json({data:[{url:'https://other.sydney-ai.com/x?secret=abc'}]})
  case 3:return Response.json({data:[{b64_json:'YQ=='}]})
  case 4:return new Response(null,{status:429})
  case 5:throw Error('network')
- default:return Response.json({data:[]})
+ case 6:return Response.json({data:[]})
+ default:throw Error('unexpected background prompt')
  }
 }
 const results=await prepareScenes(fault)
+assert.deepEqual(results.map(x=>x.plate),keys.slice(0,7))
 assert.deepEqual(results.map(x=>x.source),['timeout','download_blocked','invalid','rejected','unavailable','invalid','limit'])
 assert.equal(rows(fault.id).length,6)
 assert.equal(rows(fault.id).reduce((n,x)=>n+x.estimated_micro_cny,0),120000)
@@ -94,5 +118,5 @@ for(const state of ["state='cancelled'","lease_until=unixepoch()-1","attempt='ot
  assert.equal(rows(stale.id).length,0)
 }
 assert.equal(sends,1)
-console.log('PASS library, disabled, duplicate leases, same-account reuse, tenant boundary, checksum, invalid plan, timeout, unknown host, invalid image, 429, I/O failure, six slots on restart, cancellation and stale leases.')
+console.log('PASS library, disabled, duplicate leases, same-account reuse, published public plates, protected private data, checksum, invalid plan, timeout, unknown host, invalid image, 429, I/O failure, six slots on restart, cancellation and stale leases.')
 f.sqlite.close()

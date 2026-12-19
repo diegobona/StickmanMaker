@@ -28,10 +28,18 @@ for name,text in stories.items():
     row=dict(id=name,title=title,group=cat,seconds=job['elapsed'],state=job['state'],text=text,
              textCalls=kinds['text'],imageCalls=kinds['image'],units=job['debit'],error=job['error'])
     jobs.append(row)
-    if row['state']!='ready':continue
+    row['folder']='runs'
+    if row['state']!='ready':
+        assert row['units']==0
+        if not (root/'recovered'/name/'report.json').exists():continue
+        for key in ('voice.wav','input.json'):
+            assert digest(d/key)==digest(root/'recovered'/name/key)
+        row['folder']='recovered'
+        d=root/'recovered'/name
+        row['recoverySeconds']=load(d/'report.json')['elapsedSeconds']['qc']
     report=load(d/'report.json')
     plan=load(d/'timeline.json')
-    assert job['debit']==30
+    assert job['debit']==(30 if row['state']=='ready' else 0)
     assert report['frames']==900 and report['seconds']==30
     assert digest(d/'film.mp4')==report['sha256']
     assert all(report['levels'][k]>.00001 for k in ('music','sound','speech'))
@@ -47,7 +55,7 @@ for name,text in stories.items():
     if usage:
         hit=usage.get('hit',0)
         cny=round((usage['input']-hit+hit*.02+usage['output']*4)/1000000,8)
-    matches=[e for e in billing['items'] if e['job']==name and e.get('settled')=='settled']
+    matches=[e for e in billing['items'] if e['job']==name and e.get('settled') in ('settled','refunded')]
     bill=sum(e['cny'] for e in matches) if len(matches)==kinds['image'] else None
     row.update(sha256=report['sha256'],planner=report['planner'],usage=usage,textCny=cny,imageCny=bill,
                sources=report.get('sceneSources',[]),backgroundShots=report['motion']['backgroundShots'],warnings=report['warnings'],
@@ -60,7 +68,7 @@ for name,text in stories.items():
 (root/'measured.json').write_text(json.dumps(jobs,ensure_ascii=False,indent=2),encoding='utf8')
 if '--final' in sys.argv:
     assert len(jobs)==10
-    assert all('marks' in j for j in jobs if j['state']=='ready')
+    assert all('marks' in j for j in jobs if 'shots' in j)
     assert sum(j['imageCalls'] for j in jobs)+1<=10
     print('First pass',len(jobs),'ready',sum(j['state']=='ready' for j in jobs))
     print('Ratings',Counter(''.join(j.get('marks','') for j in jobs)))

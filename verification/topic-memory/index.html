@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>第一份工作 · 同稿对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#87e8c7;--line:#314151;--muted:#b0c2cf}
+body{margin:0;background:#0b151e;color:#f5f7f5;font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif}
+main{max-width:1200px;margin:auto;padding:28px clamp(14px,4vw,42px) 48px}
+header,nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:20px}
+h1{font-size:clamp(25px,4vw,38px);margin:3px 0;line-height:1.3;letter-spacing:.02em}
+small,small a{color:var(--muted);font-size:13px}
+b,a,summary{color:var(--mint)}
+a{text-underline-offset:4px}small b{letter-spacing:.12em}
+section{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:clamp(18px,3vw,32px)}
+button,summary{cursor:pointer;font:inherit}
+button{background:transparent;border:1px solid var(--line);border-radius:9px;color:inherit;padding:8px 15px;transition:background .14s}
+button:hover{background:#19354a}button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:#0b211f;font-weight:650}
+video{display:block;background:#05090e;width:100%;height:min(69vh,625px);border-radius:14px;object-fit:contain}
+nav{margin-bottom:14px}
+aside{min-width:0}
+.row{justify-content:space-between;margin:10px 0}
+#marks{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+#marks button{padding:8px 3px;font-size:14px}
+time{display:block;font-size:12px;font-variant-numeric:tabular-nums;opacity:.83}
+figure{margin:16px 0 0}
+img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:white;border-radius:10px}
+p{margin:12px 0;color:#dce6ec}
+table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+th,td{padding:11px 3px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--muted);font-weight:500}
+th:first-child,td:first-child{text-align:left}
+td a{color:inherit}
+tbody tr:last-child{color:var(--mint)}
+details{margin-top:16px}
+#note{min-height:5em}
+footer{margin-top:24px;padding-top:8px;border-top:1px solid var(--line)}
+@media(max-width:800px){main{padding-top:16px}section{display:block}video{height:min(58vh,92vw)}button{padding:7px 12px}aside{margin-top:14px}header{margin-bottom:12px}.row{margin:8px 0}table{font-size:12px}th{font-size:11px}th:nth-child(2),td:nth-child(2){display:none}}
+</style>
+<main>
+<header>
+<div><small><b>B1　/　第一人称故事</b>　 ·　同题实验</small><h1>第一份工作，名字没了</h1></div>
+<small>同一份中文文案　·　普通话分角色配音　·　30 秒</small>
+</header>
+<section>
+<div>
+<nav aria-label="视频版本">
+<button data-src="compare.mp4" aria-pressed="true">同步对照</button>
+<button data-src="after/runs/B1/film.mp4" aria-pressed="false">优化版</button>
+<button data-src="before/runs/B1/film.mp4" aria-pressed="false">网站首版</button>
+</nav>
+<video controls playsinline preload="metadata" poster="sample.jpg" src="compare.mp4"></video>
+<div class="row"><small>左侧首版按字幕对齐，右侧为原速优化版。对照时播放右侧音轨。</small>
+<a href="after/runs/B1/film.mp4" download="第一份工作.mp4">保存优化版 ↓</a></div>
+<details><summary>查看中文原稿与字幕</summary><p lang="zh-CN">我在披萨店打了两年工，把自己的名字给弄丢了。上班第一天，我戴好帽子，系上围裙，低头一看，胸牌上写着小王。我说：“老板，我姓李啊！”老板点点头：“知道了，小王，赶紧做披萨。”我做披萨是越来越快，小王这名字，也越叫越顺口。直到今天，走在街上，谁要是喊一声：“小王！”我还是会下意识地回头：“哎，来了！”</p>
+<a href="after/runs/B1/captions.srt" download>中文字幕 SRT</a></details>
+</div>
+<aside>
+<div class="row"><strong>按情节定位</strong><small>选一个时刻对照参考画面</small></div>
+<div id="marks"></div>
+<figure><img id="photo" alt="参考画面"><figcaption class="row"><small>brewstewfilms · My First Job · YouTube</small>
+<a id="source" target="_blank" rel="noopener noreferrer">查看原片</a></figcaption></figure>
+<p id="note"></p>
+<small>参考原片开头约 27 秒，保留错名胸牌、找老板纠正、继续做披萨这段经历。中文稿改写了姓名和对白，结尾的街头回应为新编。参考图仅供本地对照。 </small>
+</aside>
+</section>
+<footer>
+<table><thead><tr><th>本地网站记录</th><th>文本词元</th><th>两处背景</th><th>点击至完成</th><th>模型费上限估算</th></tr></thead>
+<tbody>
+<tr><td><a href="before/runs/B1/film.mp4">网站首版</a></td><td>295 入 · 131 出</td><td>无调用</td><td>31.5 秒</td><td>¥0.000819</td></tr>
+<tr><td><a href="trial/runs/B1/film.mp4">工装与分声</a></td><td>295 入 · 131 出</td><td>未通过、新图</td><td>64.4 秒</td><td>¥0.040694</td></tr>
+<tr><td><a href="trial2/runs/B1/film.mp4">姓名回应</a></td><td>295 入 · 131 出</td><td>未通过、复用</td><td>71.9 秒</td><td>¥0.020694</td></tr>
+<tr><td><a href="after/runs/B1/film.mp4">最终版</a></td><td>295 入 · 131 出</td><td>新图、复用</td><td>66.7 秒</td><td>¥0.020694</td></tr>
+</tbody></table>
+<p><small>按网站日志和每次生图 ¥0.02 估算，四次合计约 ¥0.04290 至 ¥0.08290。未通过图片校验的请求扣费未知。未计本地配音、渲染、存储和带宽。</small></p>
+</footer></main>
+<script>
+const cues=[
+ [
+  0,
+  1.19,
+  4,
+  "讲述者",
+  "原片一开始由主角面对观众。首版让主角在厨房拿一片披萨。新版先在街上讲述，再切进入职当天。"
+ ],
+ [
+  4.22,
+  7.34,
+  13,
+  "换工装",
+  "原片依次展示帽子和围裙。首版只抬起手。新版从帽子落下开始，围裙系到同一副身体上。"
+ ],
+ [
+  8.25,
+  9.56,
+  14,
+  "错名胸牌",
+  "原片把胸牌单独放大。新版从原稿读取名字，先低头再推近，镜头拉回后胸牌继续跟着主人。"
+ ],
+ [
+  10.35,
+  12.98,
+  16,
+  "找老板",
+  "原片让两人相对而立。首版两人的动作和发声不一致。新版主角指向胸前，老板点头，用不同声音回答。"
+ ],
+ [
+  14.55,
+  15.42,
+  21,
+  "听错名字",
+  "原片用脸部特写让观众看清反应。新版老板叫错名字时移到主角脸上，胸牌再次亮起。"
+ ],
+ [
+  16.45,
+  28.25,
+  26,
+  "成果与回声",
+  "原片主角端出披萨。新版让面团在空中转动，成品落回主角手中的盘子。回到街头，路人喊错名字，主角还是回头答应了。"
+ ]
+]
+const v=document.querySelector('video'),nav=[...document.querySelectorAll('nav button')],marks=document.querySelector('#marks')
+let selected=-1
+function sync(i){
+ if(i===selected)return
+ selected=i
+ const [,,ref,label,note]=cues[i]
+ document.querySelector('#photo').src='evidence/ref-'+ref+'.jpg'
+ document.querySelector('#photo').alt='参考画面 · '+label
+ const a=document.querySelector('#source')
+ a.href='https://www.youtube.com/watch?v=ooa1wW1mERc&t='+ref+'s'
+ a.textContent='原片 00:'+String(ref).padStart(2,'0')+' ↗'
+ document.querySelector('#note').textContent=note
+ ;[...marks.children].forEach((btn,j)=>btn.setAttribute('aria-pressed',j===i))
+}
+cues.forEach(([start,seek,ref,label],i)=>{
+ const btn=document.createElement('button')
+ btn.innerHTML='<time>00:'+String(Math.round(start)).padStart(2,'0')+'</time>'+label
+ btn.onclick=()=>{v.pause();v.currentTime=seek;sync(i)}
+ marks.append(btn)
+})
+nav.forEach(b=>b.onclick=()=>{
+ if(b.getAttribute('aria-pressed')==='true')return
+ const pos=v.currentTime,playing=!v.paused
+ v.pause()
+ nav.forEach(x=>x.setAttribute('aria-pressed',x===b))
+ v.onloadedmetadata=()=>{v.currentTime=pos;if(playing)v.play().catch(()=>{})}
+ v.removeAttribute('poster')
+ v.src=b.dataset.src
+})
+v.ontimeupdate=()=>sync(cues.findLastIndex(c=>c[0]<=v.currentTime))
+sync(0)
+</script>
+</html>

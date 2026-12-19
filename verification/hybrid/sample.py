@@ -4,6 +4,7 @@ from pathlib import Path
 base=Path(__file__).resolve().parent
 for name in json.loads((base/'stories.json').read_bytes()):
     d=base/'runs'/name
+    if not (d/'report.json').is_file(): d=base/'recovered'/name
     if not (d/'report.json').is_file() or (d/'sample.jpg').is_file():continue
     plan=json.loads((d/'timeline.json').read_bytes())
     frames=[min(899,int((s['at']+t*(s['end']-s['at']))*30)) for s in plan['shots'] for t in (.17,.5,.83)]

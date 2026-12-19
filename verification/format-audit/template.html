@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>首版逐镜对比 · Stickman Studio</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#10171c;--ink:#f4f6f1;--sub:#b6c6cb;--card:#1a252d;--line:#32404a;--mint:#94e3bf;--amber:#ffd495;--bad:#ffb2a4}
+body{background:var(--bg);color:var(--ink);font:15px/1.62 system-ui,"Microsoft YaHei",sans-serif;margin:0;font-variant-numeric:tabular-nums}
+main{max-width:1440px;margin:auto;padding:20px 32px 40px}
+h1,h2,h3,p{margin:0}h1{font-size:25px;line-height:1.5}h2{font-size:19px}h3{font-size:16px}
+small,.sub,summary,footer{color:var(--sub);font-size:13px}
+a{color:var(--mint);text-underline-offset:4px;text-decoration-color:#548976}
+button,select{font:inherit;color:inherit;font-size:14px;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:6px 11px;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+button:hover:not(:disabled),select:hover{border-color:var(--mint)}
+button[aria-pressed=true],.cta{color:#0a211b;background:var(--mint);border-color:var(--mint);font-weight:650}
+:focus-visible{outline:2px solid white;outline-offset:3px}
+button,a,summary,select{touch-action:manipulation}
+.row,header,.nav,.dims,.ctrl,.between{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,.between{justify-content:space-between}
+header{padding-bottom:14px;border-bottom:1px solid var(--line)}
+.eyebrow{font-weight:700;color:var(--mint);letter-spacing:.12em;font-size:12px}
+.nav{gap:6px;margin:14px 0}
+#cases{display:flex;gap:5px;flex-wrap:wrap}
+#cases button{min-width:39px;padding:6px}
+#cases button:nth-child(even){margin-right:4px}
+#cases button.fail{border-style:dashed;color:var(--bad)}
+#cases .fail[aria-pressed=true]{color:#19252a}
+#heading{margin-bottom:13px}
+#heading h2{font-size:21px}
+.grid{display:grid;grid-template-columns:1fr 1fr 1.44fr;align-items:start;gap:16px}
+.panel{min-width:0;background:var(--card);border:1px solid var(--line);padding:16px;border-radius:12px}
+.pic{display:flex;align-items:center;justify-content:center;background:#0b1116;overflow:hidden;border-radius:8px;height:clamp(300px,43vh,466px);margin:11px 0;position:relative}
+.pic img,.pic video{object-fit:contain;max-width:100%;width:100%;height:100%;display:block}
+.pic img{width:auto}
+#still{min-width:0}
+#samples,.ctrl{min-height:35px;gap:6px;flex-wrap:wrap;display:flex}
+#samples button,.ctrl button{font-size:13px;padding:5px 9px}
+.desc{font-size:14px;line-height:1.55;padding-top:9px}
+#refdesc{color:#dbe6ec}
+#source{letter-spacing:0;font-size:13px}
+#refTitle,#ourTitle{overflow-wrap:anywhere}
+#reviewPanel{padding:3px 4px 0 6px;min-width:0}
+#gap,#fix,#failure{margin:6px 0 12px}
+#fix{background:#183730;color:#c9f5e1;padding:11px 14px;border-radius:8px;font-size:14px}
+#failure,.issue{color:var(--amber)}
+#quote{font-size:15px;color:#d9e3e8;line-height:1.45;padding:6px 0 7px}
+#note{font-size:15px;line-height:1.55;margin-top:7px}
+#reviewPanel hr{border:none;border-top:1px solid var(--line);margin:12px 0}
+#strip{display:block;width:min(310px,100%);border-radius:6px;margin:9px auto 2px}
+.dims{gap:5px}.dims span{border-radius:5px;padding:3px 7px;font-size:13px}
+.good{color:var(--mint);background:#18342d}
+.partial{color:var(--amber);background:#3a3124}
+.bad{color:var(--bad);background:#422a29}
+#log{margin:16px 0}
+#markers{display:flex;gap:6px;margin:11px 0;flex-wrap:wrap}
+#markers button{flex:1;min-width:60px;display:flex;gap:3px;flex-direction:column;align-items:center;padding:4px;border-width:2px}
+#markers button[aria-pressed=true]{background:#28463e;color:white}
+#markers small{font-size:11px}
+#markers button em{font-style:normal;font-size:12px}
+.details{margin:12px 0}
+details{margin-top:11px}summary{cursor:pointer;color:var(--mint)}
+details p{font-size:14px;padding:7px 0}
+#script{overflow-wrap:anywhere}
+table{border-collapse:collapse;text-align:left;font-size:14px;width:100%;margin:8px 0}
+th,td{padding:8px;border-bottom:1px solid var(--line)}
+th{color:var(--sub);font-weight:500}td:first-child{white-space:nowrap}
+.tablewrap{overflow:auto}
+td .badge{padding:3px 6px;font-size:12px;border-radius:4px;white-space:nowrap}
+tr.active{background:#223933}
+#solutions{margin-top:15px}
+#solutions h2{margin:15px 0 9px}
+#solutions article{margin:12px 0}
+#solutions p{max-width:90ch}
+#solutions a{display:inline-block;margin-right:8px}
+#solutions article p{margin:6px 0}
+#solutions .impact{font-size:14px;color:var(--sub)}
+#solutions .impact a{padding:3px}
+#overview{display:grid;grid-template-columns:1.05fr 1fr;gap:20px}
+#totals td:nth-child(4){color:var(--bad)}
+#totals td:nth-child(2){color:var(--mint)}
+footer{border-top:1px solid var(--line);margin-top:18px;padding-top:13px}
+footer a{margin-right:14px}
+[hidden]{display:none!important}
+@media(max-width:1040px){main{padding:15px}.grid{grid-template-columns:1fr 1fr}#reviewPanel{grid-column:1/-1}#overview{grid-template-columns:1fr}#strip{margin-left:0}#reviewPanel{padding-top:6px}}
+@media(max-width:630px){body{font-size:14px}main{padding:12px}h1{font-size:22px}.grid{gap:8px}.panel{padding:10px}.grid>.panel{padding:8px}.pic{height:min(56vw,305px)}.grid h2{font-size:16px}.grid .sub,.grid small,.grid a{font-size:12px}.desc{font-size:13px}
+#heading h2{font-size:18px}.nav{align-items:start}#cases{display:grid;width:100%;grid-template-columns:repeat(8,1fr);gap:4px}#cases button,#cases button:nth-child(even){min-width:0;margin:0;font-size:13px}#samples button,.ctrl button{padding:4px 6px}#strip{margin:auto;margin-top:8px}.grid .between{gap:3px}.grid .panel .eyebrow{letter-spacing:0}.grid>.panel h2{min-height:3.3em}.pic{margin:6px 0}#log{padding:10px}#markers button{min-width:50px}td,th{padding:6px}}
+#by,#by2{overflow-wrap:anywhere}
+@media(max-width:630px){
+ #by,#by2{min-height:3.3em}
+ #markers button{min-width:64px}
+ .grid>.panel .between{min-height:42px;align-content:start}
+}
+</style>
+<main>
+<header>
+<div><div class="eyebrow">STICKMAN STUDIO　 /　 C13</div><h1>参考作品与网站首版</h1>
+<small>8 类 · 16 组　/　15 条成片 · 1 条失败　/　168 镜</small></div>
+<div class="row"><a href="../same-topic/index.html">面试同题对比 ↗</a><button id="watch">逐条对比</button><button id="plan">差距与优化方案</button><a href="shots.csv">逐镜表 CSV</a></div>
+</header>
+<section id="casesView">
+<nav class="nav" aria-label="选择评测样本">
+<select id="group" aria-label="筛选类型"><option value="">全部类型</option></select><div id="cases"></div>
+</nav>
+<div class="between" id="heading"><h2 id="focus"></h2><div class="row"><button id="prev">上一组</button><button id="next">下一组</button></div></div>
+<div class="grid">
+<section class="panel">
+<div class="between"><span class="eyebrow">01　参考片段</span><a id="source" rel="noreferrer">原片 ↗</a></div>
+<h2 id="refTitle"></h2><div class="sub" id="by"></div>
+<div class="pic"><img id="still"></div>
+<div id="samples"></div>
+<p id="refdesc" class="desc"></p>
+<details><summary>参考作品与评测目标</summary><p id="refTest"></p></details>
+</section>
+<section class="panel">
+<div class="between"><span class="eyebrow">02　网站首版</span><a id="movieLink"></a></div>
+<h2 id="ourTitle"></h2><div class="sub" id="by2"></div>
+<div class="pic" id="media"></div>
+<div class="ctrl" id="controls"><button id="loop" class="cta">播放本镜</button><button id="all">从头播放</button><button id="key">关键镜</button></div>
+<p id="metrics" class="desc"></p>
+<details><summary>原始文案与记录</summary><p id="script" lang="en"></p><a id="site">网站截图</a>　<a id="report">质检记录</a></details>
+</section>
+<section id="reviewPanel">
+<h3 class="issue">差距</h3><p id="gap"></p>
+<div id="fix"></div>
+<div id="failure"></div>
+<div id="current">
+<hr>
+<div class="between"><h3 id="when"></h3><span class="sub" id="range"></span></div>
+<p id="quote" lang="en"></p>
+<div class="dims" id="marks"></div>
+<p id="note"></p>
+<a id="expand"><img id="strip" alt="所选镜头在 15%、50%、85% 处的原片抽帧"></a>
+<details><summary>核对角色、动作、声音和抽帧位置</summary><p id="debug"></p></details>
+</div>
+</section>
+</div>
+<section class="panel" id="log">
+<div class="between"><h3>按镜回看</h3><small>下方标记显示每镜的剧情判断。选择镜号可定位原片。</small></div>
+<div id="markers"></div>
+<details id="table"><summary>查看本片全部镜头的六项评语</summary><div class="tablewrap"><table><thead><tr><th>定位</th><th>身份</th><th>动作</th><th>声音</th><th>视角</th><th>节奏</th><th>剧情</th><th>依据</th></tr></thead><tbody id="body"></tbody></table></div></details>
+</section>
+</section>
+<section id="solutions" hidden>
+<div id="overview"><div><h2>哪些问题最影响理解？</h2>
+<div class="tablewrap"><table><thead><tr><th>维度</th><th>成立</th><th>部分</th><th>缺失或冲突</th><th>受影响成片</th></tr></thead><tbody id="totals"></tbody></table></div>
+<small>每行计 168 镜。末列按至少有一镜缺失或冲突的成片去重，分母为 15。未出片的 E1 单列。</small></div>
+<div><h2>先让观众看懂发生了什么</h2>
+<p>15 条都至少有一处剧情缺失或冲突。按关键事件可以独立看懂的保守标准，本轮没有一条可直接发布。这个判断限于本批首版，尚未经创作者盲评。</p>
+<p class="desc">AI 分镜生效 6 条，另有 9 条自动回退。即便质检告警为零，<a href="#C1-6">C1 报价</a>、<a href="#D1-9">D1 就座</a>、<a href="#F1-3">F1 短信</a> 仍有角色或事件错误。</p>
+<p class="desc">以下是建议的开发顺序。点击编号查看相应证据，标签可重叠。<a href="README.md">详细方案与验收口径</a></p></div></div>
+<div id="steps"></div>
+</section>
+<footer>
+<p>原作与原创脚本按表现手法配对，时间轴各自独立。参考图沿用 C11 在发布页保存的抽查画面，点击原片链接可前往相应片段。未核实原片全程音轨。首版声音按音色配置、台词归属、分镜与混音记录检查，另抽听 4 段。</p>
+<p>每镜取前、中、后三帧。成立表示主要信息可辨，部分表示有线索，缺失或冲突表示关键证据未见或与文案矛盾。六项独立判断，未把声音或画质折算成剧情分数。</p>
+<p><a href="results.md">全部评语</a><a href="../formats/index.html">C11 参考库</a><a href="../first-pass/index.html">C12 首版与成本</a><a href="README.md">评测说明</a></p>
+</footer>
+</main>
+<script>
+const {examples,stats,dims,labels,names}=__PAYLOAD__
+const $=id=>document.getElementById(id)
+const put=(id,s)=>$(id).textContent=s
+const fmt=t=>'00:'+t.toFixed(2).padStart(5,'0')
+const clock=t=>[Math.floor(t/60),Math.floor(t%60)].map(v=>String(v).padStart(2,'0')).join(':')
+const color={'+':'good','~':'partial',x:'bad'}
+const role={lead:'红帽',guest:'绿帽',none:'无',both:'两人'}
+const modes={narration:'旁白',dialogue:'对白',memory:'回忆或想象',message:'消息'}
+function add(el,kind,text,cls){
+ const a=document.createElement(kind);a.textContent=text
+ if(cls)a.className=cls
+ el.append(a);return a
+}
+const pressed=(e,b)=>e.setAttribute('aria-pressed',String(b))
+let cur,video,shot,limit,raf
+function jump(hash){if(location.hash==='#'+hash)render();else location.hash=hash}
+function choose(r,idx){jump(r.id+(idx?'-'+idx:''))}
+function link(p,e){
+ const a=add(p,'a',e.id);a.href='#'+e.id;a.title=e.title;return a
+}
+const group=$('group')
+for(const name of new Set(examples.map(e=>e.group)))add(group,'option',name).value=name
+const list=()=>examples.filter(e=>!group.value||e.group===group.value)
+group.onchange=()=>choose(list()[0])
+function nav(){
+ if(!list().includes(cur))group.value=''
+ const entries=list(),pos=entries.indexOf(cur)
+ $('cases').replaceChildren()
+ for(const e of entries){
+  const b=add($('cases'),'button',e.id,e.error?'fail':'')
+  b.setAttribute('aria-label',e.id+' '+e.title);b.title=e.group+' · '+e.title
+  b.onclick=()=>choose(e);pressed(b,e===cur)
+ }
+ $('prev').disabled=pos===0
+ $('next').disabled=pos===entries.length-1
+ $('prev').onclick=()=>choose(entries[pos-1])
+ $('next').onclick=()=>choose(entries[pos+1])
+}
+function showSample(i){
+ const s=cur.stills[i],ref=cur.ref
+ $('still').src='../formats/review/'+s.file+'.jpg'
+ $('still').alt=ref.cn+' · 参考抽帧 '+(i+1)
+ const t=s.t==null?ref.start:Math.floor(s.t)
+ $('source').href=ref.url+(ref.url.includes('youtube.com')?'&t='+t+'s':'?t='+t)
+ put('source','原片 '+clock(t)+' ↗')
+ Array.from($('samples').children).forEach((el,n)=>pressed(el,n===i))
+}
+function updateShot(s){
+ shot=s
+ put('when','第 '+s.index+' / '+cur.shots.length+' 镜'+(cur.beat===s.index?'　·　关键镜':''))
+ put('range',fmt(s.at)+' – '+fmt(s.end))
+ put('quote',s.text);put('note',s.note)
+ $('marks').replaceChildren()
+ Array.from(s.marks).forEach((m,i)=>add($('marks'),'span',dims[i]+' '+(m==='x'?'缺失/冲突':labels[m]),color[m]))
+ const path='frames/'+cur.id+'-'+String(s.index).padStart(2,'0')+'.jpg'
+ $('strip').src=path;$('expand').href=path
+ put('debug','分镜记录的表演者为'+role[s.performer]+'，发话者为'+role[s.speaker]+'。'+modes[s.mode]+' · '+s.camera+' · '+s.action+' · '+(s.item||'未指定道具')+'。原片混音 RMS '+s.db+' dBFS。抽取帧号从 0 起计，分别为 '+s.frames.join(' / ')+'。')
+ Array.from($('markers').children).forEach((b,i)=>pressed(b,i===s.index-1))
+ Array.from($('body').children).forEach((tr,i)=>tr.classList.toggle('active',i===s.index-1))
+}
+function stop(){
+ cancelAnimationFrame(raf)
+ if(video)video.pause()
+ limit=null
+}
+function seek(s){
+ stop()
+ updateShot(s)
+ video.currentTime=s.frames[1]/30
+}
+function sync(){
+ if(!video||limit)return
+ const s=cur.shots.find(s=>video.currentTime<s.end)||cur.shots.at(-1)
+ if(shot!==s)updateShot(s)
+}
+function play(single){
+ stop()
+ const v=video
+ if(single){
+  limit=shot.end
+  v.currentTime=shot.at
+  const tick=()=>{
+   if(v!==video||!limit)return
+   if(v.currentTime>=limit-.022){v.pause();v.currentTime=limit-.04;return}
+   raf=requestAnimationFrame(tick)
+  }
+  tick()
+ }else{
+  v.currentTime=0
+  updateShot(cur.shots[0])
+ }
+ v.play().catch(()=>{if(v===video)stop()})
+}
+function drawFilm(idx){
+ const k=cur.id,root='../first-pass/runs/'+k+'/',failed=!!cur.error
+ $('media').replaceChildren();$('markers').replaceChildren();$('body').replaceChildren()
+ for(const id of ['current','controls','log','report'])$(id).hidden=failed
+ $('failure').hidden=!failed
+ put('script',cur.script)
+ $('site').href=root+'site.jpg';$('report').href=root+'report.json'
+ $('movieLink').href=root+(failed?'site.jpg':'film.mp4')
+ put('movieLink',failed?'失败截图 ↗':'原片 MP4 ↗')
+ put('by2',failed?'配音失败 · 已释放 30 秒':'30 秒 · 1080 × 1920 · '+cur.shots.length+' 镜')
+ put('metrics',cur.plan+(cur.reason?' · '+cur.reason:'')+' · '+cur.elapsed.toFixed(2)+' 秒 · 模型费约 ¥'+cur.cost.toFixed(5)+(failed?'':' · '+cur.warnings+' 项告警'))
+ if(failed){
+  const im=add($('media'),'img','');im.src=root+'site.jpg';im.alt='网站提示旁白无法自然适配 30 秒'
+  put('failure','未生成视频，六项不计分。保留原提交与费用，未重试。错误码为 '+cur.error+'。')
+  return
+ }
+ video=add($('media'),'video','')
+ const v=video
+ v.controls=true;v.playsInline=true;v.preload='auto';v.poster=root+'cover.jpg'
+ v.onpause=()=>{if(v===video){limit=null;cancelAnimationFrame(raf)}}
+ v.ontimeupdate=()=>{if(v===video)sync()}
+ v.onseeked=()=>{if(v===video)sync()}
+ for(const s of cur.shots){
+  const b=add($('markers'),'button','')
+  b.title=s.text
+  add(b,'small',s.index+' · '+clock(s.at))
+  const mark=s.marks[5]
+  add(b,'em',mark==='x'?'缺失/冲突':labels[mark],color[mark])
+  b.onclick=()=>seek(s)
+  const tr=add($('body'),'tr','')
+  add(add(tr,'td',''),'button',fmt(s.at)).onclick=()=>{seek(s);$('heading').scrollIntoView()}
+  for(const c of s.marks)add(add(tr,'td',''),'span',c==='x'?'缺失/冲突':labels[c],'badge '+color[c])
+  add(tr,'td',s.note)
+ }
+ const first=cur.shots[idx-1]||cur.shots[cur.beat-1]
+ updateShot(first)
+ v.src=root+'film.mp4'
+ v.currentTime=first.frames[1]/30
+ $('key').onclick=()=>seek(cur.shots[cur.beat-1])
+ $('all').onclick=()=>play(false)
+ $('loop').onclick=()=>play(true)
+}
+function render(){
+ const id=location.hash.slice(1),isPlan=id==='plan'
+ stop()
+ $('solutions').hidden=!isPlan;$('casesView').hidden=isPlan
+ pressed($('watch'),!isPlan);pressed($('plan'),isPlan)
+ window.scrollTo(0,0)
+ if(isPlan)return
+ video=null;shot=null
+ const [code,idx]=id.split('-')
+ cur=examples.find(e=>e.id===code)||examples[0]
+ nav()
+ const ref=cur.ref
+ put('focus',cur.id+'　'+cur.group+'　/　'+cur.focus)
+ put('refTitle',ref.cn);put('ourTitle',cur.title)
+ put('by',ref.author+' · '+ref.layout+' '+clock(ref.seconds))
+ put('refdesc',ref.obs)
+ put('refTest',ref.title+' · '+ref.date+'。'+ref.test)
+ put('gap',cur.gap);put('fix','通用改法　'+cur.fix)
+ $('casesView').querySelectorAll('details').forEach(x=>x.open=false)
+ $('samples').replaceChildren()
+ cur.stills.forEach(({t},i)=>{
+  const b=add($('samples'),'button',t==null?'抽帧 '+(i+1):clock(t))
+  b.onclick=()=>showSample(i)
+ })
+ showSample(0)
+ drawFilm(Number(idx))
+}
+$('watch').onclick=()=>choose(cur||examples[0],shot?.index)
+$('plan').onclick=()=>jump('plan')
+window.onhashchange=render
+for(const s of stats){
+ const tr=add($('totals'),'tr','')
+ for(const x of [s.axis,...s.n,s.impacted.length+' / 15'])add(tr,'td',x)
+}
+const steps=[
+ ['P0　01　约束模型输出，定位失败字段','9 条整片回退，涉及角色校验 6 条、枚举 2 条、范围或结构 1 条。让提示词和验证器共用同一份字段定义。边界合法时只回退出错的片段，无法安全拼接时保留整片回退。','非法字段不得进入渲染。记录错误路径，比较有效率与实际剧情分数，不增加默认请求次数。',e=>e.reason],
+ ['P0　02　先定谁在做、谁在说，再安排镜头','先解析完整引语、转述、短信、独白和回忆，再为动作、说话、接收、观察分别绑定人物。继承主语，人物真的发生变化时再换角色。','检查跨镜长句不换人，短信和想象不驱动当面对话，代词归属与动作一致。',e=>e.tags.includes('role')],
+ ['P0　03　用持续状态表达道具和动作','保存物件身份、材质、大小、所属人、容器、支撑面和前后状态。动作需要起始条件、接触或脱离、结束状态。先让关键事件有画面，再加装饰。','检查释放后不粘手、坐下有支撑、容器有内外、穿戴物能离身。最后一拍应看得到文本承诺的结果。',e=>e.tags.includes('object')],
+ ['P0　04　先确定地点和机位，再选背景','全文提取所在、经过、想象和目标地点，区分店外和店内。布景不能匹配时检查已有授权库，再进入受限的补图流程。标出无法表现的场地。','测试同地连续、假设不转场、返回原场景、未知地点提示。AI 背景只画环境，前景保留交互空间。',e=>e.tags.includes('place')],
+ ['P1　05　声音、时长和动作说明分流','在付费分镜前检查配音时长。先用本地两音色验证说话者绑定，再评估豆包英文音色。无对白按动作时钟排镜，关掉旁白和旁白字幕，保留音乐与音效。','验证不同角色切声，单人声线稳定，未授权时不调付费接口。纯动作片无朗读，时长超限给出明确可修改范围。',e=>e.tags.includes('voice')||e.tags.includes('timing')],
+ ['P1　06　把镜头和节奏交给关键事件','机位要能看到事件。比较类固定共同基准，POV 以观察者眼睛为机位，连续动作先画轨迹和落点。按准备、接触、结果与反应分配时长。','检查视线朝向、接触点、效果出现顺序和揭晓时机。遮住字幕、关闭人声，再看动作因果能否读懂。',e=>e.tags.includes('view')||e.tags.includes('action')],
+ ['验收　07　对比原稿回归与新文案盲测','把未呈现的动作、说话者冲突和缺地点写入可定位的告警。C12 同稿回归留存原片，C15 换全新文案重新锁定引擎。','沿用 F02 的目标，身份错配 0 次，镜头语义相符率至少 90%，无需改镜即可发布的成片至少 80%。盲测与回归分开统计。',e=>!e.error&&!e.warnings]
+]
+for(const [title,solution,criteria,match] of steps){
+ const a=add($('steps'),'article','','panel')
+ add(a,'h3',title)
+ add(a,'p',solution)
+ add(a,'p','验收　'+criteria,'sub')
+ const p=add(a,'div','相关记录　','impact')
+ examples.filter(match).forEach(e=>link(p,e))
+}
+render()
+</script></html>

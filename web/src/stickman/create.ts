@@ -1,9 +1,19 @@
 import { scopeGuard, type AccountContext } from '../commerce/accounts.ts'
 import { sql, digest, now, CommerceError, type Database } from '../commerce/db.ts'
 
+export const hanCount = (s: string) => s.match(/[\u4e00-\u9fff]/g)?.length ?? 0
+
 export function validateText(value: unknown) {
   if (typeof value !== 'string' || value.length > 1200) throw new CommerceError('script_length')
   const text = value.trim().replace(/\s+/g, ' ')
+  const count = hanCount(text)
+  if (count) {
+    if (count < 95 || count > 148) throw new CommerceError('script_zh_length')
+    const clean = text.replaceAll(' ', '')
+    if (/[^\u4e00-\u9fff。！？，、：；“”‘’《》,.!?:;…]/.test(clean) || clean.length > 200)
+      throw new CommerceError('script_zh_symbols')
+    return clean
+  }
   const words = text.split(' ')
   if (words.length < 60 || words.length > 85) throw new CommerceError('script_length')
   if (

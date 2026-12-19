@@ -32,14 +32,39 @@ async function reserve(ctx:Run,plate:string,hash:string){
  return !!row
 }
 
+const sharedPath=(hash:string,sha:string)=>'library/scenes/'+hash+'/'+sha+'.img'
+async function verified(ctx:Run,path:string,sha:string){
+ const obj=await ctx.bucket.get(path)
+ if(!obj||obj.size>8388608)return null
+ const data=await obj.arrayBuffer()
+ if(await checksum(data)!==sha||!valid(new Uint8Array(data)))return null
+ return data
+}
+// Publish only template-derived plates that decoded and appeared in an actual render.
+// A job can never upload its own file into this namespace or name the object to read.
+export async function publishScenes(ctx:Run,entries:Entry[],used:string[]){
+ for(const entry of entries){
+  if(!entry.hash||!['generated','cache'].includes(entry.source)||!used.includes(entry.plate))continue
+  const prompt=descriptions.get(entry.plate)
+  if(!prompt||entry.hash!==await digest(JSON.stringify([model,size,prompt])))continue
+  const hash=entry.hash
+  const row=await sql(ctx.db,`SELECT c.content_hash AS sha FROM sm_image_cache c
+   WHERE c.account_id=? AND c.prompt_hash=?
+   AND EXISTS(SELECT 1 FROM sm_image_attempts a WHERE a.account_id=c.account_id AND a.prompt_hash=c.prompt_hash
+   AND a.plate=? AND a.state='stored')`,ctx.owner,hash,entry.plate).first<{sha:string}>()
+  if(!row)continue
+  const data=await verified(ctx,cachePath(ctx.owner,hash,row.sha),row.sha)
+  if(!data)continue
+  await ctx.bucket.put(sharedPath(hash,row.sha),data)
+  await sql(ctx.db,`INSERT OR IGNORE INTO sm_scene_library(prompt_hash,content_hash)
+    SELECT ?,? FROM sm_jobs WHERE account_id=? AND id=? AND attempt=? AND ${live}`,hash,row.sha,ctx.owner,ctx.id,ctx.attempt).run()
+ }
+}
+
 async function cached(ctx:Run,hash:string){
  const row=await sql(ctx.db,'SELECT content_hash AS sha FROM sm_image_cache WHERE account_id=? AND prompt_hash=?',ctx.owner,hash).first<{sha:string}>()
  if(!row)return
- const obj=await ctx.bucket.get(cachePath(ctx.owner,hash,row.sha))
- if(!obj||obj.size>8388608)return null
- const data=await obj.arrayBuffer()
- if(await checksum(data)!==row.sha||!valid(new Uint8Array(data)))return null
- return data
+ return verified(ctx,cachePath(ctx.owner,hash,row.sha),row.sha)
 }
 async function acquire(ctx:Run,plate:string,hash:string,prompt:string,key:string,timeout:number){
  const {db,id,owner,attempt}=ctx
@@ -47,7 +72,13 @@ async function acquire(ctx:Run,plate:string,hash:string,prompt:string,key:string
  let state='unavailable',image:ArrayBuffer|undefined
  try{
   const bytes=await generate({key,inline:true},prompt,ctx.send??fetch,evidence,timeout)
-  if(!valid(bytes))throw Error('invalid')
+  if(!valid(bytes)){
+   // Log dimensions only. Do not retain rejected assets, prompts or provider URLs.
+   const header=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength)
+   const png=bytes.length>=24&&header.getUint32(0)===0x89504e47
+   console.warn('Invalid background',plate,bytes.length,png?[header.getUint32(16),header.getUint32(20)]:[])
+   throw Error('invalid')
+  }
   const data=bytes.buffer
   const sha=await checksum(data)
   await ctx.bucket.put(cachePath(owner,hash,sha),data)
@@ -94,9 +125,11 @@ export async function prepareScenes(ctx:Run){
  async function fill(plate:string):Promise<Entry>{
   const prompt=descriptions.get(plate)!
   const hash=await digest(JSON.stringify([model,size,prompt]))
-  let image=await cached(ctx,hash)
-  if(image===null)return {plate,source:'corrupt'}
-  let source='cache'
+  const shared=await sql(db,'SELECT content_hash AS sha FROM sm_scene_library WHERE prompt_hash=?',hash).first<{sha:string}>()
+  let image=shared?await verified(ctx,sharedPath(hash,shared.sha),shared.sha):undefined
+  let source=image?'shared':'cache'
+  image??=await cached(ctx,hash)
+  if(image===null||(!image&&shared))return {plate,source:'corrupt'}
   if(!image){
    if(!enabled||!key)return {plate,source:'disabled'}
    const remaining=until-Date.now()
