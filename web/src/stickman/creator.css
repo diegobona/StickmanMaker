@@ -1,3 +1,9 @@
+.sm-locks {
+  display: flex;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  margin-block: 10px;
+}
 .sm {
   max-width: 1100px;
   margin: auto;
@@ -28,7 +34,18 @@
   gap: 20px;
   align-items: start;
 }
-.sm section {
+.sm-grid > section {
+  /* Studio cards stay white even when the system switches to dark mode. */
+  color-scheme: light;
+  --a7s-surface: #fffdf9;
+  --a7s-ink: #1d1c1a;
+  --a7s-ink-muted: #5c5852;
+  --a7s-hairline: rgba(29, 28, 26, 0.11);
+  --a7s-hairline-strong: rgba(29, 28, 26, 0.24);
+  --a7s-seal: #8f2429;
+  --a7s-seal-text: #8f2429;
+  --a7s-seal-soft: rgba(143, 36, 41, 0.07);
+  --a7s-on-ink: #faf8f3;
   background: white;
   padding: 22px;
   border: 1px solid #d9dee7;
@@ -37,6 +54,7 @@
 }
 .sm h1,
 .sm h2 {
+  color: #192438;
   font: 700 23px / 1.4 system-ui;
   margin: 0 0 16px;
 }
@@ -115,7 +133,7 @@
   .sm {
     padding: 12px;
   }
-  .sm section {
+  .sm-grid > section {
     padding: 15px;
   }
 }
@@ -145,6 +163,43 @@
   border: 1px solid #9da9bd;
   padding: 5px;
   border-radius: 5px;
+}
+.sm-cast .sm-look {
+  display: grid;
+  grid-template-columns: clamp(86px, 24%, 118px) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding-block: 12px;
+  border-bottom: 1px solid var(--a7s-hairline-strong);
+}
+.sm-look figure {
+  margin: 0;
+  text-align: center;
+  position: sticky;
+  top: 10px;
+}
+.sm-portrait {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.sm-look aside {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(115px, 100%), 1fr));
+  gap: 8px;
+  align-items: center;
+}
+.sm-look label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+}
+.sm-look select {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
 }
 .sm-cast button {
   padding: 6px 10px;
@@ -241,6 +296,23 @@
 .sm-options .sm-row {
   margin-block: 12px;
 }
+.sm-pending-defaults {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #d9dee7;
+  border-radius: 8px;
+  background: #f5f8fd;
+}
+.sm .sm-pending-defaults p {
+  color: #344661;
+}
+.sm .sm-pending-defaults button {
+  padding: 6px 10px;
+  background: white;
+  border: 1px solid #c4cfdf;
+  color: #203a67;
+}
 .sm .sm-submit {
   background: var(--a7s-seal);
   color: var(--a7s-on-ink);
@@ -249,4 +321,133 @@
 }
 .sm-compose p[role="alert"] {
   color: var(--a7s-seal-text);
+}
+.sm-review {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  color: #192438;
+}
+.sm-review legend {
+  padding: 0 0 4px;
+  font-size: 18px;
+  font-weight: 700;
+}
+.sm-review-card,
+.sm-narrator {
+  min-width: 0;
+  border: 1px solid #d9dee7;
+  border-radius: 12px;
+  background: white;
+  padding: 12px;
+}
+.sm-role-main {
+  display: grid;
+  grid-template-columns: clamp(68px, 22%, 96px) minmax(0, 1fr);
+  gap: 14px;
+}
+.sm-role-art {
+  display: grid;
+  align-items: center;
+  border-radius: 9px;
+  background: #faf7f2;
+}
+.sm-role-body {
+  display: grid;
+  align-content: center;
+  gap: 7px;
+  min-width: 0;
+}
+.sm-review b {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.sm-review aside {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e6e8ed;
+}
+.sm-review select,
+.sm-review button,
+.sm .sm-instant {
+  border: 1px solid #c7d0df;
+  color: #203653;
+  background: white;
+  border-radius: 7px;
+  font-size: 14px;
+  min-height: 34px;
+  padding: 4px 10px;
+}
+.sm-review button:not(:disabled):hover,
+.sm .sm-instant:not(:disabled):hover {
+  background: #eef3ff;
+}
+.sm-review button[aria-pressed="true"],
+.sm-review button[aria-expanded="true"] {
+  background: #e5f1ff;
+  border-color: #5179b7;
+}
+.sm-audition,
+.sm-role-actions,
+.sm-role-head,
+.sm-narrator {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sm-role-head,
+.sm-narrator {
+  justify-content: space-between;
+}
+.sm-role-head {
+  font-size: 14px;
+}
+.sm-role-head label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #405574;
+  font-size: 13px;
+  cursor: pointer;
+}
+.sm-role-head input {
+  height: 16px;
+  width: 16px;
+  margin: 0;
+  accent-color: #214f97;
+}
+.sm-audition select {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1;
+  padding-inline: 6px;
+}
+.sm-audition {
+  flex-wrap: nowrap;
+}
+.sm-narrator .sm-audition {
+  flex: 1 1 164px;
+  max-width: 260px;
+}
+.sm .sm-instant {
+  min-height: 42px;
+}
+@media (max-width: 460px) {
+  .sm-review-card,
+  .sm-narrator {
+    padding: 9px;
+  }
+  .sm-role-main {
+    gap: 10px;
+  }
+  .sm-review button {
+    font-size: 13px;
+    padding-inline: 7px;
+  }
 }

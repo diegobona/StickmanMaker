@@ -84,7 +84,9 @@ def apply_delivery(plan, data, cast):
     zh = plan.get('language') == 'zh'
     events = [SimpleNamespace(kind=e['kind'], quote=e['quoted'], actor=e['actor'], i=e['i'], j=e['j'])
               for e in plan['attribution']['events']]
-    runs = script_runs(events, mode, voice_map(cast, zh))
+    from .speech_plan import checked, arrange
+    policy = checked(data,len(marks))
+    runs = arrange(events,policy,cast,zh) if policy else script_runs(events, mode, voice_map(cast, zh))
     if (clock != score(cast, mode, zh, runs, marks)
             or [m['word'] for m in marks] != (units(data['text']) if zh else data['text'].split())
             or any(x['b'] > y['a'] + 1e-6 for x,y in zip(marks, marks[1:]))):
@@ -99,7 +101,7 @@ def apply_delivery(plan, data, cast):
             text = ('' if zh else ' ').join(m['word'] for m in marks[i:j])
             a = marks[i]['a'] if i else 0
             b = marks[j]['a'] if j<len(marks) else plan['seconds']
-            if mode == 'lines':
+            if mode == 'lines' or policy and any(not v['voice'] for v in runs):
                 a = marks[i]['a']
                 b = min(b, r['b']+.08)
                 if zh:
@@ -112,7 +114,7 @@ def apply_delivery(plan, data, cast):
         raise ValueError('caption coverage')
     # The Mandarin pronunciation tokenizer attaches punctuation to the preceding
     # glyph. Move opening quotes to the new SRT cue without moving any syllable.
-    if zh and mode == 'spoken':
+    if zh and mode != 'lines' and all(v['voice'] for v in runs):
         for left,right in zip(caps,caps[1:]):
             if left['text'].endswith(('“','‘','「','『')):
                 right['text'] = left['text'][-1]+right['text']
@@ -120,7 +122,13 @@ def apply_delivery(plan, data, cast):
         if ''.join(c['text'] for c in caps) != data['text']:
             raise ValueError('caption text')
     plan['captions'] = caps
-    if mode != 'spoken':
+    if policy:
+        plan['speechPolicy'] = policy
+        thoughts=[dict(i=r['i'],j=r['j'],a=r['a'],b=r['b']) for r in clock['turns']
+                  if r['role'] in ('thought','guestThought')]
+        if thoughts:plan['thoughts']=thoughts
+        else:plan.pop('thoughts',None)
+    elif mode != 'spoken':
         plan.pop('thoughts', None)
     if mode == 'action':
         plan['actionOnly'] = True

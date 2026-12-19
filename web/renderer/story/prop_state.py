@@ -21,6 +21,23 @@ VERBS = (MOVES | (PASS-{'offer','bring'}) | PUT | FORMS.keys() |
 PENDING = set("try want plan almost nearly would wish not never if hope might without could should will pretend imagine promise intend".split())
 
 
+def wearer_for(actor,syntax,start,cue,literal):
+    """Bind possessives to the resolved subject, never to a costume or voice."""
+    if 'your' in literal:return 'guest'
+    if 'my' in literal:return 'lead'
+    if not literal & {'his','her','their'}:return ''
+    subject = next((t for k in range(cue-1,start-1,-1) for t in syntax[k]
+                    if t.dep_ in ('nsubj','nsubjpass')), None)
+    name = subject.lemma_.lower() if subject is not None else ''
+    if name in ('she','woman','girl','mother','mom','daughter','sister','wife','grandmother'):
+        return OTHER.get(actor,'') if 'his' in literal else actor
+    if name in ('he','man','boy','father','dad','son','brother','husband','grandfather'):
+        return OTHER.get(actor,'') if 'her' in literal else actor
+    if name=='they' or subject is not None and subject.pos_ in ('NOUN','PROPN'):
+        return actor
+    return 'guest' if actor=='lead' else ''
+
+
 def commands(shot, words, syntax, lemmas, mentions, classify, *, extend=False):
     a,b = shot['start'],shot['stop']
     if shot['mode'] != 'narration' or shot['outcome'] in ('negated','hypothetical','goal_missed'):
@@ -60,8 +77,6 @@ def commands(shot, words, syntax, lemmas, mentions, classify, *, extend=False):
         noun = next((r for i,r in refs if i<end and r.asset not in SURFACES),Ref())
         literal = {raw[i] for i in scope}
         pronoun = bool(literal & {'it','this','that','them','one','other'})
-        wearer = ('guest' if 'your' in literal else 'lead' if 'my' in literal else
-                  'guest' if literal & {'his','her'} and actor=='lead' and v not in PASS else '')
         if v in MOVES and terms & {'foot','arm','leg','finger','hand'} and not noun.asset:
             continue
         target = Ref()
@@ -146,10 +161,11 @@ def commands(shot, words, syntax, lemmas, mentions, classify, *, extend=False):
             noun=Ref(shot['item'])
         if noun.asset and classify(noun.asset) in STILL and noun.asset!='chair':
             continue
+        wearer = wearer_for(actor,syntax,a,cue,literal) if kind in ('wear','remove') else ''
         yield cue,Command(kind,actor,noun,target,wearer)
 
 
-def compile_props(plan, cast, *, parsed=None):
+def compile_props(plan, cast, *, parsed=None, casting=None):
     if any(plan.get(k) for k in SPECIAL):
         return
     from .planner import parse, classify
@@ -196,6 +212,18 @@ def compile_props(plan, cast, *, parsed=None):
             plan['warnings'].append(dict(shot=n,code=code,term=lemmas[cue]+' '+term))
         for cue,cmd in cmds:
             if any(j==cue for j,_ in gaps):continue
+            # "Wearing" can describe the starting outfit. Do not invent a
+            # pickup for an accessory already drawn on the subject. Explicit
+            # put-on / removal commands and previously moved props still run.
+            if (casting and cmd.kind=='wear' and lemmas[cue]=='wear' and cmd.item.asset in HEAD
+                    and not any(o['asset']==cmd.item.asset for o in world.objects.values())):
+                role=cmd.wearer or cmd.actor
+                base=cast['spec'].get(role,{})
+                visible=base.get('hat','plain')!='plain' if cmd.item.asset=='billed-cap' else base.get('glasses')
+                if visible or casting['locks'].get(role):
+                    if len(cmds)==1 and s['item'] in HEAD | {'tumbler-glass',''}:
+                        s.update(item='',kind=classify(''),extra='',word='',ownerBefore='none',ownerAfter='none')
+                    continue
             time = words[cue]['a']
             source = next((e for e in track if e['a']<=time<e['b']),None)
             if source and (source['quoted'] or source['kind'] not in ('action','tag')):

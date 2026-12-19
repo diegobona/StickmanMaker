@@ -1,16 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Composer } from './Composer.tsx'
-import type { Delivery } from './delivery.ts'
+import { type Delivery, type Preference, deliveryLabel } from './delivery.ts'
 import type { Writing } from './script.ts'
-import type { Cast, CastVersion } from './cast.ts'
+import type { Cast, CastVersion, Feature } from './cast.ts'
+import catalog from '../../renderer/story/cast.json'
+import type { Locks, Edits } from './casting.ts'
 import { CastEditor } from './CastEditor.tsx'
 import './creator.css'
+
+// Older saved characters omit optional features. The editor shows the first
+// option for each omission, so selecting it again restores the original look.
+const features = Object.keys(catalog.features) as Feature[]
+function sameCast(a: Cast, b: Cast) {
+  if (a.dialogue !== b.dialogue || a.voice !== b.voice || a.guestVoice !== b.guestVoice) return false
+  return (['lead', 'guest'] as const).every((role) => {
+    const x = a[role],
+      y = b[role]
+    return (
+      x.hat === y.hat &&
+      x.glasses === y.glasses &&
+      x.color === y.color &&
+      features.every((key) => {
+        const first = Object.keys(catalog.features[key])[0]
+        return (x[key] ?? first) === (y[key] ?? first)
+      })
+    )
+  })
+}
 
 type Scope = { accountId: string; scopeVersion: number }
 type Item = { id: string; title: string; state: string; stage: string }
 type Job = Item & {
+  automaticCast?: string | null
   characterVersion: number
   delivery: Delivery
+  preference?: Preference
+  narratorVoice?: string
   script: string
   original?: string
   writingMode?: 'topic' | 'adjust'
@@ -59,12 +84,17 @@ const messages: Record<string, string> = {
   invalid_delivery: '请选择配音方式。',
   action_length: '动作说明请写 30–148 个汉字或 18–85 个英文单词。',
   lines_length: '对白与动作说明合计需 45–148 个汉字或 28–85 个英文单词。',
-  no_lines: '请用双引号标明人物说出的台词。',
+  no_lines: '请用主角、配角标签或双引号标明人物台词。',
+  no_narration: '混合配音还需要旁白。请补充旁白或选择仅角色对白。',
+  no_voice: '没有可配音的内容，请补充台词或选择无人声。',
+  turn_length: '台词和动作合计需 45–148 个汉字或 28–85 个英文单词。',
+  too_many_speakers: '目前支持两位出镜说话人，请合并角色或改用旁白。',
+  empty_turn: '每个角色标签后都需要有正文。',
   speech_long: '预计朗读时间过长，请缩短句子或减少长词。',
   script_english: '请使用英文正文和常用标点，避免单独的符号。',
   insufficient_credits: '可用秒数不足。',
   container_409: '实测语速无法自然适配 30 秒，请调整台词长度。已释放预留。',
-  container_412: '没有可确认说话人的台词，请补充说话人或改为读全文。已释放预留。',
+  container_412: '没有可确认说话人的台词，请用主角、配角标注台词或改为仅旁白。已释放预留。',
   container_422: '配音或画面质检未通过，已释放预留。',
   container_503: '渲染服务暂时无法连接，已释放预留。请稍后重试。',
   container_504: '配音服务超时，已释放预留。请稍后重试。',
@@ -229,13 +259,18 @@ export function Creator() {
   const [items, setItems] = useState<Item[]>([])
   const [selected, select] = useState('')
   const [job, setJob] = useState<Job>()
-  const [seed, setSeed] = useState<{ key: string; text: string; delivery: Delivery }>()
+  const [seed, setSeed] = useState<{
+    key: string
+    text: string
+    delivery: Preference
+    narratorVoice?: string
+  }>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [rev, tick] = useState(0)
   const [saved, setSaved] = useState<CastVersion>()
   const [draft, edit] = useState<Cast>()
-  const dirty = JSON.stringify(saved?.spec) !== JSON.stringify(draft)
+  const dirty = !!saved && !!draft && !sameCast(saved.spec, draft)
   const submission = useRef('')
   const adopt = useCallback((version: CastVersion) => {
     setSaved(version)
@@ -313,19 +348,43 @@ export function Creator() {
       tick((n) => n + 1)
     }
   }
+  const saveDefaults = () => {
+    if (!saved || !draft || !scope || !dirty || busy) return
+    void run(async () => {
+      const version = await api<CastVersion>('stickman/characters', scope, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: saved.version, spec: draft }),
+      })
+      adopt(version)
+    })
+  }
   const ready = scope && balance?.voice === 'af_heart'
   const submit = async (
     source: string,
-    mode: Delivery,
+    mode: Preference,
     writingId?: string,
+    narratorVoice?: string,
+    casting?: Locks,
+    edits?: Edits,
     characterVersion = saved?.version,
+    reuseCast?: string,
   ) => {
     if (!ready || busy || !characterVersion || balance.seconds < 30) return
     submission.current ||= crypto.randomUUID()
     const task = await api<{ id: string }>('stickman/create', scope, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': submission.current },
-      body: JSON.stringify({ text: source, characterVersion, delivery: mode, writingId }),
+      body: JSON.stringify({
+        text: source,
+        characterVersion,
+        delivery: mode,
+        writingId,
+        narratorVoice,
+        casting,
+        edits,
+        reuseCast,
+      }),
     })
     select(task.id)
     setJob(undefined)
@@ -372,12 +431,15 @@ export function Creator() {
             <h1>创作火柴人短片</h1>
             {balance && !ready && <p role="status">配音未就绪</p>}
             <Composer
+              saved={saved}
               key={seed?.key ?? scope.accountId}
               initial={seed}
-              available={!!ready && !!saved && !dirty}
+              available={!!ready && !!saved}
+              pendingDefaults={
+                dirty && saved ? { save: saveDefaults, undo: () => edit(saved.spec) } : undefined
+              }
               busy={busy}
               writer={balance?.localPlanner === false}
-              dialogue={!!draft?.dialogue}
               images={!!balance?.images}
               seconds={balance?.seconds ?? 0}
               messages={messages}
@@ -402,16 +464,7 @@ export function Creator() {
                   busy={busy}
                   dirty={dirty}
                   change={edit}
-                  save={() =>
-                    void run(async () => {
-                      const version = await api<CastVersion>('stickman/characters', scope, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ version: saved.version, spec: draft }),
-                      })
-                      adopt(version)
-                    })
-                  }
+                  save={saveDefaults}
                 />
               )}
               {error === messages.character_conflict && (
@@ -428,7 +481,6 @@ export function Creator() {
                 </button>
               )}
             </Composer>
-            {dirty && <p role="status">展开高级设置，保存或撤销角色修改后再生成。</p>}
             <h2>我的项目</h2>
             {!items.length && <p>生成后可以关闭页面，稍后回来查看。</p>}
             {items.map((i) => (
@@ -484,7 +536,7 @@ export function Creator() {
                     <p>{job.initialDraft}</p>
                   </details>
                 )}
-                <h2>实际剧本</h2>
+                <h2>实际剧本 · {deliveryLabel[job.delivery]}</h2>
                 <p className="sm-script">{job.original ?? job.script}</p>
                 {job.state === 'failed' && (
                   <button
@@ -493,7 +545,16 @@ export function Creator() {
                     onClick={() => {
                       submission.current = ''
                       void run(() =>
-                        submit(job.original ?? job.script, job.delivery, job.writingId, job.characterVersion),
+                        submit(
+                          job.original ?? job.script,
+                          job.preference ?? job.delivery,
+                          job.writingId,
+                          job.narratorVoice,
+                          undefined,
+                          undefined,
+                          job.characterVersion,
+                          job.automaticCast ? job.id : undefined,
+                        ),
                       )
                     }}
                   >
@@ -507,7 +568,8 @@ export function Creator() {
                     setSeed({
                       key: crypto.randomUUID(),
                       text: job.original ?? job.script,
-                      delivery: job.delivery,
+                      delivery: job.preference ?? job.delivery,
+                      narratorVoice: job.narratorVoice,
                     })
                     window.requestAnimationFrame(() => document.getElementById('story')?.focus())
                     submission.current = ''

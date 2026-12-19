@@ -152,7 +152,7 @@ function conversation(){
    if(guest)c.scale(-1,1)
    if(d.seated)seatedPose(j)
    const expression=laughing?'joy':scared?'worried':d.chorus?'smile':talk?q.expression:wave>.55?'smile':'focused'
-   actor(j,expression,{guest,talk:talk&&t>=cue,cue,blink:!guest&&inhale>.26,look:.72,
+   actor(j,expression,{guest,freeArms:!listenItem,seated:d.seated,talk:talk&&t>=cue,cue,blink:!guest&&inhale>.26,look:.72,
     down:guest?-.21:.15,angle:talk?-.047+.074*nod:.13*nod})
    if(!guest)checkFeet(0)
    if(listenItem){

@@ -205,6 +205,13 @@ function balanceView(x,y,angle,steer,corrected){
    rect(-9,-45,18,46,plum,ink,3,8)
    line([-33,-54,33,-54],6);line([0,-21,0,-79],8)
    line([-27,-54,0,-77,27,-54],5)
+   if(customLook(costume())){
+    layer(0,-89,0,.34,()=>{
+     figure.torso(costume(),[[0,0],[0,121],[0,39]],{},t)
+     figure.drawHead(costume(),0,0,0,'smile',portraitFace,{},t)
+    })
+    return
+   }
    circ(0,-89,16,cream,ink,3)
    if(costume().hat!=='plain')rect(-16,-105,35,9,accent()[0],ink,3,4)
    if(costume().glasses)for(const x of [-6,6])circ(x,-88,5,null,ink,2)
@@ -353,6 +360,7 @@ function performScene(){
 }
 function composeShot(){
  currentStats().frames++
+ if(q.blocking)return illustrateEnsemble(q.blocking)
  if(q.coverage!==undefined)return illustrateCoverage(plan.cameraTrack[q.coverage])
  if(plan.pov)return illustratePov()
  if(plan.disguise)return illustrateDisguise()

@@ -137,7 +137,9 @@ function paintPortable(p){
   if(propSheets.has(asset))return paintSheet(p)
   if(asset==='billed-cap'){
    const [cloth,shade]=wardrobe.palettes[color]
-   if(style==='beanie'){
+   if(style==='helmet'||style==='toque'){
+    layer(0,31,0,.74,()=>figure.hatTop(style,cloth,shade))
+   }else if(style==='beanie'){
     circ(-11,-21,8,cloth,ink,3)
     path([-35,13,'c',-32,-27,24,-29,35,13],cloth,ink,3)
     for(let i=-2;i<=2;i++)line([i*8,-9+abs(i)*2,i*11,11],2,shade)
@@ -171,8 +173,10 @@ function paintPortable(p){
 function propPerformer(who,seat,seatChange,guest,atChair){
  const sign=propWay(who),z=1.18
  const root=seatChange?270+sign*32:atChair?270-sign*190:who==='guest'?422:guest?118:139
- const hip=[mix(root,270,seat),mix(480,propStage.seat-5,seat)]
- const shoulder=[hip[0]+sign*(13+seat*5),hip[1]-102+sin(t*3)*2]
+ // Size the torso before computing prop targets, including hats and glasses.
+ const child=ensemble[who].age==='child'
+ const hip=[mix(root,270,seat),mix(child?518:480,propStage.seat-5,seat)]
+ const shoulder=[hip[0]+sign*(13+seat*5),hip[1]-(child?84:102)+sin(t*3)*2]
  return {who,sign,z,root,hip,shoulder,seat,grips:[],profile:{...ensemble[who]}}
 }
 function propAnchor(o,cast,all,h){
@@ -245,7 +249,10 @@ function propFrame(id,a,b,cast,all,e,r){
   pos=[mix(from[0],to[0],fall),mix(from[1],to[1],fall*fall)]
  }
  const phase=(form)=>mix(+(a.form===form),+(b.form===form),v)
- const worn=(a.place==='worn'&&v===0)||(b.place==='worn'&&v===1)
+ // A different object's transition (or the idle shot clock) must not
+ // temporarily detach a hat or glasses that never changed wearer.
+ const unchanged=a.place==='worn'&&b.place==='worn'&&a.parent===b.parent
+ const worn=unchanged||(a.place==='worn'&&v===0)||(b.place==='worn'&&v===1)
  const attached=worn?(v===0?a:b).parent:''
  const insideScale=a.asset.startsWith('prop-')?.48:.68
  const p={...a,id,x:pos[0],y:pos[1],w,h,form:v===1?b.form:a.form,
@@ -289,7 +296,15 @@ function drawHandlingActor(a,stats,r,focus){
  a.grips.sort((x,y)=>Number(x.action)-Number(y.action))
  for(let i=0;i<2;i++){
   const g=a.grips[i],idle=[hip[0]+sign*(i?-31:46),hip[1]+28+4*sin(t*3+i)]
-  const pt=g?tweenPoint(idle,g.pt,g.weight,19):idle
+  let pt=g?tweenPoint(idle,g.pt,g.weight,19):idle
+  // A resting prop should not swallow a gesture. Use the first free arm
+  // without displacing an occupied wrist or changing the held object.
+  if(!g&&i===a.grips.length&&q.features?.includes('wave')&&[who,'both'].includes(q.performer)){
+   const f=go(t,q.at,q.end),lift=smooth(go(f,0,.27))*(1-smooth(go(f,.78,1)))
+   const reach=profile.age==='child'?.86:1
+   pt=tweenPoint(idle,[shoulder[0]+sign*(i?-1:1)*(79+16*sin(f*TAU*2.8))*reach,shoulder[1]-82*reach],lift)
+   if(lift>.95)stats.waveFrames=(stats.waveFrames||0)+1
+  }
   targets.push(pt)
   if(!g)continue
   const length=Math.hypot(pt[0]-shoulder[0],pt[1]-shoulder[1])
@@ -301,7 +316,7 @@ function drawHandlingActor(a,stats,r,focus){
  }
  j[1]=local(hip)
  j[2]=local(shoulder)
- j[0]=[j[2][0]+4,j[2][1]-41+2*sin(PI*r)]
+ j[0]=[j[2][0]+4,j[2][1]-(profile.age==='child'?44:41)+2*sin(PI*r)]
  placeLegs(j,0,0,1)
  for(let i=0;i<2;i++){
   const pt=local(targets[i])
@@ -312,7 +327,7 @@ function drawHandlingActor(a,stats,r,focus){
  const expression=speaker||q.actor===who?q.expression:'smile'
  layer(root,base,0,z,()=>{
   c.scale(sign,1)
-  actor(j,expression,{guest,profile,look:.69,down:focus?.y>425?.48:.18,talk:speaker&&q.mode==='dialogue'})
+  actor(j,expression,{guest,profile,fitted:true,look:.69,down:focus?.y>425?.48:.18,talk:speaker&&q.mode==='dialogue'})
  })
  const joints=roleJoints.get(who)
  for(const k of [8,10]){

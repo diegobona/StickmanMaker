@@ -352,6 +352,12 @@ function povFacing(d,v,turn,shoulder){
    const guest=d.viewer==='guest',hat=costume(guest).hat,[color,shade]=accent(guest)
    layer(-23-11*accuse,699+11*accuse,.05*sin(t*4),2.84,()=>{
     line([0,0,0,142],13)
+    const subject=costume(guest)
+    if(customLook(subject)){
+     figure.torso(subject,[[0,0],[0,137],[0,50]],{},t)
+     figure.drawHead(subject,0,0,0,'neutral',portraitFace,{rear:true,reverseCap:true},t)
+     return
+    }
     circ(0,0,49,white,ink,5)
     if(hat==='cap'){
      path([-48,-3,'q',-41,-86,35,-49,'q',47,-35,50,-14,84,-5,'q',97,0,70,2,36,2],color,ink,5)

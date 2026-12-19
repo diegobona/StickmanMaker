@@ -2,28 +2,48 @@ import { scopeGuard, type AccountContext } from '../commerce/accounts.ts'
 import { sql, digest, now, CommerceError, type Database } from '../commerce/db.ts'
 
 import { parseScript } from './script.ts'
-import { deliveryFor, estimateSpeech, hanCount } from './delivery.ts'
+import { castScript, readLocks, readHints, readEdits, type Hints, type Selection } from './casting.ts'
+import { fromRow, initial, latestCast } from './cast.ts'
+import catalog from '../../renderer/story/cast.json' with { type: 'json' }
+import { deliveryFor, estimateSpeech, hanCount, preferenceFor, isLine, quotePattern } from './delivery.ts'
 
 export function validateText(value: unknown, preference: unknown = 'auto') {
   if (typeof value !== 'string' || value.length > 1200) throw new CommerceError('script_length')
-  const { text } = parseScript(value)
+  const { text, cues, units } = parseScript(value)
   const count = hanCount(text)
-  const mode = deliveryFor(text, preference)
-  if (mode === 'lines' && !/“[^“”]+”|"[^"]+"|‘[^‘’]+’/.test(text)) throw new CommerceError('no_lines')
-  if (mode === 'spoken' && estimateSpeech(text) > 55) throw new CommerceError('speech_long')
+  const mode = deliveryFor(value, preference)
+  const labelled = cues.some(isLine)
+  const pauses = cues.some((c) => c.role === 'silent')
+  const labelledUnits = cues.reduce((n, c) => n + c.j - c.i, 0)
+  if (mode !== 'action' && units > 0 && labelledUnits === units && cues.every((c) => c.role === 'silent'))
+    throw new CommerceError('no_voice')
+  if (
+    (mode === 'lines' || preference === 'mixed') &&
+    !labelled &&
+    (labelledUnits === units || !quotePattern.test(text))
+  )
+    throw new CommerceError('no_lines')
+  if (
+    preference === 'mixed' &&
+    ((labelledUnits === units && !cues.some((c) => c.role === 'narrator')) ||
+      (!cues.length && !/[a-z0-9\u4e00-\u9fff]/i.test(text.replace(new RegExp(quotePattern, 'g'), ''))))
+  )
+    throw new CommerceError('no_narration')
+  const short = mode === 'lines' || pauses
+  if (mode !== 'action' && !short && estimateSpeech(text) > 55) throw new CommerceError('speech_long')
   if (count) {
-    if (mode === 'action' && (count < 30 || count > 148)) throw new CommerceError('action_length')
-    if (mode === 'lines' && (count < 45 || count > 148)) throw new CommerceError('lines_length')
-    if (mode === 'spoken' && (count < 95 || count > 148)) throw new CommerceError('script_zh_length')
+    if (count > 148 || count < (mode === 'action' ? 30 : short ? 45 : 95))
+      throw new CommerceError(
+        mode === 'action' ? 'action_length' : short ? 'turn_length' : 'script_zh_length',
+      )
     const clean = text.replaceAll(' ', '')
     if (/[^\u4e00-\u9fff。！？，、：；“”‘’《》,.!?:;…]/.test(clean) || clean.length > 200)
       throw new CommerceError('script_zh_symbols')
     return clean
   }
   const words = text.split(' ')
-  if (mode === 'action' && (words.length < 18 || words.length > 85)) throw new CommerceError('action_length')
-  if (mode === 'lines' && (words.length < 28 || words.length > 85)) throw new CommerceError('lines_length')
-  if (mode === 'spoken' && (words.length < 60 || words.length > 85)) throw new CommerceError('script_length')
+  if (words.length > 85 || words.length < (mode === 'action' ? 18 : short ? 28 : 60))
+    throw new CommerceError(mode === 'action' ? 'action_length' : short ? 'turn_length' : 'script_length')
   if (
     words.some((word) => !/[a-zA-Z0-9]/.test(word) || word.length > 32) ||
     /[^a-zA-Z0-9.,?!:;"'() ’“”-]/.test(text)
@@ -45,7 +65,13 @@ export async function create(db: Database, scope: AccountContext, request: Reque
   if (bytes.length > 5000) throw new CommerceError('invalid_request')
   const payload = JSON.parse(bytes)
   const text = validateText(payload?.text, payload?.delivery)
-  const delivery = deliveryFor(text, payload?.delivery)
+  const preference = preferenceFor(payload.delivery)
+  const delivery = deliveryFor(payload.text, preference)
+  const narrator = payload.narratorVoice ?? 'auto'
+  if (typeof narrator !== 'string' || (narrator !== 'auto' && !Object.hasOwn(catalog.voices, narrator)))
+    throw new CommerceError('invalid_character')
+  const { cues, breaks } = parseScript(payload.text)
+  let hints: Hints | undefined
   const original: string = payload.text
   const writing = payload.writingId ?? null
   if (writing !== null) {
@@ -53,24 +79,41 @@ export async function create(db: Database, scope: AccountContext, request: Reque
       throw new CommerceError('invalid_draft')
     const row = await sql(
       db,
-      'SELECT language FROM sm_writing WHERE account_id=? AND actor=? AND id=? AND draft IS NOT NULL',
+      'SELECT language,draft,info FROM sm_writing WHERE account_id=? AND actor=? AND id=? AND draft IS NOT NULL',
       scope.accountId,
       scope.userId,
       writing,
-    ).first<{ language: string }>()
+    ).first<{ language: string; draft: string; info: string | null }>()
     if (!row || row.language !== (hanCount(text) ? 'zh' : 'en')) throw new CommerceError('invalid_draft')
+    if (original === row.draft) hints = readHints(JSON.parse(row.info ?? 'null')?.cast)
   }
-  const version = payload.characterVersion
+  let version = payload.characterVersion
   if (version !== undefined && (!Number.isSafeInteger(version) || version < 1))
     throw new CommerceError('invalid_character')
+  // An absent lock set keeps the old manual API contract. The web composer
+  // sends {} for auto. Hash user choices, never a subsequently resolved default.
+  const locks = payload.casting === undefined ? undefined : readLocks(payload.casting)
+  const edits = payload.edits === undefined ? undefined : readEdits(payload.edits)
+  if (edits && !locks) throw new CommerceError('invalid_character')
+  const retry = payload.reuseCast
+  if (retry !== undefined && (locks || typeof retry !== 'string' || !/^[0-9a-f-]{36}$/.test(retry)))
+    throw new CommerceError('invalid_character')
+  const plan = { version: 1, preference, mode: delivery, narrator, cues, breaks }
+  let speechPlan = preference === 'spoken' && !cues.length ? null : JSON.stringify(plan)
   const inputHash = await digest(
-    writing || original !== text
-      ? JSON.stringify(['script-v2', version ?? null, 30, original, delivery, writing])
-      : delivery !== 'spoken'
-        ? JSON.stringify(['local-kokoro-v2', version ?? null, 30, text, delivery])
-        : version
-          ? JSON.stringify(['local-kokoro-v1', version, 30, text])
-          : 'local-kokoro-v1:default:30:' + text,
+    edits
+      ? JSON.stringify(['cast-edit-v1', version ?? null, original, writing, plan, locks, edits])
+      : locks || retry
+        ? JSON.stringify(['cast-v1', version ?? null, original, writing, plan, locks, retry])
+        : speechPlan
+          ? JSON.stringify(['script-v3', version ?? null, 30, original, writing, speechPlan])
+          : writing || original !== text
+            ? JSON.stringify(['script-v2', version ?? null, 30, original, delivery, writing])
+            : delivery !== 'spoken'
+              ? JSON.stringify(['local-kokoro-v2', version ?? null, 30, text, delivery])
+              : version
+                ? JSON.stringify(['local-kokoro-v1', version, 30, text])
+                : 'local-kokoro-v1:default:30:' + text,
   )
   const actor = scope.userId,
     owner = scope.accountId,
@@ -91,16 +134,48 @@ export async function create(db: Database, scope: AccountContext, request: Reque
   }
   const prior = await existing()
   if (prior) return prior
-  if (
-    version > 1 &&
-    !(await sql(
+  const row =
+    version > 1
+      ? await sql(
+          db,
+          "SELECT version,spec FROM sm_characters WHERE account_id=? AND id='default' AND version=?",
+          owner,
+          version,
+        ).first<{ version: number; spec: string }>()
+      : null
+  if (version > 1 && !row) throw new CommerceError('invalid_character')
+  if (locks) {
+    const base = row ? fromRow(row) : version === 1 ? initial : await latestCast(db, owner)
+    version = base.version
+    const casting = castScript(original, base.spec, locks, hints, narrator, edits)
+    speechPlan = JSON.stringify({ ...plan, casting })
+  } else if (retry) {
+    const prior = await sql(
       db,
-      "SELECT 1 FROM sm_characters WHERE account_id=? AND id='default' AND version=?",
+      `SELECT r.original_script,r.writing_id,r.character_version,r.speech_plan
+        FROM sm_jobs j JOIN sm_revisions r ON r.id=j.revision_id AND r.account_id=j.account_id
+        JOIN sm_projects p ON p.id=r.project_id AND p.account_id=r.account_id
+        WHERE j.account_id=? AND j.id=? AND j.state='failed' AND p.deleted IS NULL`,
       owner,
-      version,
-    ).first())
-  )
-    throw new CommerceError('invalid_character')
+      retry,
+    ).first<{
+      original_script: string
+      writing_id: string | null
+      character_version: number
+      speech_plan: string
+    }>()
+    if (
+      !prior ||
+      prior.original_script !== original ||
+      prior.writing_id !== writing ||
+      prior.character_version !== version
+    )
+      throw new CommerceError('invalid_character')
+    const frozen = JSON.parse(prior.speech_plan ?? 'null') as (typeof plan & { casting: Selection }) | null
+    if (!frozen?.casting || frozen.narrator !== narrator || frozen.preference !== preference)
+      throw new CommerceError('invalid_character')
+    speechPlan = prior.speech_plan
+  }
   const id = crypto.randomUUID(),
     project = crypto.randomUUID(),
     rev = crypto.randomUUID()
@@ -135,18 +210,19 @@ export async function create(db: Database, scope: AccountContext, request: Reque
       ),
       sql(
         db,
-        `INSERT INTO sm_revisions (id,account_id,project_id,version,script,character_id,character_version,delivery,original_script,writing_id)
+        `INSERT INTO sm_revisions (id,account_id,project_id,version,script,character_id,character_version,delivery,original_script,writing_id,speech_plan)
         VALUES (?,?,?,1,?,'default',
-        coalesce(?, (SELECT max(version) FROM sm_characters WHERE account_id=? AND id='default')),?,?,?)`,
+        coalesce(?, (SELECT max(version) FROM sm_characters WHERE account_id=? AND id='default')),?,?,?,?)`,
         rev,
         owner,
         project,
         text,
         version ?? null,
         owner,
-        delivery,
+        delivery === 'mixed' || delivery === 'narration' ? 'spoken' : delivery,
         original,
         writing,
+        speechPlan,
       ),
       sql(
         db,

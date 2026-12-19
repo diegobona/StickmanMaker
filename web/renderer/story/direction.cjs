@@ -149,7 +149,7 @@ function directStage(){
     (shared&&prev.button)||'green'
    if(a==='reach'||a==='use')d.view='near'
   }
-  if(!item&&!d.low)d.gesture=gestureFor(a,shot.expression)
+  if(!item&&!d.low)d.gesture=shot.features?.includes('wave')?'wave':gestureFor(a,shot.expression)
   // Allow a held object to survive a pause until a later explicit use.
   if(shared&&!item&&prev.carry&&['react','think','breathe','close','open'].includes(a)){
    const future=plan.shots.slice(n+1,n+4).find(x=>x.item)
@@ -177,6 +177,14 @@ function directStage(){
   if(shot.handling)handlingDirection(shot,d,prev)
   if(site)directView(d,shot,prev)
   if(shot.coverage!==undefined)cameraDirection(d,shot,prev)
+  if(shot.blocking){
+   const e=shot.blocking
+   d.view=e.kind
+   d.mainGuest=e.actor==='guest'
+   d.camera=[1,270,405]
+   d.join=false
+   d.streak=1
+  }
   directions.push(d)
   prev=d
  }
@@ -191,6 +199,7 @@ function useWipe(k){
    plan.shots[k].end-plan.shots[k].at>1
 }
 function lens(n){
+ if(plan.shots[n]?.blocking)return {z:1,tx:0}
  if(plan.shots[n]?.coverage!==undefined||plan.shots[n]?.handling?.events.length)return {z:1,tx:0}
  if(plan.trajectory||plan.support||plan.memory||plan.encounter||plan.conversation||plan.fixtures||plan.disguise||plan.pov)return {z:1,tx:0}
  const d=directions[n],sway=sin(PI*u)

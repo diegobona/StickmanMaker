@@ -127,7 +127,7 @@ class World:
         profile = self.cast[parent] if parent in SINGLE else self.cast['lead']
         self.objects[key] = dict(asset=ref.asset, label=ref.label, place=place, parent=parent,
             form='flat' if ref.asset in SHEETS else 'whole', open=opened, occupant='',
-            style=profile['hat'] if profile['hat'] in ('cap','beanie') else 'cap',
+            style=profile['hat'] if profile['hat'] in ('cap','beanie','helmet','toque') else 'cap',
             color=profile['color'], overrides=[parent] if place=='worn' else [], spot=0)
         if ref.asset in BINS:
             self.objects[key]['empty'] = None

@@ -86,7 +86,7 @@ def subject(tokens,people):
 def concrete_word(mentions,a,b,item):
     return any(mentions.get(i)==item for i in range(a,b))
 
-def assign_roles(plan,segments,syntax,lemmas,mentions,people,classify,dialogue,track=None):
+def assign_roles(plan,segments,syntax,lemmas,mentions,people,classify,dialogue,track=None,*,solo=False):
     plan['roles']=1
     shots=plan['shots']
     words=plan['words']
@@ -123,6 +123,8 @@ def assign_roles(plan,segments,syntax,lemmas,mentions,people,classify,dialogue,t
         recipient=beat.get('recipient','none')
         if source and source.recipient in SINGLE:
             recipient=source.recipient
+        if solo and (not source or source.kind not in ('message','speech')):
+            actor,recipient='lead','none'
         speaker='none'
         event='none'
         verbs={t.lemma_.lower() for t in ts if t.pos_=='VERB'}
@@ -324,6 +326,8 @@ def assign_roles(plan,segments,syntax,lemmas,mentions,people,classify,dialogue,t
             performer='lead' if 'lead' in (actor,recipient) else actor
         else:
             performer=actor
+        if solo and performer=='lead' and recipient=='guest' and event not in ('transfer','offer','pass'):
+            recipient='none'
         if not dialogue and ('guest' in (performer,recipient) or performer=='both') and mode!='message':
             if not warned:
                 plan['warnings'].append(dict(shot=n+1,code='guest_unavailable',term='guest'))

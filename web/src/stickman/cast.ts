@@ -2,22 +2,40 @@ import catalog from '../../renderer/story/cast.json' with { type: 'json' }
 import { scopeGuard, type AccountContext } from '../commerce/accounts.ts'
 import { sql, CommerceError, type Database } from '../commerce/db.ts'
 
-export type Cast = typeof catalog.defaults & { guestVoice?: string }
-export type Character = Cast['lead']
+export type Feature = keyof typeof catalog.features
+export type Character = typeof catalog.defaults.lead & Partial<Record<Feature, string>>
+export type Cast = Omit<typeof catalog.defaults, 'lead' | 'guest'> & {
+  lead: Character
+  guest: Character
+  guestVoice?: string
+}
 export type CastVersion = { version: number; spec: Cast }
-const initial = { version: 1, spec: catalog.defaults }
+export const initial = { version: 1, spec: catalog.defaults }
 
-function validate(spec: Cast): Cast {
-  const character = (c: Character) => {
+export function character(c: Character): Character {
+  if (
+    !catalog.hats.includes(c?.hat) ||
+    typeof c.color !== 'string' ||
+    !Object.hasOwn(catalog.palettes, c.color) ||
+    typeof c.glasses !== 'boolean'
+  )
+    throw new CommerceError('invalid_character')
+  const result: Character = { hat: c.hat, color: c.color, glasses: c.glasses }
+  for (const [key, value] of Object.entries(c)) {
+    if (Object.hasOwn(result, key)) continue
+    const field = key as Feature
     if (
-      !catalog.hats.includes(c?.hat) ||
-      typeof c.color !== 'string' ||
-      !Object.hasOwn(catalog.palettes, c.color) ||
-      typeof c.glasses !== 'boolean'
+      !Object.hasOwn(catalog.features, key) ||
+      typeof value !== 'string' ||
+      !Object.hasOwn(catalog.features[field], value)
     )
       throw new CommerceError('invalid_character')
-    return { hat: c.hat, color: c.color, glasses: c.glasses }
+    result[field] = value
   }
+  return result
+}
+
+function validate(spec: Cast): Cast {
   if (
     typeof spec?.voice !== 'string' ||
     !Object.hasOwn(catalog.voices, spec.voice) ||

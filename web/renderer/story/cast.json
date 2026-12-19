@@ -4,9 +4,25 @@
     "lagoon": ["#14b5a4", "#096967"],
     "denim": ["#4086ef", "#264b9c"],
     "plum": ["#a96bda", "#693d99"],
-    "honey": ["#f5ac29", "#b86418"]
+    "honey": ["#f5ac29", "#b86418"],
+    "rose": ["#f36b89", "#b03462"],
+    "pine": ["#57ac78", "#21604a"],
+    "slate": ["#617195", "#364361"]
   },
-  "hats": ["cap", "beanie", "plain"],
+  "hats": ["cap", "beanie", "plain", "helmet", "toque", "crown"],
+  "features": {
+    "age": { "adult": "成年", "child": "儿童", "senior": "老年" },
+    "build": { "regular": "标准", "slender": "纤细", "athletic": "宽肩", "round": "圆润" },
+    "hair": { "bare": "无发", "sweep": "侧分", "crop": "短刺发", "curls": "卷发", "bob": "齐肩发", "pony": "高马尾", "bun": "发髻" },
+    "hairColor": { "auto": "随年龄", "ink": "墨黑", "brown": "栗棕", "ginger": "橘红", "gold": "金黄", "silver": "银灰" },
+    "beard": { "none": "无胡须", "moustache": "八字胡", "short": "短络腮胡" },
+    "outfit": { "classic": "经典线条", "tee": "短袖", "hoodie": "连帽衫", "blazer": "西装", "coat": "白大褂", "overalls": "背带裤", "apron": "围裙", "knit": "条纹衫", "shorts": "波点短裤" },
+    "accessory": { "auto": "随服装", "none": "无配饰", "scarf": "围巾", "bow": "领结", "tie": "领带", "badge": "挂绳工牌", "headset": "耳麦" }
+  },
+  "hairColors": {
+    "ink": ["#303d59", "#667693"], "brown": ["#794633", "#ad6950"], "ginger": ["#c95332", "#f48a4f"],
+    "gold": ["#e7a335", "#ffe18a"], "silver": ["#abb6cd", "#f1f5ff"]
+  },
   "voices": {"af_heart": "Heart", "af_bella": "Bella", "am_michael": "Michael", "am_echo": "Echo"},
   "defaults": {
     "lead": {"hat": "cap", "color": "coral", "glasses": false},

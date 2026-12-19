@@ -1,8 +1,30 @@
 import { CommerceError } from '../commerce/db.ts'
 
-export type Delivery = 'spoken' | 'lines' | 'action'
+import { hanCount, parseScript, type Cue } from './script.ts'
+export { hanCount }
+export type Delivery = 'spoken' | 'narration' | 'mixed' | 'lines' | 'action'
 export type Preference = 'auto' | Delivery
-export const hanCount = (s: string) => s.match(/[\u4e00-\u9fff]/g)?.length ?? 0
+export const deliveryLabel = {
+  spoken: '读全文（旧版）',
+  narration: '仅旁白',
+  mixed: '旁白＋角色对白',
+  lines: '仅角色对白',
+  action: '无人声',
+}
+export const quotePattern = /“[^“”]+”|"[^"]+"|‘[^‘’]+’/
+export const isLine = ({ role }: Cue) => role === 'lead' || role === 'guest'
+export function preferenceFor(value: unknown = 'auto'): Preference {
+  if (
+    value === 'auto' ||
+    value === 'spoken' ||
+    value === 'narration' ||
+    value === 'mixed' ||
+    value === 'lines' ||
+    value === 'action'
+  )
+    return value
+  throw new CommerceError('invalid_delivery')
+}
 
 // Be conservative with plain prose. A sustained chain of visible, third-person
 // actions can run without narration. Speech, explanations and viewpoint win.
@@ -35,9 +57,22 @@ function stageDirections(text: string) {
 }
 
 export function deliveryFor(text: string, preference: unknown = 'auto'): Delivery {
-  if (preference === 'auto') return stageDirections(text) ? 'action' : 'spoken'
-  if (preference === 'spoken' || preference === 'action' || preference === 'lines') return preference
-  throw new CommerceError('invalid_delivery')
+  const choice = preferenceFor(preference)
+  if (choice !== 'auto') return choice
+  const parsed = parseScript(text)
+  const { cues, units } = parsed
+  const complete = cues.length > 0 && cues.reduce((n, c) => n + c.j - c.i, 0) === units
+  if (complete && cues.every((c) => c.role === 'silent')) return 'action'
+  if (complete && cues.every((c) => isLine(c) || c.role === 'silent')) return 'lines'
+  if (cues.some((c) => isLine(c) || ['thought', 'guestThought', 'off', 'device'].includes(c.role)))
+    return 'mixed'
+  if (!complete && quotePattern.test(parsed.text)) {
+    const rest = parsed.text.replace(new RegExp(quotePattern, 'g'), '')
+    return !cues.length && !/[a-z0-9\u4e00-\u9fff]/i.test(rest) && /[”"’]\s*[“"‘]/.test(parsed.text)
+      ? 'lines'
+      : 'mixed'
+  }
+  return !cues.length && stageDirections(parsed.text) ? 'action' : 'narration'
 }
 
 // A lower-bound warning for expensive articulation. Final admission uses the

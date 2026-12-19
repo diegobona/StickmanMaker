@@ -151,26 +151,30 @@ function gaitPaint(j,z,e,pose,options={}){
  const speaking=!!turn&&!plan.actionOnly
  const opt={guest,look:.64,angle:0,cue:e.at-.21,...options,talk:speaking,syllables:plan.speechWords}
  if(speaking)s.talker=who
- const pts=j.map(([x,y])=>[x/z,y/z])
+ const pts=fitPose(costume(guest),j.map(([x,y])=>[x/z,y/z]),opt)
  // Draw far limbs first. Gait-specific shoes and inverse poses share the
  // site's pose sampler, hats, skin, eyes, expressions and Mandarin lip sync.
  layer(0,0,0,z,()=>{
   performerOptions(pts,opt)
   const [h,hip,neck,le,lh,re,rh,lk,lf,rk,rf]=pts
   const [col,shade]=accent(guest)
+  const profile=costume(guest),size=figure.stroke(profile)
   const far='#364866'
   if(!opt.hide)actorRim(pts)
-  const segment=(a,b,end,k,w)=>line([...a,...b,...end],w,k?ink:far)
+  const segment=(a,b,end,k,w)=>line([...a,...b,...end],w*size,k?ink:far)
   const arm=(a,b,k)=>{
-   segment(neck,a,b,k,7.7)
-   circ(...b,5.6,k?ink:far)
+   const base=figure.shoulder(profile,pts,k?1:-1)
+   segment(base,a,b,k,7.7)
+   figure.sleeve(profile,base,a,b)
+   circ(...b,5.6*size,k?ink:far)
   }
   segment(hip,lk,lf,0,8.7)
   if(!opt.hide)arm(le,lh,0)
   segment(hip,rk,rf,1,8.7)
   if(opt.hide)return
   line([...hip,...neck,...h],9,ink)
-  layer(...neck,opt.inverted?PI:0,1,()=>{
+  if(profile.outfit&&profile.outfit!=='classic'||profile.accessory&&profile.accessory!=='auto')figure.torso(profile,pts,opt,t)
+  else layer(...neck,opt.inverted?PI:0,1,()=>{
    path([-6,5,-27,12+sin(10*t)*4,-39,9+sin(10*t)*5,-28,21,-4,12],shade,ink,3)
    rect(-12,-2,25,12,col,ink,3,5)
   })
@@ -178,6 +182,7 @@ function gaitPaint(j,z,e,pose,options={}){
   head(h[0],h[1],opt.angle,pose,opt)
   if(opt.front)arm(re,rh,1)
  })
+ return pts[0].map(v=>v*z)
 }
 function gaitJoint(j,idx,to,dir,len){
  const root=idx<7?2:1,dist=Math.hypot(...to.map((v,k)=>v-j[root][k]))
@@ -264,7 +269,7 @@ function gaitUpright(e,clock){
  if(carry)gaitRider(e,clock,j,z)
  const pose=clock.brake>.9?'stunned':skip?'joy':slump?'worried':carry?'worried':run||creep||box?'focused':balance?'neutral':'smile'
  const turn=balance?0:slump?.66:run?.16:creep?.12:toe?-.11:angle*.24+.03*cycle
- gaitPaint(j,z,e,pose,{who,hide:box,down:balance?-.67:slump?.74:creep?.36:0,look:side?.38*cycle:balance?0:.59,angle:turn,
+ const [headX,headY]=gaitPaint(j,z,e,pose,{who,fitted:carry||box,freeArms:true,hide:box,down:balance?-.67:slump?.74:creep?.36:0,look:side?.38*cycle:balance?0:.59,angle:turn,
   reverseCap:false,sweat:run||carry||slump,alarm:carry,front:carry||toe,holdEyes:balance})
  for(let n=0;n<2;n++){
   const pt=feet[n]
@@ -284,10 +289,10 @@ function gaitUpright(e,clock){
  if(carry&&clock.brake>.14)fade(sin(PI*clock.brake),()=>burst(hx+31,hy-5,4,42,24,-.93,lemon,1.36,4))
  if(balance){
   const hat=costume(who==='guest').hat
-  const h=(hat==='cap'?62:hat==='beanie'?73:48)*z
+  const h=crown(costume(who==='guest'))*z
   const sway=sin(a)*8
-  const center=hx+sway-(hat==='beanie'?14*z:hat==='cap'?10*z:0)
-  const y=hy-h-44
+  const center=headX+sway-(hat==='beanie'?14*z:hat==='cap'?10*z:0)
+  const y=headY-h-44
   gaitBall(center,y,1.16,-sway/44)
   spark(center+42,y-22,9+2*sin(6*t),cream,t)
  }

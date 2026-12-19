@@ -46,7 +46,14 @@ def render():
     require(isinstance(breaks, list) and len(breaks) < 20 and
             all(type(i) is int and 0 < i < len(marks) for i in breaks) and
             breaks == sorted(set(breaks)), "scene boundaries")
-    for i in breaks:
+    from story.speech_plan import checked
+    policy = checked(data,len(marks))
+    cues = policy['cues'] if policy else []
+    # Align glosses and shots at native turn boundaries, even without punctuation.
+    cuts = sorted(set(breaks) | {k for c in cues for k in (c['i'],c['j']) if 0 < k < len(marks)})
+    if policy and any(r['role'] in ('guest','guestThought') for r in cues + data['deliveryTrack']['turns']):
+        cast = {**cast, 'spec': {**cast['spec'], 'dialogue': True}}
+    for i in cuts:
         marks[i]['sceneStart'] = True
     prev = -1
     for mark in marks:
@@ -67,15 +74,15 @@ def render():
         from story.mandarin import localize, visual_words, native_track
         lines = (data.get("storyboard") or {}).get("lines")
         gloss, timings = visual_words(marks, lines)
-        identity = native_track(text, marks, lines)
+        identity = native_track(text, marks, lines, policy)
         # Existing scene directors own their blocking and use the same native
         # speech_turns. Never infer speakers from translated first-person words.
         visual_cuts = [i for i,m in enumerate(timings) if m.get('sceneStart')]
-        plan = build(gloss, timings, cast=cast, track=False, breaks=visual_cuts)
+        plan = build(gloss, timings, cast=cast, track=False, breaks=visual_cuts, policy=policy)
         localize(plan, marks, text, cast["spec"]["voice"])
     else:
         from story.planner import build
-        plan = build(text, marks, story=data.get("storyboard"), cast=cast, breaks=breaks)
+        plan = build(text, marks, story=data.get("storyboard"), cast=cast, breaks=cuts, policy=policy)
     if not baseline:
         from story.support import direct_support
         direct_support(plan)
@@ -104,16 +111,16 @@ def render():
         # An optional specialty director may rebuild the timeline. Give the
         # author's explicit cuts priority if that would erase one of them.
         def respects_cuts():
-            return all(any(abs(s['at']-marks[i]['a'])<.002 for s in plan['shots']) for i in breaks)
+            return all(any(abs(s['at']-marks[i]['a'])<.002 for s in plan['shots']) for i in cuts)
         if not zh and not respects_cuts():
-            plan = build(text, marks, story=data.get("storyboard"), cast=cast, breaks=breaks)
+            plan = build(text, marks, story=data.get("storyboard"), cast=cast, breaks=cuts, policy=policy)
         if zh:
             staged=any(plan.get(k) for k in ('trajectory','support','memory','encounter','conversation',
                                               'fixtures','disguise','pov'))
-            if staged and respects_cuts():
+            if staged and not cues and respects_cuts():
                 plan['attribution']=identity.compile()
             else:
-                plan=build(gloss,timings,cast=cast,track=identity,breaks=visual_cuts)
+                plan=build(gloss,timings,cast=cast,track=identity,breaks=visual_cuts,policy=policy)
                 localize(plan,marks,text,cast["spec"]["voice"])
         from story.attribution import check_track
         check_track(plan)
@@ -124,7 +131,7 @@ def render():
             syntax = []
             analysis = parse(plan['words'],syntax)
             direct_camera(plan,cast,analysis)
-            compile_props(plan,cast,parsed=(analysis,syntax))
+            compile_props(plan,cast,parsed=(analysis,syntax),casting=policy.get('casting') if policy else None)
         if breaks:
             require(respects_cuts(), "scene coverage")
             plan['sceneBreaks'] = [marks[i]['a'] for i in breaks]
@@ -141,6 +148,9 @@ def render():
         if data.get('delivery') != 'action':
             plan.pop('deliveryTrack', None)
             sf.write('speech.wav',np.zeros(1440000,dtype=np.float32),48000)
+    if not baseline:
+        from story.ensemble import direct_ensemble
+        direct_ensemble(plan, cast)
     require(all(0 <= x["a"] < x["b"] <= 30 for x in plan["captions"]), "caption timing")
     Path("cast.json").write_text(json.dumps(cast), encoding="utf8")
     Path("timeline.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf8")
@@ -152,7 +162,7 @@ def render():
     checkpoint("plan")
     replacement=(plan.get('encounter',{}).get('click') or plan.get('disguise',{}).get('foley')
                  or plan.get('pov',{}).get('click'))
-    if replacement and not action_only:
+    if replacement and not action_only and not policy:
         # An isolated sound cue keeps its caption and time slot. Foley
         # replaces the spoken syllables, without cutting adjacent dialogue.
         start_click,end_click=replacement
@@ -165,7 +175,7 @@ def render():
             speech[b-fade:b]*=np.linspace(0,1,fade)
         sf.write('speech.wav',speech,rate)
     run(sys.executable, str(ROOT / "engine/audio.py"))
-    if action_only or data.get('delivery')=='lines' or plan.get('cameraTrack') or plan.get('propRequests') or any(plan.get(k) for k in ('trajectory','support','memory','encounter','conversation','fixtures','disguise','pov')):
+    if action_only or data.get('delivery')=='lines' or plan.get('cameraTrack') or plan.get('ensembleTrack') or plan.get('propRequests') or any(plan.get(k) for k in ('trajectory','support','memory','encounter','conversation','fixtures','disguise','pov')):
         from story.motion_audio import render_motion_audio
         render_motion_audio(plan)
     if plan.get('thoughts'):
@@ -207,9 +217,17 @@ def render():
             report.update(language="zh",voice=plan["voice"])
         stage = json.loads(Path("motion.json").read_bytes())
         rows = stage["byShot"]
+        if plan.get('ensembleTrack'):
+            from story.ensemble import audit_ensemble
+            audit_ensemble(plan,rows,report)
+        if any(row.get('looks') for row in rows):
+            report['looks'] = [dict(shot=row['n'], roles=row['looks'], freeWaves=row.get('waveFrames',0))
+                               for row in rows if row.get('looks')]
         if action_only:
             require(not any(r['speaking'] for r in rows), 'unexpected speech')
         if 'deliveryTrack' in plan:
+            report['delivery']['mouthFrames'] = {role:sum(c.get(role,0) for row in rows
+                    for c in row.get('spokenEvents',{}).values()) for role in ('lead','guest')}
             for r in rows:
                 for key, counts in r.get('spokenEvents', {}).items():
                     who = next(x['role'] for x in clock['turns'] if x['i'] <= int(key) < x['j'])

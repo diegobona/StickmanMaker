@@ -7,7 +7,7 @@ import { create } from '../src/stickman/create.ts'
 import { processStickman, stickmanHttp, sweepJobs } from '../src/stickman/service.ts'
 import { availableCredits } from '../src/commerce/tasks.ts'
 const f = fixture()
-for (const file of ['0009_stickman', '0010_local_generation', '0011_stages','0012_backdrops','0013_scene_library','0014_delivery', '0015_writing']) {
+for (const file of ['0009_stickman', '0010_local_generation', '0011_stages','0012_backdrops','0013_scene_library','0014_delivery', '0015_writing', '0016_speech_plan']) {
   f.sqlite.exec(await readFile('commerce/migrations/' + file + '.sql', 'utf8'))
 }
 const { context, cookie } = await seedIdentity(f.sqlite, 'recovery')

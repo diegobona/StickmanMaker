@@ -103,6 +103,15 @@ def parse(words, syntax=None):
             verbs[i]='move'
         if not main or main.pos_ not in ('NOUN','PROPN','VERB'):
             continue
+        # A short subject + action can be tagged as a compound noun. Treat
+        # a human predicate as body motion, not a same-named scenery asset.
+        if lemma=='wave':
+            person=PEOPLE|{'i','we','you','he','she','they'}
+            subject=any(t.lemma_.lower() in person and t.dep_ in ('nsubj','compound','nmod') for t in main.children)
+            nearby=i and lemmas[i-1] in person and not words[i-1]['w'].endswith(('.',',','!','?'))
+            if main.pos_=='VERB' or main.dep_=='ROOT' and (subject or nearby):
+                entities[i]='body'
+                continue
         # Longest noun phrase wins. Abstract time markers and anatomy aren't props.
         phrase = ' '.join(lemmas[max(0,i-1):i+1])
         obj = ALIASES.get(phrase) or ALIASES.get(lemma) or ALIASES.get(raw)
@@ -272,12 +281,16 @@ def resolve(beat, start, end, lemmas, mentions, last, online, entities):
         return last,'continuation',None
     return '', 'gesture',None
 
-def build(text, marks, seconds=30, story=None, *, cast=None, track=None, breaks=()):
+def build(text, marks, seconds=30, story=None, *, cast=None, track=None, breaks=(), policy=None):
     ws=direct.words(text,marks)
     syntax=[]
     lemma,verbs,mentions,neg,nouns,entities,direct_objects=parse(ws,syntax)
     if cast is not None and track is None:
         track=english_track(ws,syntax,lemma,PEOPLE)
+        if policy:
+            from .attribution import Track
+            from .speech_plan import direct_events
+            track=Track(direct_events(track.events,policy),ws)
     errors=[]
     structured=False
     ranges=[]
@@ -490,6 +503,10 @@ def build(text, marks, seconds=30, story=None, *, cast=None, track=None, breaks=
         if not item and action=='think' and extra:
             extra=''
         features=sorted(words & set('brew make prepare seed dry pour water empty full green red blue yellow plug charge cable night morning hit up walk jump clap search inside behind beside under turn balance gravity almost later look sleep shake fill minutes minute audience music song note string behind throw left right center side'.split()))
+        if (not item and not missing and not negative and outcome not in ('goal_missed','negated','hypothetical')
+                and any(lemma[j]=='wave' and entities.get(j)=='body' for j in range(a,b))
+                and not any(lemma[j] not in BODY|{'goodbye','hello'} for j in direct_objects if a<=j<b)):
+            features.append('wave')
         if item=='framed-picture':
             following=set(lemma[b:segments[n+1][1]]) if n+1<len(segments) else set()
             if any('my' in part and part & {'face','portrait'} or 'selfie' in part for part in (words,following)):
@@ -533,7 +550,8 @@ def build(text, marks, seconds=30, story=None, *, cast=None, track=None, breaks=
             plan['attribution']=track.compile()
             if getattr(track,'overflow',False):
                 errors.append(dict(code='role_unclear',term='cast',shot=1))
-        assign_roles(plan,segments,syntax,lemma,mentions,PEOPLE,classify,cast['spec']['dialogue'],track)
+        solo=bool(policy and policy.get('casting') and not cast['spec']['dialogue'])
+        assign_roles(plan,segments,syntax,lemma,mentions,PEOPLE,classify,cast['spec']['dialogue'],track,solo=solo)
         arrange(plan,lemma,mentions,classify)
         direct_motion(plan,lemma,mentions,neg,ART,classify)
         if track:

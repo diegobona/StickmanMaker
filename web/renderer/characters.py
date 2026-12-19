@@ -16,7 +16,14 @@ def resolve_cast(value):
         raise ValueError("invalid guest voice")
     for key in ("lead", "guest"):
         role = spec[key]
-        if (set(role) != set(catalog["defaults"][key]) or role["hat"] not in catalog["hats"]
+        required = set(catalog["defaults"][key])
+        if (not isinstance(role, dict) or not required <= role.keys()
+                or role["hat"] not in catalog["hats"] or not isinstance(role["color"], str)
                 or role["color"] not in catalog["palettes"] or type(role["glasses"]) is not bool):
             raise ValueError("invalid appearance")
+        # Optional extensions keep old character revisions intact. Only the
+        # local catalog may introduce new paths for the vector painter.
+        for field in role.keys() - required:
+            if not isinstance(role[field], str) or role[field] not in catalog["features"].get(field, {}):
+                raise ValueError("invalid appearance feature")
     return value

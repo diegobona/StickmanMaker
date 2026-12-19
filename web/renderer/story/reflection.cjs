@@ -14,6 +14,7 @@ function memoryBlossom(x,y,z=1,angle=0){
  })
 }
 function familyProfile(who){
+ if(who==='father'&&customLook(costume(true)))return costume(true)
  if(who==='father')return {hat:'plain',hair:'part',glasses:true,palette:wardrobe.palettes.denim}
  if(who==='mother')return {...costume(true),flower:true}
  return costume(who!=='lead')
@@ -141,7 +142,7 @@ function familyPose(who,x,z,opt={}){
  }
  shadow(x,floorY+2,66*z,10)
  const actual=plan.pov.turns.find(v=>v.person===who&&v.a<=t&&t<v.b)
- putActor(j,z,opt.face||'neutral',{guest,profile,boss:who==='father',behind:true,
+ putActor(j,z,opt.face||'neutral',{guest,profile,fitted:child,boss:who==='father',behind:true,
     angle:opt.angle??0,reverseCap:!!opt.rightCap,look:opt.look??(guest?-.63:.57),down:opt.down||0,
     tears:opt.tears||0,talk:!!actual&&!opt.dream,syllables:plan.speechWords,
     sweat:opt.sweat,sparkle:opt.sparkle,holdEyes:opt.holdEyes,alarm:opt.alarm,

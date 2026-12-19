@@ -317,8 +317,14 @@ function illustratePortrait(){
   const hat=costume(d.presenter==='guest').hat
   layer(570-18*u,403+7*sin(t*4),-.23,1,()=>{
    line([0,58,-23,228,-42,591],43)
-   circ(0,0,176,white,ink,14)
-   if(hat!=='plain'){
+   const subject=costume(d.presenter==='guest')
+   if(customLook(subject)){
+    layer(0,0,0,3.7,()=>{
+     figure.torso(subject,[[0,0],[-11,137],[-4,50]],{},t)
+     figure.drawHead(subject,0,0,0,'neutral',portraitFace,{rear:true},t)
+    })
+   }else circ(0,0,176,white,ink,14)
+   if(!customLook(subject)&&hat!=='plain'){
     path([-179,-48,'q',-169,-265,65,-194,150,-132,185,-46],cloth,ink,12)
     rect(-190,-95,372,56,shade,ink,12,16)
     if(hat==='beanie')circ(-48,-204,49,cloth,ink,10)

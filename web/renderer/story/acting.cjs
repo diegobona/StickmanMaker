@@ -63,7 +63,7 @@ function workPose({x=164,y=651,z=1.26,hand,other=null,lean=0,dip=0,eye=.66,expre
  limb(j,2,3,4,...back,1,61*z)
  limb(j,2,5,6,...hand,1,63*z)
  shadow(x+12,y+6,92*z,10)
- putActor(j,z,expression,{look:eye,down:cap((hand[1]-j[0][1])/235,-.67,.78),blink,
+ putActor(j,z,expression,{seated,look:eye,down:cap((hand[1]-j[0][1])/235,-.67,.78),blink,
   angle:angle+.0018*lean+.028*sin(t*3.1),sweat:expression==='scared'})
  if(seated===0)checkFeet(y)
  return j
@@ -109,7 +109,7 @@ function walkCycle(x,y,z,travel,phase,dir,obj,guest,portable=null){
   limb(j,2,h,h+1,x+16+swingX,y-119*z-abs(swingX)*.43,1,59*z)
  }
  shadow(x,y+4,90*z)
- putActor(j,z,q.expression,{guest,angle:.08+.035*sin(steps*TAU),look:.86})
+ putActor(j,z,q.expression,{guest,freeArms:!obj&&!portable,angle:.08+.035*sin(steps*TAU),look:.86})
  if(portable){
   const [w,h]=heldShape(portable),[hx,hy]=j[6],angle=.16*swing
   const center=offsetAt(hx,hy,.64*w,-2,angle)
@@ -165,7 +165,7 @@ function freeGesture(){
  const inhale=a==='breathe'?sin(PI*(d.song>q.cue?go(t,q.cue,d.song):phase)):0
  if(inhale>0)for(let k=0;k<3;k++)circ(d.table.length?159:265,418,94+84*inhale+30*k,null,'#ffffffb0',4)
  for(let k of [0,2])j[k][1]+=1.3*sin(t*4)-inhale*11
- if(q.binding==='body'&&a==='show'&&q.direction==='up'){
+ if(q.binding==='body'&&a==='show'&&q.direction==='up'&&pose!=='wave'){
   const up=smooth(go(r,0,.77))
   limb(j,2,5,6,59+16*sin(PI*up),-138-182*up,1,62)
  }
@@ -179,7 +179,7 @@ function freeGesture(){
  }
  shadow(root,y+4,103)
  if(gaze){j[0][0]+=abs(gaze)*5;j[0][1]+=gaze*5}
- layer(root,y,0,z,()=>actor(j,m,{angle:.057*sin(3*t)+gaze*.28,down:gaze*.8,talk:singing||(a==='speak'&&(!q.mode||q.mode==='dialogue')),blink:inhale>.23||(eyes&&(a==='close'?r>.16:r<.24)),look:.2+sin(t*2)*.21}))
+ layer(root,y,0,z,()=>actor(j,m,{freeArms:!held,angle:.057*sin(3*t)+gaze*.28,down:gaze*.8,talk:singing||(a==='speak'&&(!q.mode||q.mode==='dialogue')),blink:inhale>.23||(eyes&&(a==='close'?r>.16:r<.24)),look:.2+sin(t*2)*.21}))
  if(singing)singingNotes(root,false)
  if(held){
   artProp(d.restItem,...held)

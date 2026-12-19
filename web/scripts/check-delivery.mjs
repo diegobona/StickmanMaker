@@ -19,20 +19,25 @@ const root = resolve(process.argv[2] ?? '../verification')
 const camera = process.argv.includes('--camera')
 const props = process.argv.includes('--props')
 const writing = process.argv.includes('--writing')
-const stories = writing ? {} : JSON.parse(await readFile(root + '/first-pass/stories.json', 'utf8'))
+const speech = process.argv.includes('--speech')
+const appearance = process.argv.includes('--appearance')
+const casting = process.argv.includes('--casting')
+const review = process.argv.includes('--review')
+const fresh = writing || speech || appearance || casting || review
+const stories = fresh ? {} : JSON.parse(await readFile(root + '/first-pass/stories.json', 'utf8'))
 const archive = Object.entries(stories)
   .filter(([id]) => /^[A-G][12]$/.test(id))
   .map(([id, [, script]]) => ({ id, script }))
 const get = (id) => archive.find((r) => r.id === id).script
-if (!writing) {
+if (!fresh) {
   assert.equal(archive.length, 14)
   for (const { id, script } of archive) {
-    assert.equal(deliveryFor(validateText(script)), id.startsWith('G') ? 'action' : 'spoken')
+    assert.equal(deliveryFor(validateText(script)) === 'action', id.startsWith('G'))
   }
   assert.equal(deliveryFor(get('G1'), 'spoken'), 'spoken')
-  assert.equal(deliveryFor(get('G2') + ' She asks, "Where is it?"'), 'spoken')
+  assert.equal(deliveryFor(get('G2') + ' She asks, "Where is it?"'), 'mixed')
   assert.equal(deliveryFor('她站起来。她打开窗户。她拿起书。她放下书。她跑出房间。'), 'action')
-  assert.equal(deliveryFor('她站起来。她打开窗户。她拿起书。她放下书。她想起昨天。她跑出房间。'), 'spoken')
+  assert.equal(deliveryFor('她站起来。她打开窗户。她拿起书。她放下书。她想起昨天。她跑出房间。'), 'narration')
   assert.throws(() => validateText(get('C1'), 'random'), /invalid_delivery/)
   assert.throws(() => validateText(get('G1'), 'lines'), /no_lines/)
   assert.throws(() => validateText('hi', 'action'), /action_length/)
@@ -46,6 +51,7 @@ for (const file of [
   '0013_scene_library',
   '0014_delivery',
   '0015_writing',
+  '0016_speech_plan',
 ])
   f.sqlite.exec(await readFile('commerce/migrations/' + file + '.sql', 'utf8'))
 const { context } = await seedIdentity(f.sqlite, 'delivery')
@@ -67,15 +73,54 @@ const duo = { ...catalog.defaults, dialogue: true, guestVoice: 'am_michael' }
 await assert.rejects(save(1, { ...duo, guestVoice: duo.voice }), /invalid_character/)
 await assert.rejects(save(1, { ...duo, guestVoice: 'invalid' }), /invalid_character/)
 await save(1, duo)
-const newInputs = writing
-  ? await (await import('./check-writing.mjs')).checkWriting({ f, context, request, submit, balance })
-  : []
-if (!writing) {
+const newInputs = review
+  ? await (await import('./check-review.mjs')).checkReview({ f, context, request, submit, balance, duo })
+  : casting
+    ? await (await import('./check-casting.mjs')).checkCasting({
+        f,
+        context,
+        request,
+        submit,
+        balance,
+        save,
+        duo,
+      })
+    : appearance
+      ? await (await import('./check-cast-queue.mjs')).checkLooks({ save, duo, f, context })
+      : speech
+        ? await (await import('./check-speech.mjs')).checkSpeech({ f, context, request, submit, balance })
+        : writing
+          ? await (await import('./check-writing.mjs')).checkWriting({ f, context, request, submit, balance })
+          : []
+if (!fresh) {
   await assert.rejects(submit({ text: 'internationalization '.repeat(60) }), /script_length/)
   await assert.rejects(submit({ text: 'organization '.repeat(65) }), /speech_long/)
 }
-assert.equal(await balance(), 900)
+assert.equal(await balance(), casting ? 840 : 900)
 console.log('PASS script modes, preflight, cast validation')
+if ((casting || review) && process.argv.includes('--check-output')) {
+  let frames = 0,
+    shots = 0
+  for (const [name, , opts] of newInputs) {
+    if (opts.fail) continue
+    const read = async (file) =>
+      JSON.parse(
+        await readFile(
+          resolve(root, review ? 'review/queue' : 'casting/queue', name, file + '.json'),
+          'utf8',
+        ),
+      )
+    const source = await read('input'),
+      timeline = await read('timeline'),
+      report = await read('report')
+    assert.deepEqual(source.speechPlan, timeline.speechPolicy)
+    assert.deepEqual(source.deliveryTrack, timeline.deliveryTrack)
+    opts.verify({ source, timeline, report })
+    frames += report.frames
+    shots += report.shots
+  }
+  console.log('PASS saved local outputs match current cast, speaker and timing rules', frames, shots)
+}
 if (!process.argv.includes('--render')) process.exit(0)
 
 const child = spawn(
@@ -189,18 +234,31 @@ try {
     )
     assert.equal(ack, 1)
   }
-  const run = async (name, text, { mode = 'auto', version = 2, lines, fail, writingId } = {}) => {
+  const run = async (
+    name,
+    text,
+    { mode = 'auto', version = 2, lines, fail, writingId, narratorVoice, verify, locks, edits } = {},
+  ) => {
     phases = []
     board = lines
     env.STICKMAN_LLM_ENABLED = lines || fail ? 'true' : 'false'
     const before = await balance()
     const key = crypto.randomUUID()
-    const input = { text, delivery: mode, characterVersion: version, writingId }
+    const input = {
+      text,
+      delivery: mode,
+      characterVersion: version,
+      writingId,
+      narratorVoice,
+      casting: locks,
+      edits,
+    }
     const { id } = await submit(input, key)
     assert.equal((await submit(input, key)).id, id)
+    if (review) await assert.rejects(submit({ ...input, edits: {} }, key), /idempotency_conflict/)
     await assert.rejects(
       submit({ ...input, delivery: deliveryFor(text, mode) === 'action' ? 'spoken' : 'action' }, key),
-      /idempotency_conflict|script_length|script_zh_length/,
+      /idempotency_conflict|script_length|script_zh_length|no_voice|speech_long|turn_length/,
     )
     assert.equal(await balance(), before - 30)
     if (name === 'over') await save(2, { ...duo, voice: 'am_echo', guestVoice: 'af_bella' })
@@ -224,7 +282,21 @@ try {
     if (lines) assert.deepEqual(phases.slice(0, 2), ['speech', 'mock'])
     const folder =
       root +
-      (writing ? '/writing/queue/' : props ? '/props/queue/' : camera ? '/camera/queue/' : '/delivery/') +
+      (review
+        ? '/review/queue/'
+        : casting
+          ? '/casting/queue/'
+          : appearance
+            ? '/appearance/queue/'
+            : speech
+              ? '/speech/queue/'
+              : writing
+                ? '/writing/queue/'
+                : props
+                  ? '/props/queue/'
+                  : camera
+                    ? '/camera/queue/'
+                    : '/delivery/') +
       name
     await mkdir(folder, { recursive: true })
     const files = new Map()
@@ -249,6 +321,12 @@ try {
     assert(report.levels.foley > 0 && report.levels.music > 0)
     assert.equal(timeline.captions.length === 0, silent)
     if (silent) assert.equal(report.motion.speakingFrames, 0)
+    if (speech || appearance || casting || review) {
+      assert.deepEqual(source.speechPlan, timeline.speechPolicy)
+      assert.equal(source.speechPlan.preference, mode)
+      assert.equal(source.speechPlan.narrator, narratorVoice ?? 'auto')
+      verify({ source, timeline, report })
+    }
     if (writing) {
       const record = f.sqlite
         .prepare(
@@ -294,11 +372,19 @@ try {
       assert.equal(f.sqlite.prepare('SELECT count(*) AS n FROM sm_scene_library').get().n, 0)
     }
     if (
+      !speech &&
+      !casting &&
+      !review &&
       version === 2 &&
       !silent &&
       (!(camera || props || writing) || timeline.attribution.events.some((e) => e.kind === 'speech'))
     ) {
-      assert.equal(report.delivery.voices.length, 2)
+      if (source.speechPlan && report.delivery.mode === 'mixed') {
+        const roles = new Map(timeline.deliveryTrack.turns.map((r) => [r.role, r.voice]))
+        const assigned = ['lead', 'guest', 'narrator'].map((role) => roles.get(role)).filter(Boolean)
+        assert.equal(new Set(assigned).size, assigned.length)
+        assert(report.delivery.voices.length >= 2)
+      } else assert.equal(report.delivery.voices.length, 2)
       assert.equal(source.cast.spec.guestVoice, 'am_michael')
       assert(report.motion.speakingFrames > 0)
     }
@@ -331,9 +417,19 @@ print(json.dumps(next(ast.literal_eval(n.value) for n in tree.body if isinstance
   const take = async (name, ...args) => {
     if (!process.env.CASES || process.env.CASES.split(',').includes(name)) await run(name, ...args)
   }
-  if (writing) {
+  if (fresh) {
     for (const args of newInputs) await take(...args)
-    console.log('PASS draft edits, raw script, required cuts, voice, captions, shared queue and settlement')
+    console.log(
+      review
+        ? 'PASS reviewed cast, local TTS, locked roles, full render and single settlement'
+        : casting
+          ? 'PASS offline casting, identity, voice and settlement'
+          : appearance
+            ? 'PASS appearance snapshots, actions, voices and queue'
+            : speech
+              ? 'PASS offline roles, captions, motion, timing, queue and settlement'
+              : 'PASS draft edits, raw script, required cuts, voice, captions, shared queue and settlement',
+    )
   } else if (props) {
     for (const [name, pairs] of Object.entries(readPairs('props/fixtures.py'))) {
       await take(name, pairs.map(([s]) => s).join(''), { mode: 'spoken', lines: pairs.map(([, s]) => s) })

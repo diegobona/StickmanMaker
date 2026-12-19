@@ -32,6 +32,7 @@ ZH = {'面包店':'bakery','面包房':'bakery','咖啡馆':'cafe','咖啡店':'
       '健身房':'gym','医院':'hospital','工厂':'factory','水族馆':'aquarium','海洋馆':'aquarium',
       '超市':'supermarket','教室':'classroom','机场':'airport terminal','城堡':'castle',
       '厨房':'kitchen','客厅':'lounge','公园':'park','书店':'bookstore','餐厅':'restaurant','卧室':'bedroom'}
+ZH.update({'街道':'street','大街':'street','街上':'street','街头':'street','马路':'road'})
 MAX_NAME=max(len(name.split()) for name in NAMES)
 NEGATIVE=r"\b(?:not|never|no|without|neither|nobody|\w+n't|avoid(?:ed|s|ing)?|skip(?:ped|s|ping)?|refus(?:e|ed|es)|fail(?:ed|s)?)\b"
 INTENTION=r"\b(?:wish|hope|want|plan|intend|might|could|would|will|should|if|unless|maybe|planning|hoping|wanted|planned|dream of going)\b"
@@ -185,6 +186,13 @@ def analyze(ws,syntax,track):
             pre=prefix(raw[a:i])
             tail=' '.join(raw[j:b])
             rel=relation(pre,tail,mental,native if len(matches)==1 else '')
+            # Routes underfoot, excluding directions and lines of sight.
+            if rel=='mention' and name in ('street','road','shopping street'):
+                travel = re.search(r'\b(?:walk|march|stroll|parade|stride|run|jog|ride|drive|cycle|dance|move|roll|race|stand|wait|sit|stop|step|head|wander|strut|pass)\w*\b|\b(?:ran|rode|drove|stood|sat|went|strode|came)\b',pre)
+                if (travel and re.search(r'\b(?:along|down|up|on|onto)$',pre)
+                        and not re.search(r'\b(?:look|gaze|peer|point|stare|talk|speak|watch)\w*\b',pre[travel.end():])
+                        or re.search('沿着|顺着|走在|走上|沿街|街上|街头',native)):
+                    rel='inside'
             if rel=='mention' and name in SETS and re.match(r'(?:floor|shelf|counter|wall|desk|sofa|ceiling)\b',tail) and re.search(r'\b(?:on|beside|under|behind|by|at)$',pre):
                 rel='inside'
             if rel=='mention' and name=='home' and re.search(r'\b(?:went|walked|go|return|returned|back)$',pre):

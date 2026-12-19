@@ -107,10 +107,11 @@ def speech_turns(text):
         yield e.i,e.j,role
 
 
-def native_track(text,marks,lines):
+def native_track(text,marks,lines,policy=None):
     from .attribution import Track
     indices=[i for (i,_),line in zip(clauses(marks),lines,strict=True) for _ in line.split()]
-    return Track(mandarin_events(text),marks,indices)
+    from .speech_plan import direct_events
+    return Track(direct_events(mandarin_events(text),policy),marks,indices)
 
 
 def speak(tts, text, voices, turns, pace=.92):

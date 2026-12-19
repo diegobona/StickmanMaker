@@ -96,7 +96,7 @@ def dialogue_only(tts, words, runs, zh, pace):
 
 
 def timed_audio(tts, words, runs, zh, mode):
-    record = dialogue_only if mode == 'lines' else take
+    record = dialogue_only if mode == 'lines' or any(not r['voice'] for r in runs) else take
     pace = .92 if zh else .79
     parts,marks,offset,sr = record(tts,words,runs,zh,pace)
     rate = offset/sr/TARGET
@@ -125,11 +125,23 @@ def synthesize():
     text = data['text']
     zh = bool(HAN.search(text))
     mode = data.get('delivery','spoken')
-    lower = {'spoken':(60,95), 'action':(18,30), 'lines':(28,45)}[mode][zh]
+    from story.speech_plan import checked, direct_events, arrange
+    size=len(HAN.findall(text)) if zh else len(text.split())
+    policy=checked(data,size)
+    sparse=mode=='lines' or policy and any(c['role']=='silent' for c in policy['cues'])
+    lower = ((18,30) if mode=='action' else (28,45) if sparse else (60,95))[zh]
     if not lower <= (len(HAN.findall(text)) if zh else len(text.split())) <= (148 if zh else 85):
         raise ValueError('length')
     words, events = parse_script(text)
-    runs = script_runs(events, mode, voice_map(cast, zh))
+    if policy:
+        events = direct_events(events, policy)
+        runs = arrange(events,policy,cast,zh)
+        if (mode!='action' and not any(r['voice'] for r in runs) or
+                policy['preference']=='mixed' and (not any(r['role'] in ('lead','guest') for r in runs)
+                or not any(r['role']=='narrator' for r in runs))):
+            raise SystemExit(43)
+    else:
+        runs = script_runs(events, mode, voice_map(cast, zh))
     if mode == 'action':
         marks = action_marks(words, .14, TARGET)
         sf.write('take.wav', np.zeros(48000*30,dtype=np.float32), 48000)

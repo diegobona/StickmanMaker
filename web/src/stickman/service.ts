@@ -4,7 +4,7 @@ import { bytes, hex, mac, now, same, CommerceError, sql, type Database } from '.
 import { bindEnvironment, localPreview } from '../commerce/worker.ts'
 import { availableCredits } from '../commerce/tasks.ts'
 import { fromRow, latestCast, saveCast } from './cast.ts'
-import { parseScript } from './script.ts'
+import { parseScript, type Cue } from './script.ts'
 import { writeDraft, writerAvailable } from './writing.ts'
 import { create } from './create.ts'
 import { prepareScenes, publishScenes, type ImageEnv } from './backdrops.ts'
@@ -212,7 +212,14 @@ export async function stickmanHttp(request: Request, env: Env) {
     if (kind !== 'jobs' || !idPattern.test(id) || extra.length) return missing()
     const row = await sql(
       db,
-      'SELECT j.id,p.id AS project,j.state,j.stage,j.error,j.version,r.script,r.delivery,r.character_version AS characterVersion,r.original_script AS original,w.source,w.mode AS writingMode,w.draft AS initialDraft,w.id AS writingId ' + active + ' AND j.id=?',
+      `SELECT j.id,p.id AS project,j.state,j.stage,j.error,j.version,r.script,
+              coalesce(json_extract(r.speech_plan,'$.mode'),r.delivery) AS delivery,
+              json_extract(r.speech_plan,'$.preference') AS preference,
+              json_extract(r.speech_plan,'$.narrator') AS narratorVoice,
+              json_type(r.speech_plan,'$.casting') AS automaticCast,
+              r.character_version AS characterVersion,r.original_script AS original,
+              w.source,w.mode AS writingMode,w.draft AS initialDraft,w.id AS writingId
+              ${active} AND j.id=?`,
       owner,
       id,
     ).first<{ state: string }>()
@@ -417,17 +424,29 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
         await checkpoint('speech')
         const data = await sql(
           db,
-          `SELECT r.script AS text, r.original_script AS original, r.delivery, c.version, c.spec FROM sm_revisions r JOIN sm_characters c
+          `SELECT r.script AS text, r.original_script AS original, r.delivery, r.speech_plan, c.version, c.spec FROM sm_revisions r JOIN sm_characters c
            ON c.account_id=r.account_id AND c.id=r.character_id AND c.version=r.character_version
            WHERE r.account_id=? AND r.id=?`,
           owner,
           job.revision,
-        ).first<{ text: string; original: string | null; delivery: string; version: number; spec: string }>()
+        ).first<{ text: string; original: string | null; delivery: string; speech_plan:string|null; version: number; spec: string }>()
         if (!data || env.STICKMAN_VOICE !== 'af_heart') throw Error('source_missing')
         const needsGloss = chineseClauses(data.text).length > 0
         if (needsGloss && (env.STICKMAN_LLM_ENABLED !== 'true' || job.tries !== 1)) throw Error('gloss_unavailable')
-        const breaks = data.original ? parseScript(data.original).breaks : []
-        const input = JSON.stringify({ text: data.text, delivery: data.delivery, cast: fromRow(data), ...(breaks.length ? {sceneBreaks: breaks} : {}) })
+        const speechPlan = data.speech_plan ? JSON.parse(data.speech_plan) : null
+        // Legacy scripts predate role labels. New jobs pin the cuts and voice
+        // assignments together so a parser update cannot shift a queued turn.
+        const breaks: number[] = speechPlan?.breaks ?? (data.original ? parseScript(data.original, false).breaks : [])
+        const divisions = needsGloss && speechPlan
+          ? [...breaks, ...speechPlan.cues.flatMap((c: Cue) => [c.i, c.j])]
+          : breaks
+        const input = JSON.stringify({
+          text: data.text,
+          delivery: speechPlan?.mode ?? data.delivery,
+          cast: fromRow(speechPlan?.casting ? {version:data.version,spec:JSON.stringify(speechPlan.casting.spec)} : data),
+          ...(speechPlan ? { speechPlan } : {}),
+          ...(breaks.length ? { sceneBreaks: breaks } : {}),
+        })
         await call('input.json', 'PUT', new TextEncoder().encode(input).buffer)
         // Use the actual timed take (or a silent action clock) for the fit test.
         // Stop before any external plan or background request on failure/cancellation.
@@ -438,7 +457,7 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
         let storyboard: Awaited<ReturnType<typeof requestPlan>> | { error: string } | undefined
         if (env.STICKMAN_LLM_ENABLED === 'true') {
           storyboard = job.tries === 1
-            ? await requestPlan(env, String(data.text), fetch, breaks).catch(() => ({ error: 'provider_unavailable' }))
+            ? await requestPlan(env, String(data.text), fetch, divisions).catch(() => ({ error: 'provider_unavailable' }))
             : { error: 'lease_retry' }
         }
         // Mandarin staging requires a complete indexed translation. A missing

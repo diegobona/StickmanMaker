@@ -14,3 +14,6 @@ __pycache__/
 renderer/vendor/
 renderer/local-voice/
 renderer/preview-cache/*.img
+# Fixed, short UI audition clips only. Rendered media stays ignored.
+!/public/stickman-voices/zh-*.mp3
+!/public/stickman-voices/en-*.mp3

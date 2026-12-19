@@ -26,6 +26,35 @@ def render_motion_audio(plan):
         pan = x * .7 + .15 if not impact else np.full(count,.62)
         fx[left:left+count] += signal[:,None] * np.sqrt(np.stack([1-pan,pan],axis=1))
 
+    def chorus(at, span):
+        # Unintelligible crowd texture. Each ripple has its own pitch,
+        # envelopes and stereo position. Never synthesize extra words.
+        for _ in range(28):
+            left=round(rate*(at+rng.uniform(0,.28)*span))
+            length=min(len(fx)-left,round(rate*span*rng.uniform(.38,.71)))
+            if length<8:continue
+            x=np.arange(length)/rate
+            hz=rng.uniform(96,242)
+            ph=2*np.pi*hz*(x+.002*np.sin(22*x+rng.uniform(0,6))+.021*x*x)
+            breath=.18*rng.normal(size=length)
+            signal=np.sin(ph)+.65*np.sin(2*ph)+.43*np.sin(3*ph)+.27*np.sin(5*ph)+breath
+            env=np.sin(np.pi*np.arange(length)/length)**2*(.66+.34*np.cos(x*rng.uniform(21,41)))
+            pan=rng.uniform(0,1)
+            fx[left:left+length]+=(.027*signal*env)[:,None]*np.sqrt([pan,1-pan])
+
+    def flourish(at, step):
+        # Short brass pickup. Match the tonic of the existing score.
+        root=293.665 if plan['mood']=='introspective' else 261.626
+        for offset,ratio,beats in ((0,1,.42),(.5,1,.42),(1,1.5,.86),(2,2,1.26)):
+            start=round((at+offset*step)*rate)
+            count=min(len(fx)-start,round(step*beats*rate))
+            if count<4:continue
+            x=np.arange(count)/rate
+            phase=2*np.pi*ratio*root*(x-.0003*(1-np.exp(-80*x))+.00014*np.sin(31*x))
+            env=(1-np.exp(-90*x))*np.exp(-1.7*x)*np.clip((x[-1]-x)/.048,0,1)
+            signal=np.sin(phase)+.37*np.sin(2*phase)+.21*np.sin(3*phase)+.12*np.sin(4*phase)
+            fx[start:start+count]+=(env*signal)[:,None]*np.array([.037,.032])
+
     from .prop_state import SPECIAL
     if not any(plan.get(k) for k in SPECIAL):
         # Ordinary action direction has the same physical clock as the prop rig.
@@ -49,6 +78,43 @@ def render_motion_audio(plan):
                 play(e['play'],.12,.042,426,672,True)
         for shot in plan['shots']:
             if 'coverage' in shot or shot.get('outcome') == 'negated':
+                continue
+            stage = shot.get('blocking')
+            if stage:
+                at = stage['begin']
+                # Subtitles and syntax may partition a single movement.
+                if at != shot['at']:
+                    continue
+                duration=stage['end']-at
+                kind=stage['kind']
+                if kind=='walk':
+                    if (stage.get('formal') or stage.get('period') and stage.get('proud')) and stage['steps']>=4:
+                        flourish(at+.04, duration/stage['steps'])
+                    for i in range(stage['steps']):
+                        strike=at+i*duration/stage['steps']
+                        play(strike,.17,.076,149,58,True)
+                        play(strike+.036,.09,.037,742,354,True)
+                elif kind=='bow':
+                    play(at+.13*duration,.56,.039,550,238)
+                elif kind=='extra':
+                    if stage.get('point'):
+                        play(at+.31*duration,.16,.087,680,1297,True)
+                    if stage.get('laugh'):
+                        for i in range(4):
+                            play(at+(.46+.099*i)*duration,.16,.065,760-45*i,440,True)
+                elif kind=='audience':
+                    chorus(at,min(2.4,duration))
+                    if stage.get('cheer'):
+                        for _ in range(26):
+                            play(at+duration*rng.uniform(.05,.94),.082,.052,851,410,True)
+                elif kind=='halt':
+                    play(at,.45,.085,982,184,True)
+                    play(at+.045,.39,.051,750,156,True)
+                    score,_=sf.read('music.wav')
+                    duck=np.interp(np.arange(len(score))/rate,[at-.08,at,at+duration,at+duration+.28],[0,.75,.75,0])[:,None]
+                    mix-=score*(.032/np.sqrt(np.mean(score**2)+1e-10))*duck
+                elif kind=='recover':
+                    play(at+.22*duration,.43,.045,276,580)
                 continue
             if shot['action'] in ('move','run') and not shot.get('handling'):
                 for at in np.arange(shot['at']+.18,shot['end']-.08,.29 if shot['action']=='run' else .44):

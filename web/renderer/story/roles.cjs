@@ -3,6 +3,7 @@ const roleJoints=new Map()
 function performerOptions(j,opt){
  const d=setup(),guest=opt.guest??!!d?.mainGuest
  const who=guest?'guest':'lead',stats=currentStats()
+ checkLook({...opt,guest})
  if(!guest)stats.leadFrames=(stats.leadFrames||0)+1
  if(!guest||d?.mainGuest)sampleActor(j)
  roleJoints.set(who,j.map(pt=>projected(...pt)))
