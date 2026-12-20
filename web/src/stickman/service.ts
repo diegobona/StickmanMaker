@@ -1,5 +1,6 @@
 import { resolveAccount, requireCurrentScope } from '../commerce/accounts.ts'
 import type { BillingEnv } from '../commerce/billing.ts'
+import {ImageFailure,saveImageReport} from './imageDiagnostics.ts'
 import { bytes, hex, mac, now, same, CommerceError, sql, type Database } from '../commerce/db.ts'
 import { bindEnvironment, localPreview } from '../commerce/worker.ts'
 import { availableCredits } from '../commerce/tasks.ts'
@@ -9,6 +10,7 @@ import { writeDraft, writerAvailable } from './writing.ts'
 import { create } from './create.ts'
 import { prepareScenes, publishScenes, type ImageEnv } from './backdrops.ts'
 import { chineseClauses, requestPlan, type DirectorEnv } from './director.ts'
+import { fastAvailable, fastFilm, type VideoEnv } from './fast.ts'
 
 type BlobData = {
   size: number
@@ -16,7 +18,14 @@ type BlobData = {
   arrayBuffer(): Promise<ArrayBuffer>
   text(): Promise<string>
 }
-type Bucket = {
+import {localPortrait} from './portraitVision.ts'
+import {library,listPersonal,portraitReader,hydratePortrait} from './library.ts'
+import {guided,guideRoot,approvedFilm} from './guided.ts'
+import {createStudio} from './studio-create.ts'
+import {renderStudio} from './studio-render.ts'
+import type {StudioPlan} from './studio.ts'
+
+export type Bucket = {
   put(key: string, data: ReadableStream<Uint8Array> | ArrayBuffer | string): Promise<unknown>
   get(key: string, options?: { range: { offset: number; length: number } }): Promise<BlobData | null>
   delete(keys: string[]): Promise<void>
@@ -38,7 +47,7 @@ type Message = {
   retry(options?: { delaySeconds: number }): void
   attempts?: number
 }
-type Env = BillingEnv & Bindings & DirectorEnv & ImageEnv
+export type Env = BillingEnv & Bindings & DirectorEnv & ImageEnv & VideoEnv
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { 'cache-control': 'private, no-store' } })
 const missing = () => json({ error: 'not_found' }, 404)
@@ -74,9 +83,22 @@ export async function stickmanHttp(request: Request, env: Env) {
     if (route === 'balance' && request.method === 'GET') {
       const amount = await availableCredits(db, scope)
       return json({ seconds: amount?.units ?? 0, voice: env.STICKMAN_VOICE, localPlanner: !writerAvailable(env),
-        images: env.STICKMAN_IMAGE_ENABLED === 'true', propImages: env.STICKMAN_PROP_ENABLED === 'true' })
+        studio: localPreview(request,env) && scope.role==='owner' && env.STICKMAN_VIDEO_ENABLED==='true' && !!env.STICKMAN_VIDEO_API_KEY?.trim(),
+        fast: fastAvailable(env), images: env.STICKMAN_IMAGE_ENABLED === 'true', propImages: env.STICKMAN_PROP_ENABLED === 'true' })
     }
     if (request.method === 'POST' && request.headers.get('origin') !== url.origin) return missing()
+    if((route==='library'||route.startsWith('library/'))&&localPreview(request,env)&&scope.role==='owner'){
+      return await library({db,scope,env,bucket,vision:localPortrait},route.slice(8),request)
+    }
+    if(route.startsWith('guide/') && localPreview(request,env) && scope.role==='owner' && env.STICKMAN_VOICE==='af_heart'){
+      return await guided({db,scope,env,bucket,vision:localPortrait,custom:route==="guide/plan"?await listPersonal(db,scope):[]},route.slice(6),request)
+    }
+    if(route==='studio' && request.method==='POST' && localPreview(request,env) && scope.role==='owner'){
+      if(env.STICKMAN_VIDEO_ENABLED!=='true'||!env.STICKMAN_VIDEO_API_KEY?.trim())throw new CommerceError('video_disabled')
+      const task=await createStudio(db,scope,request,bucket,root,await listPersonal(db,scope))
+      if(task.state==='queued')await env.STICKMAN_QUEUE.send({id:task.id,version:1}).catch(()=>{})
+      return json(task,task.created?202:200)
+    }
     if (route === 'characters' && scope.role === 'owner' && localPreview(request, env)) {
       if (request.method === 'GET') return json(await latestCast(db, owner))
       if (request.method === 'POST') return json(await saveCast(db, scope, request))
@@ -88,8 +110,8 @@ export async function stickmanHttp(request: Request, env: Env) {
       env.STICKMAN_VOICE === 'af_heart'
     ) {
       if (scope.role !== 'owner') return missing()
-      if (route === 'write') return json(await writeDraft(db, scope, request, env))
-      const task = await create(db, scope, request)
+      if (route === 'write') return json(await writeDraft(db, scope, request, env,fetch,await listPersonal(db,scope)))
+      const task = await create(db, scope, request, fastAvailable(env),undefined,await listPersonal(db,scope),p=>hydratePortrait({db,scope,env,bucket,vision:localPortrait},p))
       if (task.state === 'queued') await env.STICKMAN_QUEUE.send({ id: task.id, version: 1 }).catch(() => {})
       return json(task, task.created ? 202 : 200)
     }
@@ -215,6 +237,13 @@ export async function stickmanHttp(request: Request, env: Env) {
       `SELECT j.id,p.id AS project,j.state,j.stage,j.error,j.version,r.script,
               coalesce(json_extract(r.speech_plan,'$.mode'),r.delivery) AS delivery,
               json_extract(r.speech_plan,'$.preference') AS preference,
+              json_extract(r.speech_plan,'$.background') AS background,
+              json_extract(r.speech_plan,'$.roleLinks') AS roleLinks,
+              json_extract(r.speech_plan,'$.engine') AS engine,
+              json_type(r.speech_plan,'$.approval') AS reviewed,
+              json_extract(r.speech_plan,'$.duration') AS duration,
+              json_extract(r.speech_plan,'$.ratio') AS ratio,
+              json_extract(r.speech_plan,'$.mode') AS studioMode,
               json_extract(r.speech_plan,'$.narrator') AS narratorVoice,
               json_type(r.speech_plan,'$.casting') AS automaticCast,
               r.character_version AS characterVersion,r.original_script AS original,
@@ -319,6 +348,10 @@ export async function stickmanHttp(request: Request, env: Env) {
     if (!file) return missing()
     return new Response(file.body, { headers: { ...common, 'Content-Length': String(file.size) } })
   } catch (e) {
+    if (e instanceof ImageFailure && e.evidence) {
+      const {http,providerCode,request}=e.evidence
+      return json({error:e.code,diagnostic:{http,providerCode,request}},e.status)
+    }
     if (e instanceof CommerceError) return json({ error: e.code }, e.status)
     if (e instanceof SyntaxError) return json({ error: 'invalid_input' }, 400)
     console.error(
@@ -343,7 +376,7 @@ function valid(v: unknown): v is Ticket {
 
 async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
   const { STICKMAN_BUCKET: bucket, STICKMAN_RENDERER: pool } = env
-  if (!bucket || !pool) throw Error('renderer_unavailable')
+  if (!bucket) throw Error('renderer_unavailable')
   const { id, version } = ticket
   const attempt = crypto.randomUUID().replaceAll('-', '')
   const job = await sql(
@@ -365,8 +398,11 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
   if (!job) return
   const owner = job.owner
   const base = root(owner, id)
-  const stub = pool.get(pool.idFromName('renderer-0'))
+  let studio=false
+  let duration=30
   const call = async (name: string, method: string, body?: ArrayBuffer, offset = 0) => {
+    if(!pool)throw Error('renderer_unavailable')
+    const stub = pool.get(pool.idFromName('renderer-0'))
     const r = await stub.fetch(
       new Request('http://renderer/v1/' + attempt + '/' + name, {
         method,
@@ -380,11 +416,13 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
   const checkpoint = async (stage: string, audio?: string, output?: string) => {
     const step = await sql(
       db,
-      `UPDATE sm_jobs SET stage=?,audio_key=COALESCE(?,audio_key),output_key=COALESCE(?,output_key)
+      `UPDATE sm_jobs SET stage=?,audio_key=COALESCE(?,audio_key),output_key=COALESCE(?,output_key),
+        lease_until=MAX(lease_until,unixepoch()+?)
       WHERE id=? AND attempt=? AND state='rendering' AND lease_until>unixepoch() RETURNING id`,
       stage,
       audio ?? null,
       output ?? null,
+      import.meta.env?.DEV && !studio && stage==='filming' ? 600 : 0,
       id,
       attempt,
     ).first()
@@ -403,8 +441,14 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
     }
     throw Error('bad_size')
   }
+  // Private receipts allow a completed clip to be located after a download failure.
+  // Never persist signed result URLs, credentials or the input media here.
+  const rememberClip = async (index:number, ticket:string) => {
+    await bucket.put(base+attempt+'/ticket-'+index+'.json',JSON.stringify({index,ticket}))
+  }
   const pending: string[] = []
   let sources: {plate:string;source:string}[] | undefined
+  let fast=false
   async function storeFile(name: string) {
     const file = await call(name, 'GET')
     const size = Number(file.headers.get('content-length'))
@@ -421,7 +465,6 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
   try {
     if (!job.output) {
       if (job.charge && !job.audio) {
-        await checkpoint('speech')
         const data = await sql(
           db,
           `SELECT r.script AS text, r.original_script AS original, r.delivery, r.speech_plan, c.version, c.spec FROM sm_revisions r JOIN sm_characters c
@@ -430,21 +473,48 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
           owner,
           job.revision,
         ).first<{ text: string; original: string | null; delivery: string; speech_plan:string|null; version: number; spec: string }>()
-        if (!data || env.STICKMAN_VOICE !== 'af_heart') throw Error('source_missing')
-        const needsGloss = chineseClauses(data.text).length > 0
-        if (needsGloss && (env.STICKMAN_LLM_ENABLED !== 'true' || job.tries !== 1)) throw Error('gloss_unavailable')
+        if (!data) throw Error('source_missing')
         const speechPlan = data.speech_plan ? JSON.parse(data.speech_plan) : null
+        if(speechPlan?.engine==='studio'){
+          studio=fast=true
+          if(job.tries!==1)throw Error('video_interrupted')
+          const plan=speechPlan as StudioPlan
+          const key=base+attempt+'/film.mp4'
+          pending.push(key)
+          const size=await renderStudio(plan,env,bucket,base,id,key,checkpoint,fetch,portraitReader(bucket,owner))
+          await db.batch([
+            sql(db,`UPDATE sm_jobs SET state=CASE WHEN attempt=? AND state='rendering' AND lease_until>unixepoch()
+              THEN 'ready' ELSE NULL END,stage='ready',lease_until=NULL WHERE id=? AND account_id=?`,attempt,id,owner),
+            sql(db,'INSERT INTO sm_artifacts VALUES (?,?,?,?,?)',owner,id,'film.mp4',key,size),
+            sql(db,'INSERT INTO sm_shots VALUES (?,?,?,?,?,?)',owner,id,0,plan.prompt,0,plan.duration*1000)
+          ])
+          return
+        }
+        if(env.STICKMAN_VOICE!=='af_heart')throw Error('source_missing')
+        await checkpoint('speech')
+        fast=speechPlan?.engine==='fast'
+        if(fast && job.tries!==1)throw Error('video_interrupted')
+        if(fast && speechPlan.duration===60)duration=60
+        if(fast && speechPlan.approval){
+          const source=guideRoot(owner,speechPlan.approval.id)
+          await upload('input.json',source)
+          await upload('voice.wav',source)
+          await fastFilm({env,id,call,checkpoint,rememberClip},duration,await approvedFilm(bucket,owner,speechPlan.approval))
+        }else{
+        const needsGloss = !fast && chineseClauses(data.text).length > 0
+        if (needsGloss && (env.STICKMAN_LLM_ENABLED !== 'true' || job.tries !== 1)) throw Error('gloss_unavailable')
         // Legacy scripts predate role labels. New jobs pin the cuts and voice
         // assignments together so a parser update cannot shift a queued turn.
         const breaks: number[] = speechPlan?.breaks ?? (data.original ? parseScript(data.original, false).breaks : [])
         const divisions = needsGloss && speechPlan
           ? [...breaks, ...speechPlan.cues.flatMap((c: Cue) => [c.i, c.j])]
           : breaks
+        const { background, roleLinks: _links, ...voicePlan } = speechPlan ?? {}
         const input = JSON.stringify({
           text: data.text,
           delivery: speechPlan?.mode ?? data.delivery,
           cast: fromRow(speechPlan?.casting ? {version:data.version,spec:JSON.stringify(speechPlan.casting.spec)} : data),
-          ...(speechPlan ? { speechPlan } : {}),
+          ...(speechPlan ? { speechPlan:voicePlan } : {}),
           ...(breaks.length ? { sceneBreaks: breaks } : {}),
         })
         await call('input.json', 'PUT', new TextEncoder().encode(input).buffer)
@@ -455,7 +525,11 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
         // Only the initial lease can spend one text request. All later leases re-use
         // the audio checkpoint or fall back locally, including after an interrupted call.
         let storyboard: Awaited<ReturnType<typeof requestPlan>> | { error: string } | undefined
-        if (env.STICKMAN_LLM_ENABLED === 'true') {
+        if (fast) {
+          await fastFilm({env,id,call,checkpoint,rememberClip,background,personal:portraitReader(bucket,owner),
+            reportImage:(n,info,started,code)=>saveImageReport(bucket,base+attempt+'/image-'+(n+1)+'.json',info,started,code,n+1)
+          },duration)
+        } else if (env.STICKMAN_LLM_ENABLED === 'true') {
           storyboard = job.tries === 1
             ? await requestPlan(env, String(data.text), fetch, divisions).catch(() => ({ error: 'provider_unavailable' }))
             : { error: 'lease_retry' }
@@ -469,21 +543,24 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
           throw Error(storyboard && 'validation' in storyboard ? 'invalid_gloss' : 'gloss_unavailable')
         }
         if (storyboard) await call('storyboard.json', 'PUT', new TextEncoder().encode(JSON.stringify(storyboard)).buffer)
-        await storeFile('input.json')
-        await storeFile('voice.wav')
-        await checkpoint('backdrops', attempt)
-        pending.length = 0
+        if (!fast) {
+          await storeFile('input.json')
+          await storeFile('voice.wav')
+          await checkpoint('backdrops', attempt)
+          pending.length = 0
+        }
+        }
       } else {
         const source = job.audio ? base + job.audio + '/' : base
         for (const file of ['input.json', 'voice.wav']) await upload(file, source)
         await checkpoint('backdrops')
       }
       // A replay cannot spend. Only an authenticated, reserved creation can opt in.
-      sources=await prepareScenes({db,bucket,owner,id,attempt,call,
+      if(!fast) sources=await prepareScenes({db,bucket,owner,id,attempt,call,
         env:job.charge?env:{}}).catch(()=>undefined)
       await checkpoint('animation')
       const report = (await (await call('render', 'POST')).json()) as { frames: number; seconds: number; actionOnly?: boolean; motion?:{backgrounds?:string[]} }
-      if (report.frames !== 900 || report.seconds !== 30) throw Error('qc')
+      if (report.frames !== duration*30 || report.seconds !== duration) throw Error('qc')
       await checkpoint('saving')
       if(job.charge && sources && Array.isArray(report.motion?.backgrounds)){
         await publishScenes({db,bucket,owner,id,attempt,call,env},sources,report.motion.backgrounds)
@@ -538,11 +615,11 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
       if (pending.length) await bucket.delete(pending)
       return
     }
-    if (job.tries >= 4) last = true
+    if (fast || job.tries >= 4) last = true
     if (e instanceof Error && ['container_409', 'container_412', 'container_422', 'invalid_gloss', 'gloss_unavailable'].includes(e.message)) last = true
-    const reason =
+    const reason = e instanceof ImageFailure?e.code:
       e instanceof Error &&
-      /^(container_\d+|source_missing|bad_size|qc|output_size|timeline|invalid_gloss|gloss_unavailable)$/.test(e.message)
+      /^(container_\d+|source_missing|bad_size|qc|output_size|timeline|invalid_gloss|gloss_unavailable|video_[a-z]+)$/.test(e.message)
         ? e.message
         : 'render_failed'
     console.warn(
@@ -561,7 +638,7 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
     if (pending.length) await bucket.delete(pending)
     if (!last) throw e
   } finally {
-    if (!job.output) await call('job', 'DELETE').catch(() => {})
+    if (!studio && !job.output) await call('job', 'DELETE').catch(() => {})
   }
 }
 

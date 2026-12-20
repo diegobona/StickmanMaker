@@ -2,6 +2,7 @@ import catalog from '../../renderer/story/cast.json' with { type: 'json' }
 import { CommerceError } from '../commerce/db.ts'
 import { character, type Cast, type Character } from './cast.ts'
 import { parseScript, hanCount, type ScriptPart } from './script.ts'
+import type { IdentityPlan } from './identities.ts'
 import { readTraits, people } from './wardrobe.ts'
 
 const slots = ['lead', 'guest'] as const
@@ -12,7 +13,7 @@ export type Edits = Partial<Pick<Cast, (typeof keys)[number]>>
 type Hint = Partial<Character> & { voice?: string }
 export type Hints = Partial<Record<Slot, Hint>>
 type Anchor = { i: number; j: number; role: Slot }
-export type Selection = { spec: Cast; locks: Locks; bindings: Anchor[] }
+export type Selection = { spec: Cast; locks: Locks; bindings: Anchor[]; identities?: IdentityPlan }
 const voices = Object.keys(catalog.voices)
 
 // Accept only per-film appearance/voice values. The server keeps control of
@@ -89,9 +90,9 @@ export function readLocks(raw: unknown): Locks {
   return Object.fromEntries(keys.filter((k) => (raw as Locks)[k] === true).map((k) => [k, true]))
 }
 
-function signals(source: string, hints: Hints) {
+function signals(source: string, hints: Hints, custom:import('./identities.ts').Catalog,fast:boolean) {
   const parts: ScriptPart[] = []
-  const { zh } = parseScript(source, true, parts)
+  const { zh, identities } = parseScript(source, true, parts,custom,fast)
   const aliases = new Map<string, Slot>()
   const seen = new Set<Slot>()
   const traits: Record<Slot, ReturnType<typeof readTraits>> = { lead: {}, guest: {} }
@@ -287,7 +288,7 @@ function signals(source: string, hints: Hints) {
       }
     }
   }
-  return { traits, bindings, pair: pair || seen.has('guest') }
+  return { traits, bindings, identities, pair: pair || seen.has('guest') }
 }
 
 function look(slot: Slot, traits: ReturnType<typeof readTraits>, hint: Hint = {}): Character {
@@ -322,8 +323,11 @@ export function castScript(
   hints: Hints = {},
   narrator = 'auto',
   edits: Edits = {},
+  custom:import('./identities.ts').Catalog=[],
+  fast=false,
 ): Selection {
-  const { traits, bindings, pair } = signals(source, hints)
+  const { traits, bindings, pair, identities } = signals(source, hints,custom,fast)
+  const profile = (role: Slot) => identities?.roster.find(p => p.slot === role)
   // Resolve the original pair first. Editing one role should not undo a
   // palette correction already shown on the other role.
   const preset = { lead: locks.lead && !edits.lead, guest: locks.guest && !edits.guest }
@@ -342,7 +346,7 @@ export function castScript(
     }
   }
   const defaults = defaultVoices(saved)
-  const rank = (role: Slot) => (traits[role].tone ? 2 : hints[role]?.voice ? 1 : 0)
+  const rank = (role: Slot) => (profile(role) ? 3 : traits[role].tone ? 2 : hints[role]?.voice ? 1 : 0)
   function choose(role: Slot, other?: string) {
     const { tone, age } = traits[role]
     const family = tone ?? hints[role]?.voice?.[1] ?? (role === 'lead' ? 'f' : 'm')
@@ -355,6 +359,9 @@ export function castScript(
           ? 'af_bella'
           : 'af_heart'
     const available = voices.filter((v) => v !== other && v !== narrator)
+    const preferredId = profile(role)?.voice
+    if (preferredId) return available.find(v => v === preferredId) ??
+      available.find(v => v[1] === preferredId[1]) ?? available[0]
     const byTone = available.filter((v) => v[1] === family)
     return (
       byTone.find((v) => v === hints[role]?.voice) ??
@@ -373,7 +380,26 @@ export function castScript(
   if (fixedLead && fixedLead === fixedGuest) throw new CommerceError('invalid_character')
   const voice = fixedLead ?? (auto.lead === fixedGuest ? choose('lead', fixedGuest) : auto.lead)
   const guestVoice = fixedGuest ?? (auto.guest === voice ? choose('guest', voice) : auto.guest)
+  for (const p of identities?.roster ?? []) {
+    if (p.slot) p.voice = p.slot === 'lead' ? voice : guestVoice
+  }
+  if(fast&&identities){
+    // Select voices once per film. Dialogue, thoughts and offscreen speech
+    // use the same profile. Reuse a voice only when the pool is exhausted.
+    const speaking = new Set(identities.spans.map(s => s.speakerId).filter(Boolean))
+    const assigned = [voice, guestVoice, narrator]
+    const others = identities.roster.filter(p => !p.slot && speaking.has(p.id))
+    for (const p of others.sort((a,b) => a.id.localeCompare(b.id))) {
+      // Personal portraits have no voice preset. Balance reused voices too.
+      const load = (v: string) => assigned.filter(used => used === v).length
+      const least = Math.min(...voices.map(load))
+      const spare = voices.filter(v => load(v) === least)
+      p.voice = spare.find(v => v === p.voice) ?? spare.find(v => v[1] === p.voice[1]) ?? spare[0]
+      assigned.push(p.voice)
+    }
+  }
   return {
+    ...(identities ? { identities } : {}),
     locks,
     bindings,
     spec: {
@@ -381,7 +407,7 @@ export function castScript(
       guest: edits.guest ?? guest,
       voice,
       guestVoice,
-      dialogue: pair || !!hints.guest || !!(preset.guest && saved.dialogue),
+      dialogue: !!profile('guest') || pair || !!hints.guest || !!(preset.guest && saved.dialogue),
     },
   }
 }

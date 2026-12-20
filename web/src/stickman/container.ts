@@ -24,7 +24,9 @@ export class StickmanRenderer extends DurableObject {
     const box = this.state.container
     if (!box) return new Response(null, { status: 503 })
     if (!box.running) box.start({ enableInternet: false })
-    await box.setInactivityTimeout(request.method === 'POST' ? 650000 : 300000)
+    // The speech take stays in this isolated job while the worker waits for
+    // remote keyframes and video. Keep it alive for the full queue lease.
+    await box.setInactivityTimeout(900000)
     const port = box.getTcpPort(8080)
     const origin = 'http://container'
     if (request.method === 'PUT' && path.endsWith('/input.json')) {

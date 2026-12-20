@@ -1,0 +1,68 @@
+import {chromium} from '@playwright/test'
+import assert from 'node:assert/strict'
+import {mkdir} from 'node:fs/promises'
+const out='../verification/studio/'
+await mkdir(out,{recursive:true})
+const edge=await chromium.launch({channel:'msedge',headless:true})
+try{
+ const p=await edge.newPage({viewport:{width:1312,height:940},serviceWorkers:'block'})
+ p.setDefaultTimeout(9500)
+ const origin='http://127.0.0.1:5248'
+ const errors=[],sent=[]
+ p.on('pageerror',e=>errors.push(e.message))
+ await p.route('**/*',async route=>{
+  const req=route.request(),url=new URL(req.url())
+  if(url.origin!==origin)return route.abort()
+  if(req.method()==='GET'||url.pathname==='/api/commerce/local-sign-in')return route.continue()
+  if(url.pathname==='/api/stickman/studio'){
+    const form=await new Response(req.postDataBuffer(),{headers:{'content-type':req.headers()['content-type']}}).formData()
+    sent.push([JSON.parse(form.get('settings')).mode,...[...form.keys()].slice(1)])
+    return route.fulfill({status:402,json:{error:'insufficient_credits'}})
+  }
+  return route.abort()
+ })
+ const btn=name=>p.getByRole('button',{name,exact:true})
+ const text=p.locator('#studio-prompt')
+ const file='public/characters/v1/xiaomei.png'
+ await p.goto(origin,{waitUntil:'domcontentloaded'})
+ await btn('使用本地测试账户').click()
+ await btn('自由创作').click()
+ await text.fill('@')
+ await p.locator('#sm-studio-choices').getByText('小明').click()
+ await p.keyboard.insertText('看着窗外的雪。')
+ await btn('生成 5 秒视频').click()
+ await btn('首尾帧模式').click()
+ assert(await btn('生成 5 秒视频').isDisabled())
+ await p.getByLabel('上传首帧').setInputFiles(file)
+ await text.fill('推近，镜头停在窗前。')
+ await p.getByLabel('上传尾帧').setInputFiles(file)
+ await btn('生成 5 秒视频').click()
+ await btn('移除尾帧').click()
+ assert(await btn('生成 5 秒视频').isEnabled())
+ await btn('首帧 + 参考图').click()
+ await p.getByLabel('上传首帧').setInputFiles('public/characters/v1/xiaoming.png')
+ await text.fill('@小美 推开门，微笑着向对面挥手。')
+ await p.getByLabel('添加参考图').setInputFiles(file)
+ await text.press('Control+End')
+ await p.keyboard.insertText('@')
+ await p.locator('#sm-studio-choices').getByText('图片1').click()
+ assert((await text.inputValue()).endsWith('@图片1'))
+ await btn('移除xiaomei.png').click()
+ assert(!(await text.inputValue()).includes('@图片1'))
+ await p.locator('.st-work img').evaluateAll(list=>Promise.all(list.map(i=>i.decode())))
+ await p.locator('.sm-grid > section').first().locator('.st-work').screenshot({path:out+'start.png'})
+ await btn('生成 5 秒视频').click()
+ await btn('移除小美').click()
+ assert(await btn('生成 5 秒视频').isDisabled())
+ await btn('全能参考模式').click()
+ assert.equal(await text.inputValue(),'@小明看着窗外的雪。')
+ await btn('分步创作').click()
+ await p.locator('#story').waitFor()
+ await btn('自由创作').click()
+ await p.setViewportSize({width:375,height:830})
+ await p.locator('.st-work').screenshot({path:out+'mobile.png'})
+ assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ assert.deepEqual(sent,[['omni'],['frames','first','last'],['start','first']])
+ assert.deepEqual(errors,[])
+ console.log('Edge OK',sent)
+}finally{await edge.close()}

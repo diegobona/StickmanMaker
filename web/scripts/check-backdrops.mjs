@@ -24,7 +24,7 @@ const send = async (url, opts) => {
   const body = JSON.parse(opts.body)
   assert.equal(body.size, '941x1672')
   assert.equal(body.n, 1)
-  assert.equal(body.model, 'gpt-image-2.5-1k')
+  assert.equal(body.model, 'gpt-image-2.6-1k')
   assert(!body.prompt.includes('Private'))
   count++
   return Response.json({ data: [count % 2 ? { b64_json } : { url: base + '/image/mock' }] })

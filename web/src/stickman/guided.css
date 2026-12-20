@@ -1,0 +1,391 @@
+.sm .guide-steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #697387;
+}
+.guide-steps li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.guide-steps li[aria-current] {
+  color: #8f2429;
+  font-weight: bold;
+}
+.guide-steps span {
+  text-align: center;
+  line-height: 22px;
+  width: 22px;
+  background: #f3f4f6;
+  border-radius: 50%;
+}
+.guide-steps li[aria-current] span {
+  color: white;
+  background: #8f2429;
+}
+.guide .guide-stage {
+  aspect-ratio: 9 / 16;
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #172032;
+  color: white;
+  display: grid;
+  place-items: center;
+  width: min(100%, 245px, 32vh);
+  margin: 0 auto;
+}
+.guide-stage img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sm .guide-stage small,
+.sm .guide-stage b {
+  color: white;
+  position: absolute;
+  border-radius: 5px;
+  background: #0d1427d9;
+  padding: 4px 6px;
+}
+.guide-stage small {
+  top: 8px;
+  left: 8px;
+  font-size: 11px;
+}
+.guide-stage b {
+  bottom: 10%;
+  max-width: 90%;
+  text-align: center;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.guide audio {
+  width: 100%;
+  height: 38px;
+  margin: 8px auto;
+  display: block;
+}
+.guide-head,
+.guide .guide-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.guide-head {
+  justify-content: space-between;
+}
+.guide .shot-picks {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.guide .shot-label,
+.guide .shot-change {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #526379;
+}
+.guide .shot-label {
+  justify-content: space-between;
+  margin: 8px 0;
+}
+.guide .shot-label b {
+  color: #13274b;
+}
+.guide .shot-options input {
+  width: 100%;
+  margin-bottom: 8px;
+  background: white;
+  color: #172032;
+  padding: 7px;
+  border: 1px solid #c5cedc;
+  border-radius: 7px;
+}
+.guide .shot-faces {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(76px, 100%), 1fr));
+  gap: 6px;
+  padding: 2px;
+}
+.sm .guide .shot-faces button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+}
+.guide .shot-faces img {
+  width: 44px;
+  height: 66px;
+  object-fit: contain;
+}
+.sm .guide .shot-cast {
+  grid-template-columns: repeat(auto-fill, minmax(min(90px, 100%), 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.guide .shot-cast button {
+  position: relative;
+  justify-content: center;
+  min-height: 110px;
+  min-width: 0;
+}
+.guide .shot-cast b {
+  color: #172b46;
+  max-width: 100%;
+}
+.guide .shot-action {
+  color: #96242c;
+  font-size: 12px;
+  margin-top: auto;
+}
+.sm .guide .shot-cast .shot-add {
+  border-style: dashed;
+  background: #f9fafc;
+  color: #485b74;
+}
+.guide .shot-add span {
+  font-size: 22px;
+}
+.guide .shot-cast .shot-tag {
+  display: inline-block;
+  margin-left: 4px;
+  font-weight: 500;
+  font-size: 11px;
+  color: #8c420c;
+  background: #fff0d7;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+.sm .guide .shot-options .shot-remove {
+  color: #96242c;
+  margin: 8px 0 0;
+}
+.guide .shot-options .shot-label button {
+  border: 0;
+  background: transparent;
+}
+.guide .shot-label b {
+  font-size: 14px;
+}
+.guide .shot-options {
+  margin-bottom: 12px;
+}
+.guide .shot-faces small {
+  color: #146b55;
+}
+.sm .guide .shot-faces button:is([aria-expanded="true"], [aria-pressed="true"]) {
+  border-color: #117659;
+  background: #edfff7;
+}
+.guide .shot-options {
+  padding: 4px 8px 9px;
+  background: #f4f6fa;
+  border-radius: 8px;
+  margin-top: 6px;
+}
+.guide .shot-options .shot-faces {
+  max-height: 255px;
+  overflow: auto;
+}
+.guide .guide-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(46px, 15%), 1fr));
+  gap: 4px;
+  margin: 4px 0 12px;
+}
+.sm .guide-strip button {
+  position: relative;
+  background: #eef1f6;
+  color: #45536a;
+  border: 2px solid transparent;
+  padding: 0;
+  border-radius: 7px;
+  overflow: hidden;
+  aspect-ratio: 3 / 4;
+  font-size: 12px;
+}
+.sm .guide-strip button[aria-pressed="true"] {
+  border-color: #b6363c;
+  box-shadow: 0 0 0 1px #b6363c;
+}
+.guide-strip img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.guide-strip b {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  border-radius: 0 4px 0 0;
+  background: #15233bdb;
+  color: white;
+  padding: 1px 5px;
+}
+.guide-strip [aria-pressed="true"] b {
+  background: #8f2429;
+}
+.guide .guide-edit {
+  border: 1px solid #d8dfe8;
+  border-radius: 10px;
+  padding: 5px 12px 12px;
+  margin: 0;
+  min-width: 0;
+  font-size: 14px;
+}
+.guide .guide-edit .shot-section {
+  border-top: 1px solid #e6e9ee;
+  margin: 0;
+}
+.guide .shot-section summary {
+  padding: 10px 0;
+  font-weight: 550;
+  color: #344660;
+}
+.guide .shot-section[open] {
+  padding-bottom: 10px;
+}
+.guide .shot-section[open] summary {
+  color: #93252e;
+}
+.guide .shot-lines {
+  border-left: 3px solid #d8dfe8;
+  padding: 2px 10px;
+  overflow-wrap: anywhere;
+}
+.sm .guide .shot-lines p {
+  color: #70798a;
+  line-height: 1.65;
+  margin: 0 0 10px;
+}
+.guide .shot-lines b {
+  display: block;
+  color: #86232a;
+  font-size: 13px;
+}
+.guide .shot-lines mark {
+  color: #152640;
+  background: #fff1cd;
+  border-radius: 3px;
+  font-weight: 600;
+}
+.guide .shot-section label > span {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-weight: 600;
+  gap: 4px;
+}
+.guide .shot-section small {
+  font-size: 12px;
+  color: #586980;
+  font-weight: 400;
+}
+.guide .shot-section label:first-of-type small {
+  color: #975310;
+}
+.guide .shot-change {
+  justify-content: space-between;
+  padding: 8px;
+  margin: 6px 0;
+  border-radius: 8px;
+  color: #834105;
+  background: #fff6e7;
+}
+.sm .guide .shot-change button {
+  border: 0;
+  font-size: 13px;
+  padding: 4px;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sm .guide .shot-note {
+  color: #12634f;
+  font-size: 13px;
+}
+.guide .shot-tools {
+  padding-top: 12px;
+  margin-top: 4px;
+  border-top: 1px solid #e6e9ee;
+}
+.sm .guide .shot-tools button {
+  border-radius: 8px;
+  min-height: 38px;
+}
+.sm .guide .shot-tools .shot-draw {
+  flex: 1;
+  background: #91242d;
+  border-color: #91242d;
+  color: white;
+  font-weight: 600;
+}
+.sm .guide .shot-tools .shot-draw:hover:not(:disabled) {
+  background: #761d25;
+}
+.sm .guide .shot-faces button:hover:not(:disabled) {
+  border-color: #567489;
+}
+.sm .guide .shot-faces button:focus-visible {
+  outline-offset: 0;
+}
+.guide legend {
+  font-weight: 650;
+  padding: 0 4px;
+}
+.guide details {
+  margin-bottom: 12px;
+}
+.guide summary {
+  cursor: pointer;
+  color: #8f2429;
+}
+.sm .guide label {
+  display: block;
+  margin-top: 10px;
+}
+.sm .guide .guide-edit textarea {
+  margin-top: 5px;
+  font-size: 14px;
+  min-height: 88px;
+  resize: vertical;
+}
+.sm .guide fieldset button,
+.sm .guide-head button {
+  border: 1px solid #d9dee7;
+  background: white;
+  color: #304259;
+  padding: 7px 10px;
+  font-size: 14px;
+}
+.sm .guide button:disabled {
+  opacity: 0.55;
+}
+.sm .guide input[hidden] {
+  display: none;
+}
+@media (max-width: 520px) {
+  .sm .guide-steps {
+    font-size: 12px;
+  }
+  .guide-steps li {
+    flex-direction: column;
+  }
+}

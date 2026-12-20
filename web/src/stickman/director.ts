@@ -53,13 +53,20 @@ export async function completeJson(env:DirectorEnv,instructions:string,input:unk
   }catch(e){
     throw Error(e instanceof Error&&e.name==='TimeoutError'?'timeout':'network')
   }
-  if(!response.ok)throw Error('provider_'+response.status)
-  const body=await response.json().catch(()=>null) as {choices?:{message?:{content:unknown}}[];usage?:Record<string,unknown>} | null
-  const content=body?.choices?.[0]?.message?.content
+  const body=await response.json().catch(()=>null) as {
+    choices?:{finish_reason?:string;message?:{content:unknown;refusal?:unknown}}[]
+    usage?:Record<string,unknown>; error?:{code?:string}
+  } | null
+  const choice=body?.choices?.[0]
+  // Classify explicit provider signals only. A bad script is not evidence of filtering.
+  const refused=choice?.finish_reason==='content_filter'||!!choice?.message?.refusal||
+    ['content_filter','content_policy_violation'].includes(body?.error?.code??'')
+  if(!response.ok)throw Error(refused?'provider_refused':'provider_'+response.status)
+  const content=choice?.message?.content
   const tokens=(v: unknown)=>typeof v==='number' && Number.isSafeInteger(v) && v>=0 ? v : undefined
   const usage={input:tokens(body?.usage?.prompt_tokens),output:tokens(body?.usage?.completion_tokens),hit:tokens(body?.usage?.prompt_cache_hit_tokens)}
   const info={version,model,ms:Date.now()-started,usage}
-  return {content,info}
+  return {content,info,refused,truncated:choice?.finish_reason==='length'}
 }
 
 export async function requestPlan(env:DirectorEnv,text:string,send:typeof fetch=fetch,breaks:number[]=[]){

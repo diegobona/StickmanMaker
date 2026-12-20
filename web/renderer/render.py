@@ -39,9 +39,16 @@ def render():
     data = json.loads(Path("input.json").read_bytes())
     cast = resolve_cast(data.get("cast"))
     text = data["text"]
+    policy_in=data.get("speechPlan") or {}
+    duration = 60 if policy_in.get("engine")=="fast" and policy_in.get("duration")==60 else 30
+    scale=duration//30
     marks = data["words"]
-    require(isinstance(text, str) and 0 < len(text) <= 2000 and len(text.split()) <= 130, "text size")
-    require(0 < len(marks) <= 160, "word count")
+    # Fast keeps silent movement marks on the same clock as speech. The
+    # per-track limits have already been checked by the local voice worker.
+    fast = policy_in.get('engine') == 'fast'
+    require(isinstance(text, str) and 0 < len(text) <= (3200 if fast else 2000)
+            and len(text.split()) <= (185 if fast else 130)*scale, "text size")
+    require(0 < len(marks) <= (328 if fast else 160)*scale, "word count")
     breaks = data.get('sceneBreaks', [])
     require(isinstance(breaks, list) and len(breaks) < 20 and
             all(type(i) is int and 0 < i < len(marks) for i in breaks) and
@@ -57,17 +64,20 @@ def render():
         marks[i]['sceneStart'] = True
     prev = -1
     for mark in marks:
-        require(len(mark["word"]) <= 100 and prev < mark["a"] < mark["b"] <= 30 and mark["a"] >= 0, "timestamps")
+        require(len(mark["word"]) <= 100 and prev < mark["a"] < mark["b"] <= duration and mark["a"] >= 0, "timestamps")
         prev = mark["a"]
     info = sf.info("voice.wav")
     require(info.format in ("WAV", "WAVEX") and info.channels in (1, 2)
-            and info.samplerate in (48000, 96000) and 29 <= info.duration <= 30
+            and info.samplerate in (48000, 96000) and duration-1 <= info.duration <= duration
             and marks[-1]["b"] <= info.duration, "voice format")
-    ff("-i", "voice.wav", "-af", "aresample=48000,apad=whole_len=1440000",
+    ff("-i", "voice.wav", "-af", f"aresample=48000,apad=whole_len={duration*48000}",
        "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", "speech.wav")
     baseline = sys.argv[1:] == ["--baseline"]
     zh = bool(re.search(r'[\u4e00-\u9fff]', text))
-    if baseline:
+    if fast:
+        from story.fast import timeline
+        plan = timeline(data, zh)
+    elif baseline:
         plan = direct.direct(text, marks, 30)
     elif zh:
         from story.planner import build
@@ -83,7 +93,7 @@ def render():
     else:
         from story.planner import build
         plan = build(text, marks, story=data.get("storyboard"), cast=cast, breaks=cuts, policy=policy)
-    if not baseline:
+    if not baseline and not fast:
         from story.support import direct_support
         direct_support(plan)
         from story.memory import direct_memory
@@ -135,8 +145,9 @@ def render():
         if breaks:
             require(respects_cuts(), "scene coverage")
             plan['sceneBreaks'] = [marks[i]['a'] for i in breaks]
-    require(("" if zh else " ").join(x["text"] for x in plan["captions"]) == " ".join(text.split()), "caption text")
-    if not baseline:
+    if not fast:
+        require(("" if zh else " ").join(x["text"] for x in plan["captions"]) == " ".join(text.split()), "caption text")
+    if not baseline and not fast:
         from story.delivery import apply_delivery
         apply_delivery(plan, data, cast)
     action_only = bool(plan.get('actionOnly')) or sys.argv[1:] == ["--action-only"]
@@ -148,10 +159,10 @@ def render():
         if data.get('delivery') != 'action':
             plan.pop('deliveryTrack', None)
             sf.write('speech.wav',np.zeros(1440000,dtype=np.float32),48000)
-    if not baseline:
+    if not baseline and not fast:
         from story.ensemble import direct_ensemble
         direct_ensemble(plan, cast)
-    require(all(0 <= x["a"] < x["b"] <= 30 for x in plan["captions"]), "caption timing")
+    require(all(0 <= x["a"] < x["b"] <= duration for x in plan["captions"]), "caption timing")
     Path("cast.json").write_text(json.dumps(cast), encoding="utf8")
     Path("timeline.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf8")
     Path("captions.srt").write_text("".join(
@@ -175,7 +186,7 @@ def render():
             speech[b-fade:b]*=np.linspace(0,1,fade)
         sf.write('speech.wav',speech,rate)
     run(sys.executable, str(ROOT / "engine/audio.py"))
-    if action_only or data.get('delivery')=='lines' or plan.get('cameraTrack') or plan.get('ensembleTrack') or plan.get('propRequests') or any(plan.get(k) for k in ('trajectory','support','memory','encounter','conversation','fixtures','disguise','pov')):
+    if not fast and (action_only or data.get('delivery')=='lines' or plan.get('cameraTrack') or plan.get('ensembleTrack') or plan.get('propRequests') or any(plan.get(k) for k in ('trajectory','support','memory','encounter','conversation','fixtures','disguise','pov'))):
         from story.motion_audio import render_motion_audio
         render_motion_audio(plan)
     if plan.get('thoughts'):
@@ -185,17 +196,21 @@ def render():
     for name in ("speech", "music", "foley", "sound"):
         signal, rate = sf.read(name+".wav", dtype="float32")
         level = float(np.sqrt(np.mean(signal ** 2)))
-        require(rate == 48000 and len(signal) == 30 * rate and
+        require(rate == 48000 and len(signal) == duration * rate and
                 (not np.any(signal) if action_only and name == 'speech' else 0.00001 < level < 1), "invalid "+name)
         levels[name] = round(level, 6)
     checkpoint("mix")
-    run("node", str(ROOT / ("engine/render.cjs" if baseline else "engine/stage.cjs")), timeout=480)
+    if fast:
+        from story.fast import compose
+        compose(plan, run)
+    else:
+        run("node", str(ROOT / ("engine/render.cjs" if baseline else "engine/stage.cjs")), timeout=480)
     checkpoint("encode")
     decode = ff("-progress", "pipe:1", "-i", "film.mp4", "-map", "0:v:0", "-map", "0:a:0",
                 "-af", "volumedetect", "-f", "null", "-")
     frames = int(re.findall(r"^frame=(\d+)", decode.stdout, re.M)[-1])
     peak = float(re.findall(r"max_volume: ([-.\d]+) dB", decode.stderr)[-1])
-    require(frames == 900 and "1080x1920" in decode.stderr and "30 fps" in decode.stderr
+    require(frames == duration*30 and "1080x1920" in decode.stderr and "30 fps" in decode.stderr
             and "Audio: aac" in decode.stderr and -50 < peak <= 0, "movie QC")
     ff("-ss", "1", "-i", "film.mp4", "-frames:v", "1", "-q:v", "3", "cover.jpg")
     frames_at = [int((s["at"]+s["end"])*15) for s in plan["shots"]]
@@ -206,7 +221,10 @@ def render():
     report = dict(cast=cast, planner=plan.get('planner','legacy'), warnings=plan.get('warnings',[]), frames=frames, shots=len(plan["shots"]), captions=len(plan["captions"]),
                   levels=levels, peakDb=peak, elapsedSeconds=elapsed, seconds=plan["seconds"],
                   sha256=hashlib.sha256(Path("film.mp4").read_bytes()).hexdigest())
-    if not baseline:
+    if fast:
+        report.update(actionOnly=action_only, video=plan['video'], language=plan['language'],
+                      delivery=plan['deliveryTrack'], director=plan['info'])
+    elif not baseline:
         report['actionOnly'] = action_only
         if 'deliveryTrack' in plan:
             clock = plan['deliveryTrack']

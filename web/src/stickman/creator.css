@@ -1,3 +1,40 @@
+.sm-library-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 10px 0;
+  font-size: 14px;
+  color: var(--a7s-ink-muted);
+}
+.sm .sm-library-bar button {
+  background: var(--a7s-seal-soft);
+  color: var(--a7s-seal-text);
+  padding: 5px 10px;
+}
+.sm .sm-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 72px), 1fr));
+  gap: 6px;
+  max-height: 246px;
+  overflow: auto;
+  padding: 3px;
+}
+.sm .sm-choices button {
+  background: var(--a7s-surface);
+  color: var(--a7s-ink);
+  font-size: 13px;
+  border: 1px solid var(--a7s-hairline);
+  padding: 6px 0;
+}
+.sm .sm-choices img {
+  display: block;
+  margin: 0 auto 4px;
+}
+.sm .sm-choices button:is(:hover, :focus-visible, [aria-selected="true"]) {
+  border-color: var(--a7s-seal);
+  box-shadow: inset 0 0 0 1px var(--a7s-seal);
+}
 .sm-locks {
   display: flex;
   gap: 8px 16px;
@@ -251,6 +288,15 @@
 .sm .sm-compose textarea {
   margin: -6px 0 0;
   border-color: var(--a7s-hairline-strong);
+}
+.sm-background {
+  display: grid;
+  gap: 8px;
+}
+.sm .sm-background textarea {
+  min-height: 0;
+  margin: 0;
+  line-height: 1.55;
 }
 .sm .sm-topic {
   min-height: 138px;

@@ -6,7 +6,14 @@ import type { Cast } from './cast.ts'
 import { parseScript, type ScriptPart } from './script.ts'
 import type { Delivery } from './delivery.ts'
 
+import { registry } from './identities.ts'
+
 type Props = {
+  people?: Record<string, string>
+  changeLook?: (role: string, id: string) => void
+  extra?: boolean
+  toggleGuest?: () => void
+  fast?: boolean
   script: string
   mode: Delivery
   cast: Cast
@@ -22,9 +29,24 @@ const voices = Object.keys(catalog.voices)
 type Slot = 'lead' | 'guest'
 type Sound = { audio: HTMLAudioElement; id: string }
 
-export function CastReview({ script, mode, cast, locks, edits, narrator, disabled, change }: Props) {
+export function CastReview({
+  script,
+  mode,
+  cast,
+  locks,
+  edits,
+  narrator,
+  disabled,
+  change,
+  fast,
+  people,
+  changeLook,
+  extra,
+  toggleGuest,
+}: Props) {
   const parts: ScriptPart[] = []
-  const { zh } = parseScript(script, true, parts)
+  const { zh, identities } = parseScript(script, true, parts)
+  const profile = (slot: Slot) => identities?.roster.find((p) => p.slot === slot)
   const lang = zh ? 'zh' : 'en'
   const name = (key: string) => (zh ? cn[key] : voiceLabel(key))
   const [open, show] = useState<Slot>()
@@ -72,7 +94,10 @@ export function CastReview({ script, mode, cast, locks, edits, narrator, disable
   const line = mode === 'lines' || mode === 'mixed'
   const audible = (slot: Slot) =>
     line &&
-    parts.some((p) => !p.role || p.role === slot || p.role === (slot === 'lead' ? 'thought' : 'guestThought'))
+    (!!identities?.spans.some((s) => s.speakerId && s.speakerId === profile(slot)?.id) ||
+      parts.some(
+        (p) => !p.role || p.role === slot || p.role === (slot === 'lead' ? 'thought' : 'guestThought'),
+      ))
   const defaultNarrator =
     mode === 'mixed' ? voices.find((v) => v !== cast.voice && v !== cast.guestVoice)! : cast.voice
 
@@ -113,11 +138,34 @@ export function CastReview({ script, mode, cast, locks, edits, narrator, disable
       </div>
     )
   }
+  function chooseLook(role: string, label: string) {
+    return (
+      people?.[role] && (
+        <select
+          aria-label={'选择' + label + '形象'}
+          value={people[role]}
+          onChange={(e) => changeLook?.(role, e.target.value)}
+        >
+          {[...registry.values()].map((p) => (
+            <option
+              key={p.id}
+              value={p.id}
+              disabled={p.id !== people[role] && Object.values(people).includes(p.id)}
+            >
+              {p.name}
+            </option>
+          ))}
+        </select>
+      )
+    )
+  }
   function card(slot: Slot) {
     const lead = slot === 'lead'
     const other = lead ? 'guest' : 'lead'
     const label = lead ? '主角' : '配角'
-    const roleName = parts.find((p) => p.role === slot && p.name)?.name
+    const role = profile(slot)?.id ?? slot
+    const pinned = people ? registry.get(people[role]) : fast && profile(slot)
+    const roleName = profile(slot)?.name ?? parts.find((p) => p.role === slot && p.name)?.name
     const voice = lead ? 'voice' : 'guestVoice'
     const look = cast[slot]
     const locked = !!locks[slot]
@@ -136,7 +184,16 @@ export function CastReview({ script, mode, cast, locks, edits, narrator, disable
       <article key={slot} aria-label={label + '设置'} className="sm-review-card">
         <div className="sm-role-main">
           <div className="sm-role-art">
-            <Portrait role={look} label={'本片' + label} />
+            {pinned ? (
+              <img
+                width="72"
+                height="108"
+                alt={pinned.name}
+                src={'/characters/v1/thumb/' + pinned.id + '.png'}
+              />
+            ) : (
+              <Portrait role={look} label={'本片' + label} />
+            )}
           </div>
           <div className="sm-role-body">
             <div className="sm-role-head">
@@ -144,44 +201,52 @@ export function CastReview({ script, mode, cast, locks, edits, narrator, disable
                 {label}
                 {roleName ? ' · ' + roleName : ''}
               </b>
-              <label>
-                <input
-                  type="checkbox"
-                  aria-label={'锁定本片' + label + '形象'}
-                  checked={locked}
-                  onChange={() => toggle(slot)}
-                />
-                锁定形象
-              </label>
-            </div>
-            <div className="sm-role-actions">
-              <button
-                type="button"
-                disabled={locked}
-                aria-label={'更换' + label + '形象'}
-                onClick={() =>
-                  change({
-                    edits: { ...edits, [slot]: alternateLook(look, cast.dialogue ? cast[other] : undefined) },
-                  })
-                }
-              >
-                换一个
-              </button>
-              <button
-                type="button"
-                disabled={locked}
-                aria-label={'编辑' + label + '形象'}
-                aria-expanded={slot === open}
-                onClick={() => show(open === slot ? undefined : slot)}
-              >
-                {slot === open ? '收起' : '编辑'}
-              </button>
-              {((!locked && edits[slot]) || (!locks[voice] && edits[voice])) && (
-                <button type="button" aria-label={'还原' + label + '未锁定项'} onClick={reset}>
-                  还原
-                </button>
+              {chooseLook(role, label)}
+              {!pinned && (
+                <label>
+                  <input
+                    type="checkbox"
+                    aria-label={'锁定本片' + label + '形象'}
+                    checked={locked}
+                    onChange={() => toggle(slot)}
+                  />
+                  锁定形象
+                </label>
               )}
             </div>
+            {!pinned && (
+              <div className="sm-role-actions">
+                <button
+                  type="button"
+                  disabled={locked}
+                  aria-label={'更换' + label + '形象'}
+                  onClick={() =>
+                    change({
+                      edits: {
+                        ...edits,
+                        [slot]: alternateLook(look, cast.dialogue ? cast[other] : undefined),
+                      },
+                    })
+                  }
+                >
+                  换一个
+                </button>
+                <button
+                  type="button"
+                  disabled={locked}
+                  aria-label={'编辑' + label + '形象'}
+                  aria-expanded={slot === open}
+                  onClick={() => show(open === slot ? undefined : slot)}
+                >
+                  {slot === open ? '收起' : '编辑'}
+                </button>
+                {((!locked && edits[slot]) || (!locks[voice] && edits[voice])) && (
+                  <button type="button" aria-label={'还原' + label + '未锁定项'} onClick={reset}>
+                    还原
+                  </button>
+                )}
+              </div>
+            )}
             {audible(slot) && (
               <>
                 <div className="sm-role-head">
@@ -211,7 +276,7 @@ export function CastReview({ script, mode, cast, locks, edits, narrator, disable
             )}
           </div>
         </div>
-        {open === slot && !locked && (
+        {!pinned && open === slot && !locked && (
           <Appearance
             fieldsOnly
             role={look}
@@ -225,15 +290,40 @@ export function CastReview({ script, mode, cast, locks, edits, narrator, disable
   return (
     <fieldset className="sm-review" disabled={disabled}>
       <legend>本片角色{mode === 'action' ? '' : '与配音'}</legend>
-      <p>换人和编辑只影响本片。改稿或重写时，保留锁定项，其余重新搭配。</p>
+      {people ? (
+        <p>确认每个角色的形象与声音。全片沿用这些形象，每镜可单独选谁出场。</p>
+      ) : fast && identities ? (
+        <p>
+          按 @
+          角色分配音色。绘制首帧和生成视频时，只传入该镜头出镜角色的标准图。试用中，镜头开头偶尔会出现参考图叠影。
+          {identities.roster.filter((p) => !p.slot).map((p) => ' · @' + p.name + '（无对白）')}
+        </p>
+      ) : (
+        <p>换人和编辑只影响本片。改稿或重写时，保留锁定项，其余重新搭配。</p>
+      )}
       {narration && (
         <div className="sm-narrator">
           <b>旁白</b>
           {voiceControl('旁白', narrator, (v) => change({ narratorVoice: v }))}
         </div>
       )}
-      {card('lead')}
-      {cast.dialogue && card('guest')}
+      {(!people || people[profile('lead')?.id ?? 'lead']) && card('lead')}
+      {(people ? people[profile('guest')?.id ?? 'guest'] : cast.dialogue) && card('guest')}
+      {people &&
+        identities?.roster
+          .filter((p) => !p.slot)
+          .map((p) => (
+            <div key={p.id} className="sm-role-main">
+              <img width="56" alt={p.name} src={'/characters/v1/thumb/' + people[p.id] + '.png'} />
+              <b>@{p.name} · 无对白</b>
+              {chooseLook(p.id, p.name)}
+            </div>
+          ))}
+      {people && toggleGuest && (
+        <button type="button" className="sm-fit" onClick={toggleGuest}>
+          {extra ? '移除无对白配角' : '＋ 添加无对白配角'}
+        </button>
+      )}
       {mode !== 'action' && <p>{zh ? '普通话' : '英语'}试听使用固定短句。播放和更换不扣秒。</p>}
       {error && <p role="alert">试听暂时无法播放，请稍后重试。</p>}
     </fieldset>

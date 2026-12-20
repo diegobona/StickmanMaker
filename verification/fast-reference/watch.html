@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>首帧与角色参考图 · 同步对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1320;color:#e8eef7;font:16px system-ui,"Microsoft YaHei";text-align:center}main{max-width:1050px;margin:auto;padding:12px}h1{font-size:19px;margin:0 0 12px}video{width:100%;height:auto;max-height:calc(100dvh - 193px);display:block}nav,footer{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:10px 0}button,a{font:inherit;font-size:14px;color:inherit;text-decoration:none;padding:8px 13px;background:#1c2c41;border:1px solid #33465e;border-radius:9px;cursor:pointer}button:hover,button[aria-pressed=true]{color:#71e7cf;border-color:currentColor}footer a:first-child{color:#ffd18c}footer a:last-child{color:#71e7cf}
+</style>
+<main><h1>VGenV Fast · 同步对照</h1>
+<video src="compare.mp4" controls playsinline muted preload="auto"></video>
+<nav><button>① 花市递花</button><button>② 天台浇花</button><button>③ 雨中撑伞</button><button aria-pressed="false">半速</button></nav>
+<footer><a href="fast.mp4">A 组单独播放</a><a href="frame-only/fast.mp4">B 组单独播放</a></footer></main>
+<script>
+const player=document.querySelector('video')
+document.querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>{
+ if(i===3){
+  player.playbackRate=player.playbackRate===1?.5:1
+  btn.setAttribute('aria-pressed',String(player.playbackRate===.5))
+ }else{
+  player.currentTime=i*124/24
+  player.play()
+ }
+})
+</script></html>

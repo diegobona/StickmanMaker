@@ -12,7 +12,7 @@ export const deliveryLabel = {
   action: '无人声',
 }
 export const quotePattern = /“[^“”]+”|"[^"]+"|‘[^‘’]+’/
-export const isLine = ({ role }: Cue) => role === 'lead' || role === 'guest'
+export const isLine = ({ role }: Cue) => role === 'lead' || role === 'guest' || role === 'actor'
 export function preferenceFor(value: unknown = 'auto'): Preference {
   if (
     value === 'auto' ||
@@ -56,15 +56,15 @@ function stageDirections(text: string) {
   return count >= 5 && count >= lines.length * 0.75
 }
 
-export function deliveryFor(text: string, preference: unknown = 'auto'): Delivery {
+export function deliveryFor(text: string, preference: unknown = 'auto', custom:import('./identities.ts').Catalog=[],fast=false): Delivery {
   const choice = preferenceFor(preference)
   if (choice !== 'auto') return choice
-  const parsed = parseScript(text)
+  const parsed = parseScript(text,true,undefined,custom,fast)
   const { cues, units } = parsed
   const complete = cues.length > 0 && cues.reduce((n, c) => n + c.j - c.i, 0) === units
   if (complete && cues.every((c) => c.role === 'silent')) return 'action'
   if (complete && cues.every((c) => isLine(c) || c.role === 'silent')) return 'lines'
-  if (cues.some((c) => isLine(c) || ['thought', 'guestThought', 'off', 'device'].includes(c.role)))
+  if (cues.some((c) => isLine(c) || ['thought', 'guestThought', 'actorThought','off', 'device'].includes(c.role)))
     return 'mixed'
   if (!complete && quotePattern.test(parsed.text)) {
     const rest = parsed.text.replace(new RegExp(quotePattern, 'g'), '')

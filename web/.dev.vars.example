@@ -165,6 +165,8 @@ STICKMAN_IMAGE_ENABLED=false
 # Additionally allow sending normalized common object names for private prop art.
 STICKMAN_PROP_ENABLED=false
 STICKMAN_IMAGE_BASE_URL=https://api.tu-zi.com/v1
-STICKMAN_IMAGE_MODEL=gpt-image-2.5-1k
+STICKMAN_IMAGE_MODEL=gpt-image-2.6-1k
 STICKMAN_IMAGE_SIZE=941x1672
 STICKMAN_IMAGE_API_KEY=
+STICKMAN_VIDEO_ENABLED=false
+STICKMAN_VIDEO_API_KEY=

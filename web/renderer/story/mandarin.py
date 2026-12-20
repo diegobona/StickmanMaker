@@ -120,7 +120,7 @@ def speak(tts, text, voices, turns, pace=.92):
     from pypinyin import lazy_pinyin, Style
     import numpy as np
     glyphs=units(text)
-    if not 1 <= len(glyphs) <= 148 or len(glyphs) != len(voices):
+    if not 1 <= len(glyphs) <= 296 or len(glyphs) != len(voices):
         raise ValueError('mandarin length')
     announcements=any(r=='device' for _,_,r in turns)
     boundaries={b for _,b,role in turns if role=='lead'}

@@ -1,0 +1,231 @@
+import { Compartment, EditorState, Transaction } from '@codemirror/state'
+import { Decoration, EditorView, keymap } from '@codemirror/view'
+import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { registry, profileFor } from './identities.ts'
+import { useLibrary } from './RoleLibrary.tsx'
+import { fastScriptLimit } from './script.ts'
+import type { StoryRoles } from './storyRoles.ts'
+
+type Props = {
+  text: string
+  roles: StoryRoles
+  disabled: boolean
+  onEdit: (text: string) => void
+  onPick: (start: number, end: number) => void
+  cursor?: number
+}
+
+function usePortraits(roles: StoryRoles) {
+  const lib = useLibrary()
+  const [images, setImages] = useState<Record<string, string>>({})
+  const keys = [
+    ...new Set(
+      roles.hits
+        .map((h) => h.look ?? roles.groups[h.group]?.pick)
+        .filter((id): id is string => !!id && !registry.has(id)),
+    ),
+  ]
+    .sort()
+    .join(',')
+  const request = useRef(lib.request)
+  request.current = lib.request
+  useEffect(() => {
+    const control = new AbortController()
+    const urls: Record<string, string> = {}
+    setImages({})
+    for (const id of keys.split(',').filter(Boolean)) {
+      void request
+        .current('/' + id, { signal: control.signal })
+        .then((r) => r.blob())
+        .then((blob) => {
+          if (control.signal.aborted) return
+          urls[id] = URL.createObjectURL(blob)
+          setImages({ ...urls })
+        })
+        .catch(() => {})
+    }
+    return () => {
+      control.abort()
+      for (const url of Object.values(urls)) URL.revokeObjectURL(url)
+    }
+  }, [keys])
+  return images
+}
+
+// Decorate the original characters instead of inserting labels, image names
+// or controls into the document. Editing, selection and copy use plain text.
+export function InlineStory(props: Props) {
+  const host = useRef<HTMLDivElement>(null)
+  const box = useRef<EditorView | null>(null)
+  const layers = useRef(new Compartment())
+  const latest = useRef(props)
+  latest.current = props
+  const { text, roles, disabled, cursor } = props
+  const { active } = useLibrary()
+  const images = usePortraits(roles)
+  const [selected, select] = useState(false)
+  const [tooLong, limit] = useState(false)
+  useLayoutEffect(() => {
+    function activate(e: Event) {
+      const tag = e.target instanceof Element ? e.target.closest<HTMLElement>('.sr-tag') : null
+      if (!tag || latest.current.disabled) return false
+      const selection = window.getSelection()
+      if (e.type === 'click' && selection && !selection.isCollapsed) return false
+      latest.current.onPick(Number(tag.dataset.from), Number(tag.dataset.to))
+      return true
+    }
+    const view = new EditorView({
+      parent: host.current!,
+      doc: latest.current.text,
+      extensions: [
+        history(),
+        keymap.of([...historyKeymap, ...defaultKeymap]),
+        EditorView.lineWrapping,
+        EditorView.contentAttributes.of({
+          id: 'story',
+          'aria-label': '剧本正文',
+          'aria-multiline': 'true',
+          spellcheck: 'false',
+        }),
+        layers.current.of([]),
+        EditorState.transactionFilter.of((tr) => {
+          if (
+            tr.docChanged &&
+            tr.newDoc.length > fastScriptLimit &&
+            tr.newDoc.length >= tr.startState.doc.length &&
+            tr.isUserEvent('input')
+          ) {
+            limit(true)
+            return []
+          }
+          return tr
+        }),
+        EditorView.domEventHandlers({
+          click: (e) => activate(e),
+          keydown: (e, v) => {
+            if (e.isComposing || latest.current.disabled) return false
+            if (e.key === 'Enter' && activate(e)) return true
+            if (e.key !== '@' && e.key !== '＠') return false
+            const { from, to } = v.state.selection.main
+            latest.current.onPick(from, to)
+            return true
+          },
+        }),
+        EditorView.inputHandler.of((_v, from, to, str) => {
+          if (latest.current.disabled || (str !== '@' && str !== '＠')) return false
+          latest.current.onPick(from, to)
+          return true
+        }),
+        EditorView.updateListener.of((u) => {
+          if (u.selectionSet || u.docChanged) select(!u.state.selection.main.empty)
+          if (!u.docChanged) return
+          const next = u.state.doc.toString()
+          if (next === latest.current.text) return
+          limit(false)
+          latest.current.onEdit(next)
+        }),
+      ],
+    })
+    box.current = view
+    return () => {
+      box.current = null
+      view.destroy()
+    }
+  }, [])
+  useLayoutEffect(() => {
+    const view = box.current!
+    const seen = new Set<number>()
+    const changing = new Set(roles.hits.filter((h) => h.look).map((h) => h.group))
+    const marks = roles.hits.map((h) => {
+      const word = text.slice(h.start, h.end)
+      const g = roles.groups[h.group]
+      const id = h.look ?? g?.pick
+      const p = id && profileFor(id, active)
+      const first = !seen.has(h.group)
+      const showLook = first || changing.has(h.group) || h.manual
+      seen.add(h.group)
+      const status = p ? '已选' + p.name + '，点击更换' : g ? '为' + g.name + '选择角色' : '待确认指代'
+      const alternate = !!h.look
+      const avatar =
+        p && showLook ? (registry.has(p.id) ? '/characters/v1/thumb/' + p.id + '.png' : images[p.id]) : ''
+      const label = p
+        ? showLook && word !== '@' + p.name
+          ? '@' + p.name
+          : !h.manual && word !== g.name && g.name.length <= 12
+            ? '→ ' + g.name
+            : ''
+        : !g
+          ? '待确认'
+          : first
+            ? '选角色'
+            : ''
+      return Decoration.mark({
+        class:
+          'sr-tag ' + (p ? 'sr-picked' : g ? 'sr-pending' : 'sr-unsure') + (alternate ? ' sr-variant' : ''),
+        attributes: {
+          role: 'button',
+          tabindex: disabled ? '-1' : '0',
+          'aria-haspopup': 'dialog',
+          'aria-label': word + '，' + status,
+          title: status,
+          'data-from': String(h.start),
+          'data-to': String(h.end),
+          'data-prefix': avatar ? '' : p ? '✓' : g ? '@' : '?',
+          'data-label': label,
+          ...(avatar ? { style: '--sr-avatar:url("' + avatar + '")' } : {}),
+        },
+      }).range(h.start, h.end)
+    })
+    const before = view.state.doc.toString()
+    const different = before !== text
+    // A picker insertion is one undoable edit at the caret. Loading a different
+    // draft is an external replacement, outside the editor's typing history.
+    const from = cursor === undefined ? -1 : cursor - (text.length - before.length)
+    const insertion =
+      different &&
+      cursor !== undefined &&
+      from >= 0 &&
+      from < cursor &&
+      text.slice(0, from) + text.slice(cursor) === before
+    view.dispatch({
+      ...(insertion
+        ? { changes: { from, insert: text.slice(from, cursor) } }
+        : different
+          ? { changes: { from: 0, to: view.state.doc.length, insert: text } }
+          : {}),
+      effects: layers.current.reconfigure([
+        EditorView.decorations.of(Decoration.set(marks, true)),
+        EditorView.editable.of(!disabled),
+        EditorState.readOnly.of(disabled),
+      ]),
+      annotations: insertion ? isolateHistory.of('full') : Transaction.addToHistory.of(false),
+    })
+  }, [text, roles, active, disabled, images, cursor])
+  useLayoutEffect(() => {
+    if (cursor === undefined || !box.current) return
+    const v = box.current
+    v.dispatch({ selection: { anchor: Math.min(cursor, v.state.doc.length) }, scrollIntoView: true })
+    v.focus()
+  }, [cursor])
+  return (
+    <>
+      <div className="sr-story" ref={host} />
+      <div className="sr-bar sr-actions">
+        <button
+          type="button"
+          disabled={disabled}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            const { from, to } = box.current!.state.selection.main
+            props.onPick(from, to)
+          }}
+        >
+          {selected ? '@ 标记选中文字' : '@ 添加角色'}
+        </button>
+        <span>可直接改稿，选中文字或输入 @ 补角色。</span>
+      </div>
+      {tooLong && <p role="alert">正文最多 {fastScriptLimit} 个字符，请缩短后再输入。</p>}
+    </>
+  )
+}

@@ -2,6 +2,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
 from pathlib import Path
+import os
 import json
 import re
 import shutil
@@ -13,6 +14,7 @@ APP = Path(__file__).resolve().parent
 ROOT = Path("/tmp/stickman")
 ROOT.mkdir(mode=0o700, exist_ok=True)
 LIMITS = {"input.json": 65536, "voice.wav": 32 * 1024 * 1024}
+FAST_FILES = {"fast.json": 65536, "preview.json": 65536, **{f"clip-{n}.mp4": 33554432 for n in range(9)}}
 PLATE_CATALOG = Path(__file__).parent/"story"/"backdrops.json"
 OUTPUT = {"film.mp4", "cover.jpg", "timeline.json", "captions.srt", "report.json","shots.jpg"}
 
@@ -58,6 +60,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404)
         token, name = match.groups()
         job = ROOT / token
+        if self.command == "POST" and name == "keepalive":
+            if not (job / "voice.wav").is_file():
+                return self.reply(404)
+            os.utime(job, None)
+            return self.reply(204)
         if self.command == "DELETE" and name == "job":
             if job.exists():
                 shutil.rmtree(job)
@@ -112,17 +119,23 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError,subprocess.SubprocessError):
                 return self.reply(422)
             return self.reply(204)
-        if self.command == "PUT" and (name in LIMITS or allowed_plate(name) or prop and name.endswith(".img")):
+        if self.command == "PUT" and name in FAST_FILES:
+            if not (job / "voice.wav").is_file() or (job / "fast.json").exists():
+                return self.reply(409)
+            source = json.loads((job / "input.json").read_bytes())
+            if (source.get("speechPlan") or {}).get("engine") != "fast":
+                return self.reply(403)
+        if self.command == "PUT" and (name in LIMITS or name in FAST_FILES or allowed_plate(name) or prop and name.endswith(".img")):
             for old in ROOT.iterdir():
                 if old.stat().st_mtime < time.time() - 900:
                     shutil.rmtree(old)
             size = int(self.headers.get("Content-Length", "-1"))
             offset = int(self.headers.get("X-Offset", "0"))
-            if not 0 < size <= 4194304 or not 0 <= offset <= LIMITS.get(name, 8*1024*1024) - size:
+            if not 0 < size <= 4194304 or not 0 <= offset <= FAST_FILES.get(name, LIMITS.get(name, 8*1024*1024)) - size:
                 return self.reply(413)
             job.mkdir(mode=0o700, exist_ok=True)
             file = job / name
-            if name not in LIMITS:
+            if name not in LIMITS and name not in FAST_FILES:
                 manifest = job / "background-inventory.json"
                 if not manifest.exists() or name[:-4] not in json.loads(manifest.read_bytes()).get(
                         "props" if prop else "missing",[])[:6]:
@@ -136,6 +149,19 @@ class Handler(BaseHTTPRequestHandler):
             chunk = self.rfile.read(size)
             if len(chunk) != size:
                 return self.reply(400)
+            if name == "fast.json":
+                try:
+                    board = json.loads(chunk)
+                    shots = board.get("shots") if isinstance(board, dict) else None
+                except (ValueError, UnicodeError):
+                    return self.reply(422)
+                cap = 9 if source['speechPlan'].get('duration') == 60 else 6
+                if offset or not isinstance(shots, list) or not 1 <= len(shots) <= cap:
+                    return self.reply(422)
+                if not all((job / f"clip-{n}.mp4").is_file() for n in range(len(shots))):
+                    return self.reply(409)
+            if name.endswith(".mp4") and offset == 0 and chunk[4:8] != b"ftyp":
+                return self.reply(422)
             with file.open("ab") as dest:
                 dest.write(chunk)
             return self.reply(204)
@@ -163,6 +189,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, manifest.read_bytes())
             except (OSError, subprocess.SubprocessError):
                 return self.reply(422)
+        if self.command == "POST" and name == "preview":
+            if not (job/"preview.json").exists() or (job/"fast.json").exists():
+                return self.reply(409)
+            try:
+                subprocess.run([sys.executable,APP/"rehearsal.py"],cwd=job,check=True,timeout=60,
+                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                return self.reply(200,(job/"cues.json").read_bytes())
+            except (OSError,subprocess.SubprocessError):
+                return self.reply(422)
         if self.command == "POST" and name == "render":
             if not all((job / n).is_file() for n in LIMITS):
                 return self.reply(422)
@@ -174,7 +209,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(422)
             return self.reply(200, (job / "report.json").read_bytes())
         if self.command == "GET" and ((name in OUTPUT and (job / "report.json").is_file())
-                                      or (name in LIMITS and (job / "voice.wav").is_file())):
+                                      or (name in LIMITS and (job / "voice.wav").is_file())
+                                      or (name=="preview.mp3" and (job/"cues.json").is_file())):
             file = job / name
             self.send_response(200)
             self.send_header("Content-Length", str(file.stat().st_size))

@@ -1,5 +1,6 @@
 import {digest,hex,sql,type Database} from '../commerce/db.ts'
-import {descriptions,endpoint,generate,model,propPrompt,size,valid,type Evidence} from './images.ts'
+import {ImageFailure,saveImageReport} from './imageDiagnostics.ts'
+import {descriptions,endpoint,generate,model,propPrompt,size,valid,checkImage,type Evidence} from './images.ts'
 
 export type ImageEnv = {
  STICKMAN_IMAGE_ENABLED?:string
@@ -77,17 +78,13 @@ async function upload(ctx:Run,plate:string,image:ArrayBuffer,prop:boolean){
 async function acquire(ctx:Run,plate:string,hash:string,prompt:string,key:string,timeout:number){
  const {db,id,owner,attempt}=ctx
  const evidence:Evidence={}
+ const started=Date.now()
+ let failure:string|undefined
  let state='unavailable',image:ArrayBuffer|undefined
  try{
   const bytes=await generate({key,inline:true},prompt,ctx.send??fetch,evidence,timeout)
   const prop=plate.startsWith('prop-')
-  if(!valid(bytes,prop)){
-   // Log dimensions only. Do not retain rejected assets, prompts or provider URLs.
-   const header=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength)
-   const png=bytes.length>=24&&header.getUint32(0)===0x89504e47
-   console.warn('Invalid asset',prop?'prop':plate,bytes.length,png?[header.getUint32(16),header.getUint32(20)]:[])
-   throw Error('invalid')
-  }
+  checkImage(bytes,evidence,undefined,prop)
   const data=bytes.buffer
   if(prop)await upload(ctx,plate,data,true)
   const sha=await checksum(data)
@@ -99,13 +96,20 @@ async function acquire(ctx:Run,plate:string,hash:string,prompt:string,key:string
   if(stored){state='stored';image=data}
   else state='interrupted'
  }catch(error){
-  if(error instanceof Error){
+  if(error instanceof ImageFailure){
+   failure=error.code
+   if(error.code==='image_timeout')state='timeout'
+   else if(error.code==='image_origin')state='download_blocked'
+   else if(['image_dimensions','image_format','image_size','image_response'].includes(error.code))state='invalid'
+   else if(!['image_network','image_download'].includes(error.code))state='rejected'
+  }else if(error instanceof Error){
    if(error.name==='TimeoutError'||error.name==='AbortError')state='timeout'
    else if(error.message==='unverified_origin')state='download_blocked'
    else if(error.message==='invalid'||error instanceof SyntaxError)state='invalid'
    else if(error.message==='rejected')state='rejected'
   }
  }
+ if(failure)await saveImageReport(ctx.bucket,'accounts/'+owner+'/stickman/'+id+'/'+attempt+'/plate-'+hash+'.json',evidence,started,failure)
  await sql(db,`UPDATE sm_image_attempts SET state=?,provider_id=?,delivery_host=?,finished=unixepoch()
   WHERE job_id=? AND account_id=? AND lease=? AND plate=? AND state='reserved'`,
   state,evidence.request??null,evidence.host??null,id,owner,attempt,plate).run()

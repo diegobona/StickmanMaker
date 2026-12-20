@@ -1,0 +1,232 @@
+.sm-grid.rl-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sm .rl-wide > section[hidden] {
+  display: none;
+}
+.sm .rl-bar,
+.sm .rl-tabs,
+.sm .rl-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sm .rl-bar {
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+.sm .rl-bar h1,
+.sm .rl-dialog h2 {
+  margin: 0;
+}
+.sm .rl-tabs {
+  margin: 12px 0;
+}
+.sm .rl-tabs button,
+.sm .rl-list button,
+.sm .rl-actions button:first-child {
+  border: 1px solid var(--a7s-hairline-strong);
+  color: var(--a7s-ink);
+  background: var(--a7s-surface);
+  font-size: 14px;
+  padding: 7px 12px;
+}
+.sm .rl-tabs button[aria-pressed="true"],
+.sm .rl-list button[aria-pressed="true"] {
+  border-color: var(--a7s-seal);
+  color: var(--a7s-seal-text);
+  background: var(--a7s-seal-soft);
+}
+.sm .rl-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(186px, 29%);
+  gap: 22px;
+  align-items: start;
+}
+.sm .rl-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 126px), 1fr));
+  gap: 12px;
+}
+.sm .rl-list button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  padding: 14px 8px;
+}
+.sm .rl-list p {
+  grid-column: 1 / -1;
+}
+.sm .rl-list img {
+  height: 132px;
+  width: 88px;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.sm .rl-detail {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  background: var(--a7s-seal-soft);
+  border-radius: 14px;
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.sm .rl-detail img {
+  width: min(100%, 216px);
+  height: auto;
+  border-radius: 10px;
+}
+.sm .rl-detail p,
+.sm .rl-dialog p {
+  margin: 0 0 6px;
+  color: var(--a7s-ink-muted);
+  font-size: 14px;
+}
+.sm .rl-dialog {
+  background: var(--a7s-surface);
+  color: var(--a7s-ink);
+  width: min(430px, 88vw);
+  padding: 24px;
+  box-sizing: border-box;
+  border: 1px solid var(--a7s-hairline);
+  border-radius: 14px;
+  max-height: 90dvh;
+}
+.sm .rl-dialog::backdrop {
+  background: color-mix(in srgb, var(--a7s-ink) 48%, transparent);
+}
+.sm .rl-dialog h2 {
+  color: var(--a7s-ink);
+}
+.sm .rl-dialog fieldset {
+  padding: 0;
+  border: 0;
+  margin: 16px 0 0;
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+.sm .rl-dialog label {
+  display: grid;
+  gap: 6px;
+}
+.sm .rl-dialog input,
+.sm .rl-dialog textarea,
+.sm .rl-page input[type="search"],
+.sm .rl-picker input[type="search"] {
+  color: var(--a7s-ink);
+  background: var(--a7s-surface);
+  border: 1px solid var(--a7s-hairline-strong);
+  border-radius: 8px;
+  padding: 10px;
+  font: inherit;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+}
+.sm .rl-dialog textarea {
+  min-height: 88px;
+}
+.sm .rl-notes {
+  width: 100%;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.sm .rl-notes textarea {
+  font-size: 14px;
+  line-height: 1.55;
+  width: 100%;
+  resize: vertical;
+  min-height: 120px;
+  margin-top: 4px;
+}
+.sm .rl-notes p {
+  font-size: 13px;
+  margin: 6px 0;
+}
+.sm .rl-dialog p[role="alert"] {
+  color: var(--a7s-seal-text);
+}
+.sm .rl-sample {
+  max-width: 100%;
+  height: 204px;
+  margin: auto;
+  border-radius: 8px;
+}
+.sm .rl-actions {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.sm .rl-picker input {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.sm .rl-picker .rl-tabs button {
+  font-size: 13px;
+  padding: 6px 8px;
+}
+.sm .rl-picker .sm-choices button {
+  overflow-wrap: anywhere;
+}
+.sm .rl-picker .sm-choices img {
+  width: 48px;
+  height: 72px;
+  object-fit: contain;
+}
+.sm .sm-library-bar {
+  overflow-wrap: anywhere;
+}
+.sm .sm-library-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.sm .sm-library-bar img {
+  width: 24px;
+  height: 32px;
+  object-fit: contain;
+  background: var(--a7s-surface);
+  border-radius: 4px;
+}
+.sm .st-entry {
+  gap: 4px;
+}
+.sm .st-entry button {
+  font-size: 16px;
+}
+@media (max-width: 760px) {
+  .sm .rl-layout {
+    grid-template-columns: 1fr;
+  }
+  .sm .rl-detail {
+    grid-row: 1;
+  }
+  .sm .rl-detail img {
+    width: 100px;
+  }
+  .sm .rl-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .sm .rl-list img {
+    width: 54px;
+    height: 81px;
+  }
+  .sm .st-entry button {
+    padding: 7px 5px;
+    font-size: 14px;
+  }
+  .sm .rl-picker .rl-tabs {
+    gap: 4px;
+  }
+  .sm .rl-picker .rl-tabs button {
+    padding: 5px;
+  }
+}

@@ -1,43 +1,31 @@
+import { imageMessages } from './imageMessages.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Composer } from './Composer.tsx'
+import { Studio } from './Studio.tsx'
+import { modes, type Mode } from './studio.ts'
+import { Composer, type FilmInput, type StoryInput } from './Composer.tsx'
 import { type Delivery, type Preference, deliveryLabel } from './delivery.ts'
 import type { Writing } from './script.ts'
-import type { Cast, CastVersion, Feature } from './cast.ts'
-import catalog from '../../renderer/story/cast.json'
-import type { Locks, Edits } from './casting.ts'
-import { CastEditor } from './CastEditor.tsx'
+import type { CastVersion } from './cast.ts'
+import { LibraryProvider, LibraryPage } from './RoleLibrary.tsx'
 import './creator.css'
-
-// Older saved characters omit optional features. The editor shows the first
-// option for each omission, so selecting it again restores the original look.
-const features = Object.keys(catalog.features) as Feature[]
-function sameCast(a: Cast, b: Cast) {
-  if (a.dialogue !== b.dialogue || a.voice !== b.voice || a.guestVoice !== b.guestVoice) return false
-  return (['lead', 'guest'] as const).every((role) => {
-    const x = a[role],
-      y = b[role]
-    return (
-      x.hat === y.hat &&
-      x.glasses === y.glasses &&
-      x.color === y.color &&
-      features.every((key) => {
-        const first = Object.keys(catalog.features[key])[0]
-        return (x[key] ?? first) === (y[key] ?? first)
-      })
-    )
-  })
-}
 
 type Scope = { accountId: string; scopeVersion: number }
 type Item = { id: string; title: string; state: string; stage: string }
 type Job = Item & {
+  engine?: 'fast' | 'studio' | null
+  duration?: number
+  reviewed?: string
+  ratio?: string
+  studioMode?: Mode
   automaticCast?: string | null
   characterVersion: number
   delivery: Delivery
   preference?: Preference
   narratorVoice?: string
   script: string
+  background?: string
   original?: string
+  roleLinks?: string | null
   writingMode?: 'topic' | 'adjust'
   source?: string
   initialDraft?: string
@@ -46,7 +34,14 @@ type Job = Item & {
   links: Record<string, string>
   shots: { scene: string }[]
 }
-type Balance = { seconds: number; voice: string; localPlanner?: boolean; images?: boolean }
+type Balance = {
+  studio?: boolean
+  seconds: number
+  voice: string
+  localPlanner?: boolean
+  images?: boolean
+  fast?: boolean
+}
 const states: Record<string, string> = {
   queued: '排队中',
   rendering: '正在配音、渲染或质检',
@@ -56,8 +51,16 @@ const states: Record<string, string> = {
 }
 const stages: Record<string, string> = {
   preparing: '准备素材',
+  studioquote: '核对本镜报价',
+  uploading: '准备视频和音频参考素材',
+  guiding: '按镜头同步出镜角色的对白',
+  studiosave: '保存镜头',
   speech: '校验时长与准备分镜',
   backdrops: '匹配与准备场景背景',
+  directing: '核对配音与分镜',
+  keyframes: '绘制 AI 关键帧',
+  quoting: '核对分镜视频报价',
+  filming: 'VGenV Fast 正在生成视频，含排队和下载',
   animation: '制作动画与混音',
   saving: '保存视频和字幕',
   verifying: '核对文件',
@@ -65,15 +68,53 @@ const stages: Record<string, string> = {
 const progress = (item: Item) =>
   item.state === 'rendering' ? (stages[item.stage] ?? states.rendering) : states[item.state]
 const messages: Record<string, string> = {
+  studio_invalid: '素材或生成参数不符合当前模式，请检查文件格式、大小和数量。',
+  video_asset: '上传或处理参考视频、音频失败，请检查素材。',
+  video_guide: '对白引导音频不可用，未提交视频任务。请检查配音或稍后重试。',
+  video_disabled: 'AI 视频接口尚未启用。请检查本地服务配置。',
+  video_interrupted: '上次运行中断，为避免重复收费已停止。',
+  video_alignment: '分镜与配音时段没有一一对应，已停止生图。请重新生成分镜。',
+  video_plan: '未能生成完整分镜，未提交视频任务。',
+  video_reference: '请确认单镜最多使用 9 张角色标准图，且所有标准图均可读取。',
+  ...imageMessages,
+  video_image: '关键帧未通过检查或生图失败，未提交视频任务。',
+  video_price: 'VGenV 报价不可用或费用与预期不符，任务已停止。',
+  video_submit: '视频任务未能全部提交，已提交的镜头可能产生费用。',
+  video_failed: '视频生成或状态查询失败。已完成的镜头可能产生费用。',
+  video_timeout: '视频等待超时，已提交的镜头可能继续生成并收费。',
+  video_download: '视频已生成，但未能完整取回。请先核对服务商记录，避免重复付费。',
   writer_offline: 'AI 编剧未启用。你仍可以选择文案生成并粘贴英文原稿。',
+  invalid_background: '请将故事背景控制在 400 个字符以内，并移除特殊控制字符。',
   invalid_source: '请输入主题或完整的原稿。',
   invalid_language: '请选择中文、英语或自动识别。',
   invalid_draft: '剧本语言与初稿不一致。请返回修改主题或切换到文案生成。',
   writing_failed: 'AI 编剧服务暂时不可用，输入已保留，未扣视频秒数。',
-  writing_invalid: '编剧结果无法使用，输入已保留。可以调整后重试。',
+  writing_invalid: '旧版剧本未通过校验，输入已保留。',
+  writing_refused: '模型明确拒绝了这次请求。输入已保留，请检查内容后再试。',
+  writing_timeout: 'DeepSeek 响应超时。已保留输入，没有自动重试。',
+  writing_network: '连接 DeepSeek 失败，请检查网络。已保留输入。',
+  writing_busy: 'DeepSeek 请求过于频繁，请稍后重试。',
+  writing_access: 'DeepSeek 身份验证或权限检查失败，请检查接口配置。',
+  writing_balance: 'DeepSeek 接口余额不足，请检查服务账户。',
+  writing_service: 'DeepSeek 服务请求失败，已保留输入，请稍后重试。',
+  writing_empty: '模型返回了空结果，已保留输入。',
+  writing_format: '模型返回格式有误，缺少需要的正文或角色信息。已保留输入。',
+  writing_json: '编剧回复的格式不完整，无法提取正文。已保留输入。',
+  writing_structure: '剧本里有无法识别的台词或动作格式。已保留输入。',
+  writing_repair: '已尝试一次格式修复，仍无法提取完整剧本。已保留输入。',
+  writing_repair_changed: '修复后的台词与原回复对不上，已停止生成并保留输入。',
+  draft_recovered: '已在本地恢复剧本，请核对正文和角色。',
+  draft_repaired: '已调用一次 AI 修复格式，请核对台词、动作和角色。',
+  writing_truncated: '模型输出被截断，未返回完整内容。已保留输入。',
+  draft_partial: '模型输出被截断，已找回正文。请核对结尾和角色。',
+  draft_background: '故事背景格式有误，已保留剧本。可补充背景或留空。',
+  draft_identity: '生成的角色与原先指定的角色不一致，请核对标记或编辑正文。',
+  draft_symbols: '请检查剧本正文中的特殊符号或空行。',
+  draft_cleaned: '已清理不可显示的控制字符，请核对正文。',
+  script_oversize: '剧本正文过长，请缩短到 2200 个字符以内。',
   writing_limit: '编剧请求较多，请稍后再试。',
   writing_pending: '剧本正在处理中，稍后请用相同输入重试。',
-  scene_count: '30 秒视频最多指定 20 场，请合并部分场景。',
+  scene_count: '最多指定 20 场，请合并部分场景。',
   empty_scene: '每个场景编号后都需要有正文。',
   script_length: '请调整到 60–85 个英文单词。',
   script_zh_length: '请调整到 95–148 个汉字，标点不计入。',
@@ -82,18 +123,25 @@ const messages: Record<string, string> = {
   invalid_gloss: '中文分镜没有逐句对齐。已释放预留，请重新生成。',
   gloss_unavailable: '中文分镜暂时不可用。已释放预留，请稍后重试。',
   invalid_delivery: '请选择配音方式。',
+  action_long: '动作描述请控制在 180 个汉字或 100 个英文单词以内，配音单独计算。',
+  script_sparse: '这段内容较短，请补充人物动作、关键转折或台词。',
   action_length: '动作说明请写 30–148 个汉字或 18–85 个英文单词。',
   lines_length: '对白与动作说明合计需 45–148 个汉字或 28–85 个英文单词。',
   no_lines: '请用主角、配角标签或双引号标明人物台词。',
   no_narration: '混合配音还需要旁白。请补充旁白或选择仅角色对白。',
   no_voice: '没有可配音的内容，请补充台词或选择无人声。',
   turn_length: '台词和动作合计需 45–148 个汉字或 28–85 个英文单词。',
-  too_many_speakers: '目前支持两位出镜说话人，请合并角色或改用旁白。',
+  role_language: '台词中读出的名字需要与剧本同语种。可以在行首用 @角色名 指定说话人，台词中写名字的读音。',
+  role_limit: '每个剧本最多引用 12 个角色。',
+  role_engine: '定制角色需要使用 AI 关键帧模式，请在高级设置切换。',
+  invalid_roles: '角色标记已失效，请重新识别或修改正文。',
+  unknown_speaker: '请从角色库选择有效的 @角色，或使用主角、配角等标签。',
+  too_many_speakers: '程序动画仅支持两位角色配音。多人对白请在高级设置切换到 AI 关键帧模式。',
   empty_turn: '每个角色标签后都需要有正文。',
   speech_long: '预计朗读时间过长，请缩短句子或减少长词。',
   script_english: '请使用英文正文和常用标点，避免单独的符号。',
   insufficient_credits: '可用秒数不足。',
-  container_409: '实测语速无法自然适配 30 秒，请调整台词长度。已释放预留。',
+  container_409: '实测语速无法适配所选时长，请调整台词长度。',
   container_412: '没有可确认说话人的台词，请用主角、配角标注台词或改为仅旁白。已释放预留。',
   container_422: '配音或画面质检未通过，已释放预留。',
   container_503: '渲染服务暂时无法连接，已释放预留。请稍后重试。',
@@ -101,6 +149,12 @@ const messages: Record<string, string> = {
   render_failed: '生成中断，已释放预留。请重试。',
   character_conflict: '角色已在其他页面更新，请重新加载最新版本后再编辑。',
   invalid_character: '无法使用这个角色版本，请刷新后重试。',
+  guide_invalid: '请检查每个镜头的画面、出镜角色和动作说明。',
+  guide_upload: '图片无法使用，请选择 4 MB 以内的 PNG 或 JPEG。',
+  guide_missing: '找不到这个分镜或图片，请重新打开当前账号的草稿。',
+  guide_duplicate: '同一角色在同一镜头中只能使用一种造型。',
+  guide_pending: '请求还在处理中，请稍后重试。不会重复提交。',
+  guide_offline: '预览音轨未能合成，请检查本地渲染服务。',
   scope_changed: '账户已切换，请刷新页面。',
 }
 const files = [
@@ -170,18 +224,29 @@ const reviewAdvice: Record<string, string> = {
 }
 
 function StoryReview({ url }: { url: string }) {
+  const [video, setVideo] = useState<{ cny: number; images?: number; imagesMs: number; videoMs: number }>()
   const [notes, setNotes] = useState<ReviewNote[]>([])
   useEffect(() => {
     const controller = new AbortController()
     setNotes([])
+    setVideo(undefined)
     void fetch(url, { signal: controller.signal, cache: 'no-store' })
       .then((response) => (response.ok ? response.json() : null))
       .then((report) => {
+        if (!controller.signal.aborted && report?.video?.tier === 'fast') setVideo(report.video)
         if (!controller.signal.aborted && Array.isArray(report?.warnings)) setNotes(report.warnings)
       })
       .catch(() => {})
     return () => controller.abort()
   }, [url])
+  if (video)
+    return (
+      <p>
+        {video.images === 0 ? '沿用确认的首帧' : 'AI 关键帧 ' + Math.round(video.imagesMs / 1000) + ' 秒'} ·
+        VGenV Fast {Math.round(video.videoMs / 1000)} 秒（含排队、下载） · 视频费 ¥{video.cny.toFixed(2)}
+        ，另计生图与文本费用。
+      </p>
+    )
   if (!notes.length) return null
   return (
     <aside role="status">
@@ -220,11 +285,12 @@ function Result({ job, scope }: { job: Job; scope: Scope }) {
       {links['film.mp4'] && (
         // biome-ignore lint/a11y/useMediaCaption: English captions are burned into each frame and a separate SRT is offered below.
         <video
+          className={job.engine === 'studio' ? 'st-result' : undefined}
           aria-label="成片"
           controls
           playsInline
           preload="metadata"
-          src={job.links['film.mp4']}
+          src={links['film.mp4']}
           poster={links['cover.jpg']}
           onError={() => setFailed(true)}
         />
@@ -256,25 +322,19 @@ export function Creator() {
   const [scope, setScope] = useState<Scope>()
   const [status, setStatus] = useState('loading')
   const [balance, setBalance] = useState<Balance>()
+  const [workspace, setWorkspace] = useState<'studio' | 'auto' | 'library' | 'works'>('auto')
+  const [useFast, setFast] = useState(true)
   const [items, setItems] = useState<Item[]>([])
   const [selected, select] = useState('')
   const [job, setJob] = useState<Job>()
-  const [seed, setSeed] = useState<{
-    key: string
-    text: string
-    delivery: Preference
-    narratorVoice?: string
-  }>()
+  const [seed, setSeed] = useState<StoryInput & { key: string }>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [rev, tick] = useState(0)
   const [saved, setSaved] = useState<CastVersion>()
-  const [draft, edit] = useState<Cast>()
-  const dirty = !!saved && !!draft && !sameCast(saved.spec, draft)
   const submission = useRef('')
   const adopt = useCallback((version: CastVersion) => {
     setSaved(version)
-    edit(version.spec)
     submission.current = ''
   }, [])
   useEffect(() => {
@@ -348,42 +408,23 @@ export function Creator() {
       tick((n) => n + 1)
     }
   }
-  const saveDefaults = () => {
-    if (!saved || !draft || !scope || !dirty || busy) return
-    void run(async () => {
-      const version = await api<CastVersion>('stickman/characters', scope, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version: saved.version, spec: draft }),
-      })
-      adopt(version)
-    })
-  }
   const ready = scope && balance?.voice === 'af_heart'
-  const submit = async (
-    source: string,
-    mode: Preference,
-    writingId?: string,
-    narratorVoice?: string,
-    casting?: Locks,
-    edits?: Edits,
+  const submit = async ({
     characterVersion = saved?.version,
-    reuseCast?: string,
-  ) => {
-    if (!ready || busy || !characterVersion || balance.seconds < 30) return
+    engine = balance?.fast && useFast ? 'fast' : 'canvas',
+    duration = 30,
+    background,
+    ...film
+  }: FilmInput & { reuseCast?: string; engine?: 'fast' | 'canvas' }) => {
+    if (!ready || busy || !characterVersion || balance.seconds < duration) return
     submission.current ||= crypto.randomUUID()
     const task = await api<{ id: string }>('stickman/create', scope, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': submission.current },
       body: JSON.stringify({
-        text: source,
+        ...film,
         characterVersion,
-        delivery: mode,
-        writingId,
-        narratorVoice,
-        casting,
-        edits,
-        reuseCast,
+        ...(engine === 'fast' ? { engine, duration, background: background || undefined } : {}),
       }),
     })
     select(task.id)
@@ -426,181 +467,246 @@ export function Creator() {
           )}
         </section>
       ) : (
-        <div className="sm-grid">
-          <section>
-            <h1>创作火柴人短片</h1>
-            {balance && !ready && <p role="status">配音未就绪</p>}
-            <Composer
-              saved={saved}
-              key={seed?.key ?? scope.accountId}
-              initial={seed}
-              available={!!ready && !!saved}
-              pendingDefaults={
-                dirty && saved ? { save: saveDefaults, undo: () => edit(saved.spec) } : undefined
-              }
-              busy={busy}
-              writer={balance?.localPlanner === false}
-              images={!!balance?.images}
-              seconds={balance?.seconds ?? 0}
-              messages={messages}
-              clear={() => {
-                submission.current = ''
-                setError('')
-              }}
-              run={run}
-              renderVideo={submit}
-              write={(key, body) =>
-                api<Writing>('stickman/write', scope, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
-                  body,
-                })
-              }
-            >
-              {saved && draft && (
-                <CastEditor
-                  saved={saved}
-                  draft={draft}
-                  busy={busy}
-                  dirty={dirty}
-                  change={edit}
-                  save={saveDefaults}
-                />
-              )}
-              {error === messages.character_conflict && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      adopt(await api<CastVersion>('stickman/characters', scope))
-                    })
-                  }
-                >
-                  重新加载角色
-                </button>
-              )}
-            </Composer>
-            <h2>我的项目</h2>
-            {!items.length && <p>生成后可以关闭页面，稍后回来查看。</p>}
-            {items.map((i) => (
-              <button
-                type="button"
-                className="sm-item"
-                aria-pressed={selected === i.id}
-                key={i.id}
-                onClick={() => {
-                  if (selected !== i.id) {
-                    select(i.id)
-                    setJob(undefined)
-                  }
-                }}
-              >
-                <span>{i.title}</span>
-                <small>{progress(i)}</small>
-              </button>
-            ))}
-          </section>
-          <section aria-label="成片预览">
-            <h2>{job ? '项目详情' : '成片预览'}</h2>
-            {job && job.id === selected ? (
-              <>
-                <p role="status">
-                  {progress(job)} · 角色 v{job.characterVersion}{' '}
-                  {job.shots.length > 0 ? '· ' + job.shots.length + ' 个镜头' : ''}
-                </p>
-                {job.state === 'ready' && <Result key={job.id} job={job} scope={scope} />}
-                {['queued', 'rendering'].includes(job.state) && (
+        <LibraryProvider
+          key={scope.accountId + ':' + scope.scopeVersion}
+          scope={scope.accountId + ':' + scope.scopeVersion}
+        >
+          <div className={'sm-grid' + (workspace === 'library' ? ' rl-wide' : '')}>
+            <section>
+              <fieldset className="st-entry" aria-label="创作入口">
+                {(['auto', 'studio', 'library', 'works'] as const).map((k, i) => (
                   <button
                     type="button"
+                    key={k}
                     disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        await api('stickman/cancel/' + job.id, scope, { method: 'POST' })
-                      })
-                    }
-                  >
-                    取消并释放预留
-                  </button>
-                )}
-                {job.error && <p role="alert">{messages[job.error] ?? '生成失败，已释放预留。'}</p>}
-                {job.source && (
-                  <details className="sm-source">
-                    <summary>{job.writingMode === 'topic' ? '原始主题' : '调整前原稿'}</summary>
-                    <p>{job.source}</p>
-                  </details>
-                )}
-                {job.initialDraft && job.initialDraft !== job.original && (
-                  <details className="sm-source">
-                    <summary>AI 初稿</summary>
-                    <p>{job.initialDraft}</p>
-                  </details>
-                )}
-                <h2>实际剧本 · {deliveryLabel[job.delivery]}</h2>
-                <p className="sm-script">{job.original ?? job.script}</p>
-                {job.state === 'failed' && (
-                  <button
-                    type="button"
-                    disabled={busy || !ready || balance.seconds < 30}
+                    aria-pressed={workspace === k}
                     onClick={() => {
-                      submission.current = ''
-                      void run(() =>
-                        submit(
-                          job.original ?? job.script,
-                          job.preference ?? job.delivery,
-                          job.writingId,
-                          job.narratorVoice,
-                          undefined,
-                          undefined,
-                          job.characterVersion,
-                          job.automaticCast ? job.id : undefined,
-                        ),
-                      )
+                      setWorkspace(k)
+                      setError('')
                     }}
                   >
-                    重试并预留 30 秒
+                    {['分步创作', '自由创作', '角色库', '我的作品'][i]}
                   </button>
-                )}
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setSeed({
-                      key: crypto.randomUUID(),
-                      text: job.original ?? job.script,
-                      delivery: job.preference ?? job.delivery,
-                      narratorVoice: job.narratorVoice,
+                ))}
+              </fieldset>
+              {workspace === 'library' && <LibraryPage />}
+              <div hidden={workspace !== 'studio'}>
+                <Studio
+                  enabled={!!balance?.studio}
+                  seconds={balance?.seconds ?? 0}
+                  busy={busy}
+                  key={scope.accountId}
+                  clear={() => setError('')}
+                  submit={async (body, key) => {
+                    let accepted = false
+                    await run(async () => {
+                      const task = await api<{ id: string }>('stickman/studio', scope, {
+                        method: 'POST',
+                        body,
+                        headers: { 'Idempotency-Key': key },
+                      })
+                      select(task.id)
+                      setJob(undefined)
+                      accepted = true
                     })
-                    window.requestAnimationFrame(() => document.getElementById('story')?.focus())
+                    return accepted
+                  }}
+                />
+              </div>
+              <div hidden={workspace !== 'auto'}>
+                <h1>创作火柴人短片</h1>
+                {balance && !ready && <p role="status">配音未就绪</p>}
+                <Composer
+                  saved={saved}
+                  key={seed?.key ?? scope.accountId}
+                  initial={seed}
+                  available={!!ready && !!saved}
+                  busy={busy}
+                  writer={balance?.localPlanner === false}
+                  images={!!balance?.images}
+                  fast={balance?.fast ? useFast : undefined}
+                  toggleFast={setFast}
+                  seconds={balance?.seconds ?? 0}
+                  messages={messages}
+                  clear={() => {
                     submission.current = ''
                     setError('')
                   }}
-                >
-                  用此文案再创作
-                </button>
-                {['ready', 'cancelled', 'failed'].includes(job.state) && (
+                  run={run}
+                  guideScope={scope.accountId + ':' + scope.scopeVersion}
+                  active={workspace === 'auto'}
+                  accepted={(id) => {
+                    select(id)
+                    setJob(undefined)
+                    submission.current = ''
+                  }}
+                  renderVideo={submit}
+                  write={(key, body) =>
+                    api<Writing>('stickman/write', scope, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+                      body,
+                    })
+                  }
+                />
+              </div>
+              <div hidden={workspace !== 'works'}>
+                <h2>我的作品</h2>
+                {!items.length && <p>生成后可以关闭页面，稍后回来查看。</p>}
+                {items.map((i) => (
                   <button
                     type="button"
-                    className="sm-delete"
-                    disabled={busy}
+                    className="sm-item"
+                    aria-pressed={selected === i.id}
+                    key={i.id}
                     onClick={() => {
-                      if (window.confirm('删除此项目和已生成的文件？此操作无法撤销。'))
-                        void run(async () => {
-                          await api('stickman/delete/' + job.id, scope, { method: 'POST' })
-                          select('')
-                          setJob(undefined)
-                        })
+                      if (selected !== i.id) {
+                        select(i.id)
+                        setJob(undefined)
+                      }
                     }}
                   >
-                    删除项目
+                    <span>{i.title}</span>
+                    <small>{progress(i)}</small>
                   </button>
-                )}
-              </>
-            ) : (
-              <p>选择项目即可查看进度或下载成片。</p>
-            )}
-          </section>
-        </div>
+                ))}
+              </div>
+            </section>
+            <section hidden={workspace === 'library'} aria-label="成片预览">
+              <h2>{job ? '项目详情' : '成片预览'}</h2>
+              {job && job.id === selected ? (
+                <>
+                  <p role="status">
+                    {progress(job)} ·{' '}
+                    {job.engine === 'studio'
+                      ? 'VGenV Fast · ' +
+                        modes[job.studioMode!] +
+                        ' · ' +
+                        job.ratio +
+                        ' · ' +
+                        job.duration +
+                        ' 秒'
+                      : (job.engine === 'fast'
+                          ? 'VGenV Fast · ' +
+                            (job.duration ?? 30) +
+                            ' 秒 · ' +
+                            (job.reviewed ? '已审分镜 · ' : '')
+                          : '') + (job.engine === 'fast' ? '自动配音' : '角色 v' + job.characterVersion)}{' '}
+                    {job.shots.length > 0 ? '· ' + job.shots.length + ' 个镜头' : ''}
+                  </p>
+                  {job.state === 'ready' && <Result key={job.id} job={job} scope={scope} />}
+                  {['queued', 'rendering'].includes(job.state) && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          await api('stickman/cancel/' + job.id, scope, { method: 'POST' })
+                        })
+                      }
+                    >
+                      取消并释放预留
+                    </button>
+                  )}
+                  {job.error && <p role="alert">{messages[job.error] ?? '生成失败，已释放预留。'}</p>}
+                  {job.source && (
+                    <details className="sm-source">
+                      <summary>{job.writingMode === 'topic' ? '原始主题' : '调整前原稿'}</summary>
+                      <p>{job.source}</p>
+                    </details>
+                  )}
+                  {job.background && (
+                    <details className="sm-source">
+                      <summary>故事背景</summary>
+                      <p>{job.background}</p>
+                    </details>
+                  )}
+                  {job.initialDraft && job.initialDraft !== job.original && (
+                    <details className="sm-source">
+                      <summary>AI 初稿</summary>
+                      <p>{job.initialDraft}</p>
+                    </details>
+                  )}
+                  <h2>
+                    {job.engine === 'studio' ? '镜头描述' : '实际剧本 · ' + deliveryLabel[job.delivery]}
+                  </h2>
+                  <p className="sm-script">{job.original ?? job.script}</p>
+                  {job.engine !== 'studio' && (
+                    <>
+                      {job.state === 'failed' && !job.reviewed && (
+                        <button
+                          type="button"
+                          disabled={busy || !ready || balance.seconds < (job.duration ?? 30)}
+                          onClick={() => {
+                            submission.current = ''
+                            void run(() =>
+                              submit({
+                                text: job.original ?? job.script,
+                                roleLinks: job.roleLinks ? JSON.parse(job.roleLinks) : undefined,
+                                background: job.background,
+                                delivery: job.preference ?? job.delivery,
+                                writingId: job.writingId,
+                                narratorVoice: job.narratorVoice,
+                                characterVersion: job.characterVersion,
+                                reuseCast: job.automaticCast ? job.id : undefined,
+                                engine: job.engine === 'fast' ? 'fast' : 'canvas',
+                                duration: job.duration,
+                              }),
+                            )
+                          }}
+                        >
+                          {job.engine === 'fast'
+                            ? '重新生成全片（重新计费并预留 ' + (job.duration ?? 30) + ' 秒）'
+                            : '重试并预留 30 秒'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setWorkspace('auto')
+                          setSeed({
+                            key: crypto.randomUUID(),
+                            duration: job.duration,
+                            text: job.original ?? job.script,
+                            roleLinks: job.roleLinks ? JSON.parse(job.roleLinks) : undefined,
+                            background: job.background,
+                            delivery: job.preference ?? job.delivery,
+                            narratorVoice: job.narratorVoice,
+                          })
+                          window.requestAnimationFrame(() => document.getElementById('story')?.focus())
+                          submission.current = ''
+                          setError('')
+                        }}
+                      >
+                        用此文案再创作
+                      </button>
+                    </>
+                  )}
+                  {['ready', 'cancelled', 'failed'].includes(job.state) && (
+                    <button
+                      type="button"
+                      className="sm-delete"
+                      disabled={busy}
+                      onClick={() => {
+                        if (window.confirm('删除此项目和已生成的文件？此操作无法撤销。'))
+                          void run(async () => {
+                            await api('stickman/delete/' + job.id, scope, { method: 'POST' })
+                            select('')
+                            setJob(undefined)
+                          })
+                      }}
+                    >
+                      删除项目
+                    </button>
+                  )}
+                </>
+              ) : (
+                <p>选择项目即可查看进度或下载成片。</p>
+              )}
+            </section>
+          </div>
+        </LibraryProvider>
       )}
     </main>
   )

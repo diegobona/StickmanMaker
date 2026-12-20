@@ -355,9 +355,9 @@ async function main() {
       } catch (e) {
         if (e.code !== 'ENOENT') throw Error('Cannot read local storyboard settings')
       }
-      for (const provider of ['LLM','IMAGE']) {
+      for (const provider of ['LLM','IMAGE','VIDEO']) {
         const prefix = 'STICKMAN_' + provider + '_'
-        const keys = ['ENABLED','BASE_URL','MODEL','API_KEY']
+        const keys = provider === 'VIDEO' ? ['ENABLED','API_KEY'] : ['ENABLED','BASE_URL','MODEL','API_KEY']
         if (provider === 'IMAGE') keys.push('SIZE')
         for (const key of keys) {
           const name = prefix + key

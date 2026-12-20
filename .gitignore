@@ -51,6 +51,8 @@ Thumbs.db
 # Keep verification code, notes and repeatable inputs. New render data stays local.
 /verification/**/*
 !/verification/**/
+!/verification/fast-reference/shots.json
+!/verification/fast-reference/watch.html
 !/verification/**/*.md
 !/verification/**/*.py
 !/verification/**/*.sh

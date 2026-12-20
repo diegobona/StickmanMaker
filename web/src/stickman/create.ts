@@ -1,17 +1,21 @@
 import { scopeGuard, type AccountContext } from '../commerce/accounts.ts'
 import { sql, digest, now, CommerceError, type Database } from '../commerce/db.ts'
 
-import { parseScript } from './script.ts'
+import type { Profile } from './identities.ts'
+import {applyAppearances} from './appearances.ts'
+import { compileRoles } from './roleBindings.ts'
+import { fastScriptLimit, parseScript, readBackground } from './script.ts'
 import { castScript, readLocks, readHints, readEdits, type Hints, type Selection } from './casting.ts'
 import { fromRow, initial, latestCast } from './cast.ts'
 import catalog from '../../renderer/story/cast.json' with { type: 'json' }
 import { deliveryFor, estimateSpeech, hanCount, preferenceFor, isLine, quotePattern } from './delivery.ts'
 
-export function validateText(value: unknown, preference: unknown = 'auto') {
-  if (typeof value !== 'string' || value.length > 1200) throw new CommerceError('script_length')
-  const { text, cues, units } = parseScript(value)
+export function validateText(value: unknown, preference: unknown = 'auto', seconds=30,custom:import('./identities.ts').Catalog=[], fast=false) {
+  const scale=seconds/30
+  if (typeof value !== 'string' || value.length > (fast ? fastScriptLimit : 1200)) throw new CommerceError(fast?'script_oversize':'script_length')
+  const { text, cues, units, speechText, actionUnits } = parseScript(value,true,undefined,custom,fast)
   const count = hanCount(text)
-  const mode = deliveryFor(value, preference)
+  const mode = deliveryFor(value, preference,custom,fast)
   const labelled = cues.some(isLine)
   const pauses = cues.some((c) => c.role === 'silent')
   const labelledUnits = cues.reduce((n, c) => n + c.j - c.i, 0)
@@ -30,19 +34,28 @@ export function validateText(value: unknown, preference: unknown = 'auto') {
   )
     throw new CommerceError('no_narration')
   const short = mode === 'lines' || pauses
-  if (mode !== 'action' && !short && estimateSpeech(text) > 55) throw new CommerceError('speech_long')
+  const separate = fast && (pauses || mode === 'action')
+  if (separate) {
+    const actions = mode === 'action' ? units : actionUnits
+    const speech = units - actions
+    if (actions > (count ? 180 : 100)*scale) throw new CommerceError('action_long')
+    if (speech > (count ? 148 : 85)*scale) throw new CommerceError('speech_long')
+    if (actions < (count ? 30 : 18)*scale && speech < (count ? 45 : 28)*scale)
+      throw new CommerceError('script_sparse')
+  }
+  if (mode !== 'action' && (!short || separate) && estimateSpeech(speechText) > 55*scale) throw new CommerceError('speech_long')
   if (count) {
-    if (count > 148 || count < (mode === 'action' ? 30 : short ? 45 : 95))
+    if (!separate && (count > 148*scale || count < scale* (mode === 'action' ? 30 : short ? 45 : 95)))
       throw new CommerceError(
         mode === 'action' ? 'action_length' : short ? 'turn_length' : 'script_zh_length',
       )
     const clean = text.replaceAll(' ', '')
-    if (/[^\u4e00-\u9fff。！？，、：；“”‘’《》,.!?:;…]/.test(clean) || clean.length > 200)
+    if (/[^\u4e00-\u9fff。！？，、：；“”‘’《》,.!?:;…]/.test(clean) || clean.length > (separate ? 480 : 200)*scale)
       throw new CommerceError('script_zh_symbols')
     return clean
   }
   const words = text.split(' ')
-  if (words.length > 85 || words.length < (mode === 'action' ? 18 : short ? 28 : 60))
+  if (!separate && (words.length > 85*scale || words.length < scale* (mode === 'action' ? 18 : short ? 28 : 60)))
     throw new CommerceError(mode === 'action' ? 'action_length' : short ? 'turn_length' : 'script_length')
   if (
     words.some((word) => !/[a-zA-Z0-9]/.test(word) || word.length > 32) ||
@@ -53,24 +66,41 @@ export function validateText(value: unknown, preference: unknown = 'auto') {
   return text
 }
 
-export async function create(db: Database, scope: AccountContext, request: Request) {
+type InternalApproval = { id:string; revision:string }
+export type PreparedInput = {background?:string; text:string; delivery:string; cast:{version:number;spec:Selection['spec']};speechPlan:Record<string,unknown>;sceneBreaks:number[]}
+export async function create(db: Database, scope: AccountContext, request: Request, allowFast = false,
+  review?: InternalApproval | ((input:PreparedInput)=>Promise<{id:string;state:string;created:boolean}>),custom:import('./identities.ts').Catalog=[],hydrate?:(p:Profile)=>Promise<Profile>) {
   const key = request.headers.get('Idempotency-Key') ?? ''
   if (
     !/^[0-9a-f-]{36}$/.test(key) ||
     !request.headers.get('content-type')?.startsWith('application/json') ||
-    !(Number(request.headers.get('content-length')) <= 8192)
+    !(Number(request.headers.get('content-length')) <= 16384)
   )
     throw new CommerceError('invalid_request')
   const bytes = await request.text()
-  if (bytes.length > 5000) throw new CommerceError('invalid_request')
+  if (bytes.length > 12000) throw new CommerceError('invalid_request')
   const payload = JSON.parse(bytes)
-  const text = validateText(payload?.text, payload?.delivery)
+  const fast = payload?.engine === 'fast'
+  if (payload?.engine !== undefined && !fast && payload.engine !== 'canvas')
+    throw new CommerceError('invalid_request')
+  if (fast && !allowFast) throw new CommerceError('video_disabled')
+  const duration=payload?.duration??30
+  if(duration!==30 && !(duration===60&&fast))throw new CommerceError('invalid_request')
+  const background = fast ? readBackground(payload.background) : undefined
+  const roleLinks = fast ? payload.roleLinks : undefined
+  if(typeof payload?.text !== 'string'||payload.text.length>fastScriptLimit)throw new CommerceError('script_length')
+  const compiled = compileRoles(payload.text,roleLinks,custom)
+  const {bound} = compiled
+  const library = custom
+  custom = compiled.catalog
+  const text = validateText(bound, payload?.delivery, duration,custom,fast)
   const preference = preferenceFor(payload.delivery)
-  const delivery = deliveryFor(payload.text, preference)
+  const delivery = deliveryFor(bound, preference,custom,fast)
   const narrator = payload.narratorVoice ?? 'auto'
   if (typeof narrator !== 'string' || (narrator !== 'auto' && !Object.hasOwn(catalog.voices, narrator)))
     throw new CommerceError('invalid_character')
-  const { cues, breaks } = parseScript(payload.text)
+  const { cues, breaks, identities } = parseScript(bound,true,undefined,custom,fast)
+  if(!fast&&identities?.roster.some(p=>custom.some(q=>q.id===p.id)))throw new CommerceError('role_engine')
   let hints: Hints | undefined
   const original: string = payload.text
   const writing = payload.writingId ?? null
@@ -98,8 +128,20 @@ export async function create(db: Database, scope: AccountContext, request: Reque
   const retry = payload.reuseCast
   if (retry !== undefined && (locks || typeof retry !== 'string' || !/^[0-9a-f-]{36}$/.test(retry)))
     throw new CommerceError('invalid_character')
-  const plan = { version: 1, preference, mode: delivery, narrator, cues, breaks }
-  let speechPlan = preference === 'spoken' && !cues.length ? null : JSON.stringify(plan)
+  const voicePlan = {
+    version: 1,
+    preference,
+    mode: delivery,
+    narrator,
+    cues,
+    breaks,
+    ...(fast ? { engine: 'fast' } : {}),
+    ...(duration!==30 ? {duration}:{}),
+    ...(review && typeof review!=='function'?{approval:review}:{}),
+  }
+  // Store the approved visual context with this revision, separate from renderer input.
+  const plan = { ...voicePlan, ...(background ? { background } : {}), ...(roleLinks ? {roleLinks} : {}) }
+  let speechPlan = !fast && preference === 'spoken' && !cues.length ? null : JSON.stringify(plan)
   const inputHash = await digest(
     edits
       ? JSON.stringify(['cast-edit-v1', version ?? null, original, writing, plan, locks, edits])
@@ -132,7 +174,7 @@ export async function create(db: Database, scope: AccountContext, request: Reque
       throw new CommerceError('idempotency_conflict', 409)
     return { id: prior.id, state: prior.state, created: false }
   }
-  const prior = await existing()
+  const prior = typeof review==='function'?undefined:await existing()
   if (prior) return prior
   const row =
     version > 1
@@ -144,10 +186,20 @@ export async function create(db: Database, scope: AccountContext, request: Reque
         ).first<{ version: number; spec: string }>()
       : null
   if (version > 1 && !row) throw new CommerceError('invalid_character')
-  if (locks) {
+  if (locks || (identities && !retry)) {
     const base = row ? fromRow(row) : version === 1 ? initial : await latestCast(db, owner)
     version = base.version
-    const casting = castScript(original, base.spec, locks, hints, narrator, edits)
+    if (fast && hydrate && identities && !retry) {
+      const used = new Set(identities.roster.map(p=>p.portraitId??p.id))
+      for(const link of roleLinks??[]) if(link[3])used.add(link[3])
+      const resolved: Profile[]=[]
+      for(const role of library)resolved.push(used.has(role.id)?await hydrate(role):role)
+      custom=compileRoles(original,roleLinks,resolved).catalog
+    }
+    const casting = castScript(bound, base.spec, locks ?? {}, hints, narrator, edits,custom,fast)
+    applyAppearances(casting.identities,original,bound,compiled.links,custom)
+    if(typeof review==='function')return review({text,delivery,background,cast:{version:base.version,spec:casting.spec},
+      speechPlan:{...voicePlan,casting},sceneBreaks:breaks})
     speechPlan = JSON.stringify({ ...plan, casting })
   } else if (retry) {
     const prior = await sql(
@@ -172,10 +224,18 @@ export async function create(db: Database, scope: AccountContext, request: Reque
     )
       throw new CommerceError('invalid_character')
     const frozen = JSON.parse(prior.speech_plan ?? 'null') as (typeof plan & { casting: Selection }) | null
-    if (!frozen?.casting || frozen.narrator !== narrator || frozen.preference !== preference)
+    if (
+      !frozen?.casting ||
+      frozen.narrator !== narrator ||
+      frozen.preference !== preference ||
+      frozen.background !== plan.background ||
+      JSON.stringify(frozen.roleLinks) !== JSON.stringify(plan.roleLinks) ||
+      frozen.engine !== plan.engine
+    )
       throw new CommerceError('invalid_character')
     speechPlan = prior.speech_plan
   }
+  if(typeof review==='function')throw new CommerceError('invalid_request')
   const id = crypto.randomUUID(),
     project = crypto.randomUUID(),
     rev = crypto.randomUUID()
@@ -186,12 +246,13 @@ export async function create(db: Database, scope: AccountContext, request: Reque
       sql(
         db,
         `INSERT INTO starter_tasks (id,account_id,actor,task_key,input_hash,units,created,task_kind)
-        SELECT ?,?,?,?,?,30,?,'usage' WHERE ${guard.condition}`,
+        SELECT ?,?,?,?,?,?,?,'usage' WHERE ${guard.condition}`,
         id,
         owner,
         actor,
         taskKey,
         inputHash,
+        duration,
         now(),
         ...guard.values,
       ),

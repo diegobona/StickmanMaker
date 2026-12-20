@@ -62,6 +62,8 @@ export default defineConfig({
         STICKMAN_LLM_API_KEY: bindings.secret(),
         STICKMAN_IMAGE_ENABLED: bindings.secret(),
         STICKMAN_PROP_ENABLED: bindings.secret(),
+        STICKMAN_VIDEO_ENABLED: bindings.secret(),
+        STICKMAN_VIDEO_API_KEY: bindings.secret(),
         STICKMAN_IMAGE_API_KEY: bindings.secret(),
         STICKMAN_IMAGE_BASE_URL: bindings.secret(),
         STICKMAN_IMAGE_SIZE: bindings.secret(),

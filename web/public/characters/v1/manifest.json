@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "characters": [
+    {
+      "id": "xiaoming",
+      "name": "小明",
+      "file": "xiaoming.png"
+    },
+    {
+      "id": "xiaomei",
+      "name": "小美",
+      "file": "xiaomei.png"
+    },
+    {
+      "id": "ajie",
+      "name": "阿杰",
+      "file": "ajie.png"
+    },
+    {
+      "id": "xiaoyu",
+      "name": "小雨",
+      "file": "xiaoyu.png"
+    },
+    {
+      "id": "laowang",
+      "name": "老王",
+      "file": "laowang.png"
+    },
+    {
+      "id": "uncle-chen",
+      "name": "陈叔",
+      "file": "uncle-chen.png"
+    },
+    {
+      "id": "grandma",
+      "name": "奶奶",
+      "file": "grandma.png"
+    },
+    {
+      "id": "xiaopang",
+      "name": "小胖",
+      "file": "xiaopang.png"
+    },
+    {
+      "id": "boss",
+      "name": "老板",
+      "file": "boss.png"
+    },
+    {
+      "id": "teacher",
+      "name": "老师",
+      "file": "teacher.png"
+    },
+    {
+      "id": "doctor",
+      "name": "医生",
+      "file": "doctor.png"
+    },
+    {
+      "id": "classic",
+      "name": "经典火柴人",
+      "file": "classic.png"
+    }
+  ]
+}

@@ -4,6 +4,7 @@ from .attribution import Event, OTHER, SINGLE
 from .mandarin import VOICES
 
 ROLES = {'lead','guest','narrator','silent','thought','guestThought','off','device'}
+FAST_ROLES = {'actor','actorThought'}
 MODES = {'narration','mixed','lines','action','spoken'}
 
 
@@ -16,9 +17,10 @@ def checked(data, length):
             or p['preference'] not in ('auto',p['mode']) or p.get('narrator') not in {'auto',*VOICES}
             or p.get('breaks',[]) != data.get('sceneBreaks',[]) or not isinstance(p.get('cues'),list)):
         raise ValueError('speech plan')
+    allowed=ROLES | FAST_ROLES if p.get('engine')=='fast' else ROLES
     end=0
     for c in p['cues']:
-        if (not isinstance(c,dict) or set(c)!={'i','j','role'} or c['role'] not in ROLES
+        if (not isinstance(c,dict) or set(c)!={'i','j','role'} or c['role'] not in allowed
                 or type(c['i']) is not int or type(c['j']) is not int or not end<=c['i']<c['j']<=length):
             raise ValueError('speech cue')
         end=c['j']
@@ -36,6 +38,17 @@ def checked(data, length):
                     or type(c['i']) is not int or type(c['j']) is not int or not end<=c['i']<c['j']<=length):
                 raise ValueError('cast anchor')
             end=c['j']
+    if p.get('engine')=='fast':
+        identities=p.get('casting',{}).get('identities',{})
+        people=identities.get('roster',[])
+        roster={person['id']:person.get('voice') for person in people}
+        if len(roster)>12 or len(roster)!=len(people):
+            raise ValueError('speaker roster')
+        spans={(s['i'],s['j']):s['speakerId'] for s in identities.get('spans',[]) if s.get('speakerId')}
+        # Silent personal portraits do not require a voice preset.
+        if (any(roster.get(v) not in VOICES for v in spans.values()) or
+                any(c['role'] in FAST_ROLES and (c['i'],c['j']) not in spans for c in p['cues'])):
+            raise ValueError('speaker binding')
     return p
 
 
@@ -72,6 +85,9 @@ def direct_events(events, policy):
                 if role in SINGLE:
                     if i!=cue['i']:continue
                     row=Event(i,cue['j'],role,'speech',OTHER[role],OTHER[role],direct=True,quote=True)
+                elif role in FAST_ROLES:
+                    if i!=cue['i']:continue
+                    row=Event(i,cue['j'],kind='thought' if role=='actorThought' else 'speech',quote=True,direct=True)
                 elif role in ('thought','guestThought','off','device'):
                     if i!=cue['i']:continue
                     actor='lead' if role=='thought' else 'guest' if role=='guestThought' else 'none'
@@ -106,6 +122,11 @@ def voices_for(spec,zh,policy,events):
         # the audition, even for a mixed track with only a device or offscreen cue.
         separate=policy['mode']=='mixed' if policy.get('casting') else any(e.kind in ('speech','thought') for e in events)
         narrator=spare[0] if separate else lead
+        if separate and policy.get('engine')=='fast':
+            identities=policy['casting'].get('identities',{})
+            spoken={s.get('speakerId') for s in identities.get('spans',[])}
+            occupied={p['voice'] for p in identities.get('roster',[]) if p['id'] in spoken}
+            narrator=next((v for v in spare if v not in occupied),narrator)
     remote=next(v for v in spare if v!=narrator)
     voices=dict(lead=lead,guest=guest,narrator=narrator,thought=lead,guestThought=guest,off=remote,device=remote)
     return {k:VOICES[v] if zh else v for k,v in voices.items()}
@@ -116,6 +137,7 @@ def role_at(e,policy):
     cue=next((c for c in policy['cues'] if c['i']<=e.i<c['j']),None)
     if mode=='action' or cue and cue['role']=='silent':return 'silent'
     if mode=='narration':return 'narrator'
+    if cue and cue['role'] in FAST_ROLES:return cue['role']
     if e.kind=='speech':return e.actor
     if mode=='lines':return 'silent'
     if cue:return cue['role']
@@ -127,11 +149,28 @@ def role_at(e,policy):
 
 def arrange(events,policy,cast,zh):
     voices=voices_for(cast['spec'],zh,policy,events)
+    identities = policy.get('casting', {}).get('identities', {})
+    slots = {p['slot']: p['id'] for p in identities.get('roster', []) if p.get('slot')}
+    voices_by_id={p['id']:VOICES[p['voice']] if zh else p['voice'] for p in identities.get('roster', []) if p.get('voice') in VOICES}
+    remote = {s['i']: s['speakerId'] for s in identities.get('spans', []) if s.get('speakerId')}
+    # Keep adjacent authored actions separate. Punctuation inside a single action
+    # may split parser events, but should not create extra pauses.
+    starts = {c['i'] for c in policy['cues'] if c['role'] == 'silent'} if policy.get('engine') == 'fast' else set()
     runs=[]
     for e in events:
         role=role_at(e,policy)
-        if runs and runs[-1]['role']==role and role in ('silent','narrator'):
+        if runs and runs[-1]['role']==role and role in ('silent','narrator') and e.i not in starts:
             runs[-1]['j']=e.j
         else:
-            runs.append(dict(i=e.i,j=e.j,role=role,voice=voices.get(role)))
+            run = dict(i=e.i,j=e.j,role=role,voice=voices.get(role))
+            slot = {'thought':'lead', 'guestThought':'guest'}.get(role, role)
+            if policy.get('engine')=='fast' and role not in ('silent','narrator','device') and e.i in remote:
+                run['speakerId']=remote[e.i]
+                run['voice']=voices_by_id[remote[e.i]]
+            elif role == 'off' and e.i in remote:
+                slot = next(k for k, v in slots.items() if v == remote[e.i])
+                run['voice'] = voices[slot]
+            if slot in slots and 'speakerId' not in run:
+                run['speakerId'] = slots[slot]
+            runs.append(run)
     return runs
