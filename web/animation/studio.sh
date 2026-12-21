@@ -33,6 +33,9 @@ cp -r /etc/fonts "$j/etc/"
 cp /etc/{ld.so.cache,passwd,group} "$j/etc/"
 chmod 1777 "$j/tmp"
 bind /usr usr; bind "$d/c09/venv" venv; bind "$d/c10/speech-deps" speech; bind "$d/c10/voice-deps" voice; bind "$d/c09/node_modules" nodes
+# ESM ignores NODE_PATH. A read-only ancestor works for both /work and /tmp,
+# including native packages loaded by other packages under /nodes.
+ln -s /nodes "$j/node_modules"
 bind "$d/ip11-deps" extras
 mount --bind "$work" "$j/work"
 mount -o remount,bind,rw,nodev,nosuid "$j/work"

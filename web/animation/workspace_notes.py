@@ -24,7 +24,11 @@ def structure(value, depth=0):
         if len(value)>1 and isinstance(value[0],dict):
             spans=[(v.get("start"),v.get("end")) for v in value[:20] if isinstance(v,dict)]
             if spans and all(type(n) in (int,float) for pair in spans for n in pair):
-                sample+=" "+",".join(f"{a:.3g}-{b:.3g}" for a,b in spans)
+                def span(item,a,b):
+                    ident=item.get("id")
+                    prefix=ident+"=" if isinstance(ident,str) and re.fullmatch(r"[\w.-]{1,48}",ident) else ""
+                    return f"{prefix}{a:.3g}-{b:.3g}"
+                sample+=" "+",".join(span(item,a,b) for item,(a,b) in zip(value,spans))
         return f"[{len(value)}]"+sample
     if isinstance(value,dict):
         keys=[]

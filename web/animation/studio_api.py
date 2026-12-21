@@ -150,12 +150,9 @@ def workshop_tools(images):
     return tools
 
 
-MAX_WORKSHOP_TURNS = 30
-
-
 def complete(folder, key, messages, model, stem, limit, reserve, attempt, allow_images=False):
     """Claim a single phase. Offline workspace tools never receive the provider key."""
-    workshop = model==HELIUM and bool(re.fullmatch(r"turn-[0-9]{2}",stem)) and 1<=int(stem[-2:])<=MAX_WORKSHOP_TURNS
+    workshop = model==HELIUM and bool(re.fullmatch(r"turn-(?:0[1-9]|[1-9][0-9]+)",stem))
     if model not in MODELS or (not workshop and stem not in ("make", "compose", "repair", "qc", "finish")) or (
             stem=="finish" and model!=HELIUM):
         raise ValueError("unsupported request")

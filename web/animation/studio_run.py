@@ -85,6 +85,9 @@ which ffmpeg ffprobe node python3 >/dev/null
 test -r /tts/model.onnx
 test -r /tts/voices.bin
 node -e "const c=require('@napi-rs/canvas'); if(!c.GlobalFonts.registerFromPath('/mnt/c/Windows/Fonts/msyhbd.ttc','Check')) process.exit(1)"
+for dir in /tmp /work; do
+  (cd "$dir" && node --input-type=module -e "import { createCanvas } from '@napi-rs/canvas'; createCanvas(2,2).getContext('2d')")
+done
 python3 -c "import numpy, scipy, soundfile, PIL, importlib.util as u; assert u.find_spec('kokoro_onnx') and u.find_spec('misaki')"
 ffmpeg -nostdin -loglevel error -f lavfi -i color=s=32x32 -f lavfi -i anullsrc -t 0.1 -c:v libx264 -c:a aac check.mp4
 ffprobe -v error -show_entries stream=codec_name -of csv=p=0 check.mp4

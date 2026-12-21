@@ -158,6 +158,8 @@ def assets(folder,values,ratio,*,keep_existing=False):
             continue
         raw=src.read_bytes()
         image,_=image_data(raw,ratio)
+        if keep_existing:
+            image.thumbnail((250,250))
         dest=folder/"work"/name
         if not keep_existing or dest.is_symlink() or not dest.is_file():
             tmp=folder/"art"/(label+".copy")

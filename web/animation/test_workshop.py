@@ -23,9 +23,9 @@ class Workshop(unittest.TestCase):
         self.owner=Path(self.enterContext(TemporaryDirectory()))
         self.folder=self.owner/str(uuid.uuid4())
         self.folder.mkdir()
-        self.job=dict(id=self.folder.name,pipeline=6,model=ledger.HELIUM,duration=10,
+        self.job=dict(id=self.folder.name,pipeline=6,model=ledger.HELIUM,duration=60,
                       submitted=time.time(),inspect=False)
-        self.body=dict(model=ledger.HELIUM,seconds=10,ratio="9:16",script="旁白：独立测试。",
+        self.body=dict(model=ledger.HELIUM,seconds=60,ratio="9:16",script="旁白：独立测试。",
                        background="",style="彩色手绘火柴人",characters=[],images=[],imageTools=True)
         self.responses=[]
         self.requests=[]
@@ -53,7 +53,8 @@ class Workshop(unittest.TestCase):
         save(self.folder/"charges"/(label+".json"),dict(state="settled",request_id=label,cny=cost))
 
     def image(self,req):
-        label="image-%02d"%self.images.call_count
+        prompt=json.loads(req.data)["prompt"]
+        label="image-%02d"%(workshop.image_list(self.folder).index(prompt)+1)
         self.bill(label,.02)
         return image_reply(label)
 
@@ -97,7 +98,7 @@ class Workshop(unittest.TestCase):
     def test_no_source_replay_and_repair(self):
         result=self.send("private_script_code","fail","deliver")
         self.assertTrue(result.get("movie"),result)
-        self.assertEqual(result["repairs"],1)
+        self.assertNotIn("repairs",result)
         self.assertEqual(result["workshop"]["failed"],1)
         self.assertEqual(result["productionTokens"],9300)
         self.assertEqual(result["cost"]["cny"],.3)
@@ -143,21 +144,28 @@ class Workshop(unittest.TestCase):
         self.assertIn("预算",result["stage"])
         self.images.assert_not_called()
 
-    def test_max_images_and_legacy_tool_isolation(self):
+    def test_images_within_budget_and_legacy_tool_isolation(self):
         from studio_api import TOOLS
-        with patch.object(workshop,"MAX_IMAGES",1):
-            result=self.send(["plate"],"deliver")
+        result=self.send([str(i) for i in range(6)], [str(i) for i in range(6,12)],["plate"],"deliver")
         self.assertTrue(result.get("movie"),result)
-        self.assertEqual(len(self.requests[-1]["tools"]),1)
+        self.assertEqual(result["imageCount"],13)
         self.assertNotIn("note",TOOLS[0]["function"]["parameters"]["properties"])
-        self.assertEqual(workshop.MAX_IMAGES,12)
+
+    def test_low_balance_preserves_renderer_instead_of_more_images(self):
+        self.price=2.3
+        def reset_price(work,cmd):
+            self.price=.05
+            return self.execute(work,cmd)
+        self.shell.side_effect=reset_price
+        self.assertTrue(self.send("first","deliver")["movie"])
+        self.assertEqual(len(self.requests[-1]["tools"]),1)
 
     def test_invalid_video_goes_back_for_repair(self):
         with patch("batch.validate_movie",side_effect=[ValueError("bad duration"),None]):
             result=self.send("deliver","deliver")
         self.assertTrue(result.get("movie"),result)
         self.assertIn("bad duration",str(self.requests[-1]["messages"]))
-        self.assertEqual(result["repairs"],1)
+        self.assertEqual(result["workshop"]["failed"],1)
 
     def test_old_job_keeps_workspace_and_bills(self):
         self.send("saved",None)
@@ -196,15 +204,19 @@ class Workshop(unittest.TestCase):
         path.write_bytes(path.read_bytes())
         self.assertEqual(workshop.files(self.folder),b)
 
-    def test_limit_repairs_across_changes(self):
+    def test_identical_error_loop_stops(self):
         def fail(work,cmd):
             (work/"part").write_text(cmd)
             return "exit 1\nfailed"
         self.shell.side_effect=fail
         result=self.send("first","second","third","fourth","deliver")
-        self.assertIn("修复次数",result["stage"])
-        self.assertEqual(len(self.requests),4)
-        self.assertEqual(result["repairs"],3)
+        self.assertIn("同一执行错误",result["stage"])
+        self.assertEqual(len(self.requests),3)
+
+    def test_separate_errors_do_not_consume_a_shared_retry_counter(self):
+        result=self.send("fail","a","fail","b","fail","c","fail","deliver")
+        self.assertTrue(result["movie"])
+        self.assertEqual(result["workshop"]["failed"],4)
 
     def test_no_overspend(self):
         self.price=2.90
@@ -213,24 +225,71 @@ class Workshop(unittest.TestCase):
         self.assertEqual(len(self.requests),1)
         self.assertFalse(result["recoverable"])
 
-    def test_limits(self):
-        with patch.object(workshop,"MAX_TOKENS",30000):
-            result=self.send()
-        self.assertIn("Token",result["stage"])
-        self.assertEqual(self.requests,[])
+    def test_duration_rates(self):
+        for seconds,target,limit in [(10,.30,.50),(30,.90,1.50),(46,1.38,2.30),
+                                     (60,1.80,3),(91,2.73,4.55),(180,5.40,9)]:
+            plan=workshop.budget(seconds)
+            self.assertEqual((plan["target"],plan["limit"],plan["production"]),(target,limit,limit))
+        for s in (0,9,10.5,181,True,None):
+            with self.assertRaises(workshop.Stop):
+                workshop.budget(s)
 
-    def test_turn_limit(self):
-        self.price=.02
-        result=self.send(*(str(i) for i in range(31)))
-        self.assertEqual(len(self.requests),30)
-        self.assertNotIn("最后一次机会",str(self.requests[-1]))
-        self.assertIn("上限",result["stage"])
+    def test_short_cap_blocks_images_and_calls_before_old_limit(self):
+        self.body.update(seconds=30)
+        self.job.update(duration=30)
+        self.price=1.10
+        result=self.send(["one","two"])
+        self.assertIn("预算",result["stage"])
+        self.assertEqual(result["budget"]["limit"],1.5)
+        self.images.assert_not_called()
+        self.assertEqual(len(self.requests),1)
+
+    def test_long_recovery_keeps_prior_spend_and_soft_target(self):
+        self.body.update(seconds=91)
+        self.job.update(duration=91)
+        self.price=1.60
+        pending=self.send("saved",None)
+        self.assertTrue(pending["recoverable"])
+        self.price=1.10
+        result=self.resume("next","deliver")
+        self.assertEqual(len(self.requests),3)
+        self.assertIn("已达到目标费用",str(self.requests[-1]["messages"]))
+        self.assertIn("全片上限 ¥4.55",str(self.requests[-1]["messages"]))
+        self.assertEqual(result["cost"]["cny"],4.30)
+        self.assertIn("预算",result["stage"])
         self.assertFalse(result["recoverable"])
 
+    def test_inspect_reservation_on_initial_and_short_jobs(self):
+        self.body.update(seconds=10)
+        self.job.update(duration=10,inspect=True)
+        self.price=.10
+        result=self.send("saved","deliver")
+        self.assertEqual(result["budget"]["checkReserve"],.12)
+        self.assertEqual(result["budget"]["production"],.38)
+        self.assertEqual(len(self.requests),1)
+        self.assertIn("预算",result["stage"])
+        self.assertFalse(result["recoverable"])
+
+    def test_allow_exact_total_but_not_one_more_charge(self):
+        with patch("workshop.model_reserve",return_value=.30),patch("workshop.settled",return_value=.20):
+            self.assertEqual(workshop.reserve(self.folder,{"seconds":10},[]),.30)
+            with self.assertRaises(workshop.Stop):
+                workshop.reserve(self.folder,{"seconds":10},[],images=1)
+
+    def test_more_than_30_turns_and_half_a_million_tokens(self):
+        self.price=.02
+        with patch.object(workshop,"usage",side_effect=lambda folder:dict(ledger.usage(folder),productionTokens=530000)):
+            result=self.send(*(str(i) for i in range(31)),"deliver")
+        self.assertEqual(len(self.requests),32)
+        self.assertNotIn("最后一次机会",str(self.requests[-1]))
+        self.assertTrue(result["movie"])
+
     def test_former_turn_limit_can_resume_without_resetting_costs(self):
-        with patch.object(workshop,"MAX_TURNS",2):
-            result=self.send("first","second")
-            self.assertFalse(result["recoverable"])
+        self.send("first",None)
+        for stage in ("已达到模型请求上限","已用完自动修复次数"):
+            self.job.update(blocked=True,stage=stage)
+            save(self.folder/"status.json",self.job)
+            self.assertTrue(local.report(self.folder/"status.json")["recoverable"])
         self.assertTrue(local.report(self.folder/"status.json")["recoverable"])
         result=self.resume("deliver")
         self.assertTrue(result["movie"])
@@ -247,10 +306,11 @@ class Workshop(unittest.TestCase):
         self.assertIn("独立保存",str(self.requests[-2]))
         self.assertEqual(result["workshop"]["noWrite"],2)
 
-    def test_truncation_is_bounded_independently_of_idle(self):
-        rows=[dict(progress=False,error=False,truncated=True)]*3
-        with self.assertRaisesRegex(workshop.Stop,"截断"):
-            workshop.check_progress(rows)
+    def test_numeric_turn_order(self):
+        (self.folder/"calls").mkdir()
+        for n in (9,100,99):
+            (self.folder/"calls"/f"turn-{n:02d}.json").touch()
+        self.assertEqual([p.stem for p in workshop.turns(self.folder)],["turn-09","turn-99","turn-100"])
 
     def test_context_includes_exported_options_and_time_ranges(self):
         from workspace_notes import signatures
@@ -332,7 +392,7 @@ class Workshop(unittest.TestCase):
         self.job["inspect"]=True
         pending=self.send("deliver")
         self.assertEqual(pending["resumeMode"],"offline")
-        with patch.object(workshop,"MAX_TURNS",1):
+        with patch.object(workshop,"settled",return_value=3):
             result=self.resume()
         self.assertTrue(result["movie"])
         self.assertEqual(len(self.requests),1)
@@ -386,7 +446,7 @@ class Workshop(unittest.TestCase):
         work.mkdir()
         (work/"plate.png").write_bytes(FIXTURE)
         (work/"lib.js").write_text("function move(x,y) {return 'never-send-implementation'}")
-        (work/"notes.json").write_text(json.dumps({"events":[dict(start=i,end=i+1) for i in range(3)],
+        (work/"notes.json").write_text(json.dumps({"events":[dict(id=f"cue_{i}",start=i,end=i+1) for i in range(3)],
                                                   "amplitudes":[1]*50000}))
         with wave.open(str(work/"clip.wav"),"wb") as wav:
             wav.setparams((1,2,8000,0,"NONE",""))
@@ -397,6 +457,7 @@ class Workshop(unittest.TestCase):
         self.assertIn("2.000s 8000Hz 1ch",prompt)
         self.assertIn("×",prompt)
         self.assertIn("amplitudes:[50000]",prompt)
+        self.assertIn("cue_2=2-3",prompt)
         self.assertNotIn("never-send-implementation",prompt)
         self.assertLess(len(prompt),9000)
 
@@ -417,6 +478,8 @@ class Workshop(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("ANIMATION_TEST_SANDBOX"),"requires Linux studio")
     def test_isolated_render(self):
+        self.body.update(seconds=20)
+        self.job.update(duration=20)
         self.owner=local.STORE/(uuid.uuid4().hex*2)
         self.owner.mkdir(parents=True)
         self.addCleanup(self.owner.rmdir)
@@ -428,7 +491,7 @@ class Workshop(unittest.TestCase):
                 r"""cat >> build.sh <<'EOF'
 which ffmpeg
 test ! -e /root/.local
-ffmpeg -loglevel error -loop 1 -framerate 10 -i image-01.png -f lavfi -i sine=frequency=440 -vf 'scale=180:320,drawbox=x=30:y=120:w=50:h=50:color=yellow:t=fill:enable=between(t\,2\,6)' -t 10 -c:v libx264 -pix_fmt yuv420p -c:a aac movie.mp4
+ffmpeg -loglevel error -loop 1 -framerate 10 -i image-01.png -f lavfi -i sine=frequency=440 -vf 'scale=180:320,drawbox=x=30:y=120:w=50:h=50:color=yellow:t=fill:enable=between(t\,2\,6)' -t 20 -c:v libx264 -pix_fmt yuv420p -c:a aac movie.mp4
 EOF
 bash build.sh""")
             self.assertTrue(result.get("movie"),result)

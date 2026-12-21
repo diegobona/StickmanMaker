@@ -89,9 +89,10 @@ try {
     assert.equal(await check.isChecked(), false)
     assert.match(await page.locator('.an-quote').innerText(), /预留 ¥\d+\.\d\d/)
     const initial = await page.locator('.an-quote [aria-live]').innerText()
-    assert.equal((await page.locator('.an-quote').innerText()).includes('最多 12 张'), model === 'gemini-helium')
-    if (enabled) assert.match(initial,/目标 ¥2，预算 ¥3/)
+    assert.equal((await page.locator('.an-quote').innerText()).includes('按需分批制作'), model === 'gemini-helium')
     if (enabled) {
+      const seconds = Number(initial.match(/约 (\d+) 秒/)[1])
+      assert.ok(initial.includes('目标 ¥' + (seconds * .03).toFixed(2) + '，上限 ¥' + (seconds * .05).toFixed(2)))
       await check.check()
       assert.notEqual(await page.locator('.an-quote [aria-live]').innerText(), initial)
       await button('角色库').click()
@@ -118,9 +119,10 @@ try {
   await button('恢复生成').waitFor({state:'hidden'})
   assert.deepEqual(resumes,[{id:previous.id,attempt:1}])
   await button('角色库').click()
-  reads['/api/stickman/animation/jobs'].jobs = [{...previous, pipeline:5, resumeMode:'workshop'}]
+  reads['/api/stickman/animation/jobs'].jobs = [{...previous, pipeline:5, duration:91,
+    cost:{cny:1.3303514,pending:0},resumeMode:'workshop'}]
   await button('AI 动画').click()
-  await page.getByText(/继续使用已保存的文件.*30 轮.*¥3/).waitFor()
+  await page.getByText(/继续使用已保存的文件.*剩余预算.*¥4\.55.*¥3\.2196/).waitFor()
   await button('恢复生成').click()
   await button('恢复生成').waitFor({state:'hidden'})
   assert.deepEqual(resumes.at(-1),{id:previous.id,attempt:1,workshop:true})

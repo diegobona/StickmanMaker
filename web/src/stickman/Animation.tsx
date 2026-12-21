@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import rates from '../../animation/workshop-rates.json' with { type: 'json' }
 import {
   animationCast,
   animationSeconds,
@@ -18,7 +19,6 @@ type Task = {
   stage: string
   model?: string
   pipeline?: number
-  repairs?: number
   workshop?: { turns: number; noWrite: number; failed: number; modelSeconds: number }
   requestCount?: number
   resumeMode?: 'local' | 'request' | 'assets' | 'workshop' | 'offline'
@@ -32,6 +32,7 @@ type Task = {
   warning?: string
   elapsed?: number
   duration?: number
+  budget?: { target: number; limit: number }
   finished?: number
   queue?: number
   draftSeconds?: number
@@ -94,6 +95,15 @@ function DraftReceipt({ record }: { record: FailedDraft }) {
   )
 }
 const actual = (n: number) => '¥' + n.toFixed(4)
+const yuan = (n: number) => '¥' + n.toFixed(2)
+function workshopQuote(seconds: number) {
+  const limit = seconds * rates.limitFenPerSecond
+  return {
+    target: (seconds * rates.targetFenPerSecond) / 100,
+    limit: limit / 100,
+    checkReserve: Math.min(rates.checkMaxFen, Math.floor(limit * rates.checkReservePercent / 100)) / 100,
+  }
+}
 function elapsed(seconds: number) {
   const n = Math.round(seconds)
   return (n >= 60 ? Math.floor(n / 60) + ' 分 ' : '') + (n % 60) + ' 秒'
@@ -121,6 +131,12 @@ function FilmStats({ job }: { job: Task }) {
       )}
       <details>
         <summary>耗时与费用明细</summary>
+        {job.budget && (
+          <div>
+            制作目标 {yuan(job.budget.target)} · 全片上限 {yuan(job.budget.limit)}
+            {final && job.movie && !!job.duration && ' · 实际 ' + actual(c.cny / job.duration) + '/秒'}
+          </div>
+        )}
         {job.draftSeconds !== undefined && (
           <div>
             编剧 {elapsed(job.draftSeconds)} · {actual(c.draft)}
@@ -139,6 +155,7 @@ function FilmStats({ job }: { job: Task }) {
           <div>
             自主制作 {job.workshop.turns} 轮 · 已结束的模型请求耗时 {elapsed(job.workshop.modelSeconds)}
             <br />执行成功但未更新文件 {job.workshop.noWrite} 轮 · 执行出错 {job.workshop.failed} 轮
+            <small>这里统计各步骤的执行结果。不同步骤可能各自出错，已解决的错误也计入历史。</small>
           </div>
         )}
         {job.checkSeconds !== undefined && (
@@ -162,19 +179,19 @@ export function AnimationQuote({
   inspect: boolean
   change: (v: boolean) => void
 }) {
-
+  const quote = workshopQuote(seconds)
   return (
     <div className="an-quote">
       <label>
         <input type="checkbox" checked={inspect} onChange={(e) => change(e.target.checked)} />
-        <strong>视觉自检</strong>　可选 · {imageTools ? '预算内预留' : '另预留'} ¥0.75
+        <strong>视觉自检</strong>　可选 · {imageTools ? '预算内预留 ' + yuan(quote.checkReserve) : '另预留 ¥0.75'}
       </label>
-      <p>开启后最多额外请求一次，保留原片。</p>
+      <p>开启后最多额外请求一次，保留原片。{imageTools && '余额不足时跳过自检。'}</p>
       <div aria-live="polite">
         {seconds > 0 ? (
           <>
             约 {seconds} 秒 · {imageTools
-              ? '自主制作 · 目标 ¥2，预算 ¥3' + (inspect ? '（含自检）' : '')
+              ? '自主制作 · 目标 ' + yuan(quote.target) + '，上限 ' + yuan(quote.limit) + (inspect ? '（含自检）' : '')
               : '原片 1 次模型请求 · 制作预算 ' + (inspect ? '¥2.75' : '¥2.00')}
           </>
         ) : (
@@ -183,7 +200,7 @@ export function AnimationQuote({
       </div>
       <small>
         {imageTools
-          ? 'Helium 可分次制作，按需生图最多 12 张。最多 30 轮、50 万 Token，含恢复、最多 3 次自动修复和可选自检。关联的编剧费计入 ¥3 总预算。'
+          ? 'Helium 按需分批制作，平均目标 ' + yuan(rates.targetFenPerSecond / 100) + '/秒，上限 ' + yuan(rates.limitFenPerSecond / 100) + '/秒。编剧、生图、制作、恢复和可选自检共用全片预算。'
           : '制作累计预算 16 万 Token，包含恢复和自检。失败不自动重试，手动恢复最多一次。'}
         请求前按用量预留，余额不足会暂停。
         {!imageTools && '编剧另计。'}服务商实际扣费可能超过预留。
@@ -597,7 +614,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
             {j.model && (
               <p>{names[j.model as keyof typeof names] ?? j.model} · 制作模型 {j.requestCount ?? 0} 次
                 {!!j.imageCount && ' · 生图 ' + j.imageCount + ' 次'}
-                {j.pipeline === 6 && !!j.repairs && ' · 自动修复 ' + j.repairs + ' 次'}</p>
+                </p>
             )}
             <p>{j.stage}</p>
             <FilmStats job={j} />
@@ -607,7 +624,10 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
                   {j.resumeMode === 'offline'
                     ? '仅在本机使用已保存的指令或视频，不调用模型、不生图、不增加接口费用。'
                     : j.resumeMode === 'workshop'
-                    ? '继续使用已保存的文件，截断部分会分批续写。恢复可能产生费用，累计最多 30 轮、50 万 Token，含关联编剧费共用 ¥3 预算。'
+                    ? '继续使用已保存的文件，按剩余预算分批制作。恢复可能产生费用，之前的花费计入全片上限' +
+                      (j.duration ? ' ' + yuan(workshopQuote(j.duration).limit) : '') + '。' +
+                      (j.duration && j.cost && !j.cost.pending
+                        ? '当前剩余 ' + actual(Math.max(0, workshopQuote(j.duration).limit - j.cost.cny)) + '。' : '')
                     : j.resumeMode === 'assets'
                     ? '复用已生成的图片，未提交的图片和后续制作可能产生费用。'
                     : j.resumeMode === 'request'

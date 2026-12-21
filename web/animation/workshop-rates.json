@@ -1,0 +1,6 @@
+{
+  "targetFenPerSecond": 3,
+  "limitFenPerSecond": 5,
+  "checkReservePercent": 25,
+  "checkMaxFen": 75
+}
