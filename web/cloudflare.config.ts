@@ -56,6 +56,7 @@ export default defineConfig({
       ...(stickman ? {
         ...(box ? { STICKMAN_RENDERER: bindings.durableObject({ worker: starter.name, exportName: 'StickmanRenderer' }) } : {}),
         STICKMAN_VOICE: bindings.text(voice && box ? 'af_heart' : 'disabled'),
+        ...(process.env.STICKMAN_ANIMATION_LOCAL ? { STICKMAN_ANIMATION_LOCAL: bindings.secret() } : {}),
         STICKMAN_LLM_ENABLED: bindings.secret(),
         STICKMAN_LLM_MODEL: bindings.secret(),
         STICKMAN_LLM_BASE_URL: bindings.secret(),

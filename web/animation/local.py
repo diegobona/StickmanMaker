@@ -1,0 +1,345 @@
+"""Loopback-only Opus companion. No requests to the provider without --allow-paid."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import time
+from threading import Thread, Lock
+from checkpoints import ModuleError, NAMES, explain
+
+from ledger import reconcile, summary, usage, MODELS, MODEL, HELIUM
+import batch
+import workshop
+import artwork
+from runner import ROOT, SIZES, FILES, Opus, encode, make_film, save
+import draft_records
+import production
+import whole
+
+HOME = Path.home()/".local/share/stickman-local-5194"
+STORE = HOME/"animation-jobs"
+POOL = ThreadPoolExecutor(1)
+ID = r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}"
+ENABLED = False
+KEY = b""
+RECOVER = Lock()
+
+
+def send_film(folder, body, status):
+    status["started"] = time.time()
+    def notify(stage, **flags):
+        if flags.get("movie"):
+            status.setdefault("originalReady",time.time())
+        status.update(stage=stage, **flags)
+        save(folder/"status.json", status)
+    try:
+        if status.get("pipeline")==6:
+            return workshop.make_film(folder,body,KEY,status,notify)
+        if status.get("pipeline")==5:
+            return batch.make_film(folder,body,KEY,status,notify)
+        make_film(folder, Opus(KEY.decode(),folder,status.get("attempt",0)), body, notify)
+    except Exception as error:
+        if status.get("pipeline") in (5,6):
+            if isinstance(error,workshop.Stop):
+                status["blocked"]=True
+            detail = str(error) if isinstance(error,batch.Pause) else "未收到完整制作结果或执行中断"
+            save(folder/"failure.json", {"type":type(error).__name__})
+            notify(detail+"。已停止，未自动重试。")
+            return
+        modules = error.modules if isinstance(error,ModuleError) else []
+        save(folder/"failure.json", {"type":type(error).__name__, "modules":modules})
+        why = "，".join(NAMES[m]+explain(folder,m) for m in modules) if modules else (
+            "本地渲染或视频校验失败" if status["stage"]=="正在渲染原片" else "生成程序失败")
+        notify(why+"。已保留输入及收到的内容。", failedModules=modules)
+    finally:
+        status["finished"] = time.time()
+        save(folder/"status.json", status)
+
+
+def recovery_mode(folder,job):
+    if job.get("pipeline")==6:
+        return workshop.next_mode(folder,job)
+    if job.get("attempt",0) or (folder/"calls/repair.json").exists():
+        return None
+    for path in folder.glob("*.claimed"):
+        if not (folder/"calls"/(path.stem+".json")).exists():
+            return None
+    if (folder/"movie.mp4").exists() or not (folder/"calls/make.json").exists():
+        return "local" if (folder/"movie.mp4").exists() else "request"
+    if (folder/"make.json").exists() and not (folder/"make-error.json").exists():
+        if not (folder/"compose.json").exists() and artwork.plan(folder):
+            return None if summary(folder,{})["pending"] else "assets"
+        if (folder/"make.started").exists() and not (folder/"make-local.json").exists():
+            return None
+        return "local"
+    if summary(folder,{})["pending"]:
+        return None
+    return "request"
+
+
+def can_upgrade(folder,job):
+    return (job.get("pipeline")==5 and job.get("model")==HELIUM and job.get("finished")
+            and not job.get("movie") and not (folder/"calls/qc.json").exists()
+            and not (folder/"work/movie.mp4").exists() and workshop.next_mode(folder,job))
+
+
+def resume(owner,body,token,*,allow_limit_upgrade=False,allow_finish=False):
+    ident=body["id"]
+    if not re.fullmatch(ID,ident):
+        raise ValueError("id")
+    folder=owner/ident
+    with RECOVER:
+        current=json.loads((folder/"status.json").read_text())
+        attempt=current.get("attempt",0)
+        if token==current.get("resumeToken"):
+            return {"id":ident}
+        if current.get("movie") or not current.get("finished") or body.get("attempt")!=attempt:
+            raise ValueError("not resumable")
+        migrate=body.get("workshop") is True and can_upgrade(folder,current)
+        if body.get("workshop") and not migrate:
+            raise ValueError("not eligible")
+        offline=False
+        if current.get("pipeline")==6:
+            mode=recovery_mode(folder,current)
+            if not mode or (body.get("offlineOnly") and mode!="offline"):
+                raise ValueError("workspace paused")
+            offline=mode=="offline"
+        elif body.get("offlineOnly"):
+            raise ValueError("local recovery unavailable")
+        if current.get("pipeline")==5 and not migrate and not recovery_mode(folder,current):
+            # Local operator only, never accepted as a field in an HTTP request.
+            upgrade = (allow_limit_upgrade and not allow_finish and attempt==1 and batch.truncated_composition(folder)
+                       and not (folder/"calls/repair.json").exists())
+            finish = (allow_finish and attempt==2 and not current.get("inspect")
+                      and (folder/"repair-local.json").exists() and (folder/"repair-error.json").exists()
+                      and not (folder/"work/movie.mp4").exists() and not (folder/"movie.mp4").exists()
+                      and not (folder/"finish.claimed").exists() and not (folder/"calls/finish.json").exists()
+                      and usage(folder)["requestCount"]==3)
+            if not ((upgrade or finish) and current.get("model")==HELIUM and not summary(folder,{})["pending"]):
+                raise ValueError("recovery blocked")
+        snapshot=json.loads((folder/"script.json").read_text())
+        snapshot["inspect"]=current.get("inspect",False)
+        # Archive each completed interval. Never include the time between user clicks.
+        archive=folder/"attempts"
+        archive.mkdir(exist_ok=True)
+        save(archive/f"{attempt}.json",current)
+        for name in ("failure.json","render.log"):
+            if (folder/name).exists():
+                shutil.copyfile(folder/name,archive/f"{attempt}-{name}")
+        updated={k:v for k,v in current.items() if k not in ("started","finished","originalReady","warning","failedModules")}
+        updated.update(submitted=time.time(), stage="恢复排队中", attempt=attempt+1,resumeToken=token)
+        if updated.get("pipeline")==6 and not offline:
+            updated.pop("blocked",None)
+        updated["offlineOnly"]=offline
+        if body.get("reuseOnly") is True:
+            updated["reuseOnly"]=True
+        if migrate:
+            updated["pipeline"]=6
+        if allow_finish and current.get("pipeline")==5 and attempt==2:
+            updated["operatorFinish"]=True
+        save(folder/"status.json",updated)
+        POOL.submit(send_film,folder,snapshot,updated)
+        return {"id":ident}
+
+
+def report(path):
+    job=json.loads(path.read_text())
+    job.pop("resumeToken",None)
+    job["attempt"]=job.get("attempt",0)
+    job["recoverable"]=bool(job.get("finished") and not job.get("movie") and (path.parent/"script.json").exists())
+    if job.get("pipeline") in (5,6):
+        job.update(usage(path.parent))
+        if job["pipeline"]==6:
+            job["workshop"]=workshop.metrics(path.parent)
+        if job["recoverable"]:
+            job["resumeMode"]=recovery_mode(path.parent,job) or can_upgrade(path.parent,job) or None
+            job["recoverable"]=bool(job["resumeMode"])
+    elif job["recoverable"]:
+        data = json.loads((path.parent/"script.json").read_text())
+        files = production.modules(data) if data.get("pipeline")==2 else FILES
+        if whole.serial(path.parent,data):
+            files = {k:part[0] for k,part in whole.PARTS.items()}
+            if job.get("failedModules")==["film"]:
+                job["stage"]="旧请求没有收到程序正文。恢复将重新请求 Opus，可能再次计费。"
+        elif data.get("pipeline")==3:
+            files = {"film":"render.cjs"}
+        missing = [NAMES[k] for k,n in files.items() if not (path.parent/n).exists() or k in job.get("failedModules",[])]
+        if "director" in job.get("failedModules",[]):
+            missing.insert(0,NAMES["director"])
+        if missing:
+            job["remaining"]="、".join(missing)
+    if "submitted" in job:
+        end=job.get("finished", time.time())
+        job["elapsed"]=round(end-job["submitted"],1)
+        job["queue"]=round(job.get("started",end)-job["submitted"],1)
+        if job.get("originalReady"):
+            job["baseSeconds"]=round(job["originalReady"]-job["started"],1)
+            if job.get("inspect"):
+                job["checkSeconds"]=round(end-job["originalReady"],1)
+        job["cost"]=summary(path.parent,job)
+        if job["attempt"]:
+            history=[json.loads((path.parent/"attempts"/f"{i}.json").read_text()) for i in range(job["attempt"])]
+            previous=sum(t["finished"]-t["submitted"] for t in history)
+            job["extraSeconds"]=round(job["elapsed"]+previous-(history[0]["finished"]-history[0]["submitted"]),1)
+            job["elapsed"]+=previous
+            job["queue"]+=sum(t["started"]-t["submitted"] for t in history)
+            job["baseSeconds"]=job["elapsed"]-job["queue"]-job.get("checkSeconds",0)
+    return job
+
+
+def validate(body):
+    if type(body.get("inspect",False)) is not bool or type(body["seconds"]) is not int or not 10 <= body["seconds"] <= 180:
+        raise ValueError("options")
+    if body["ratio"] not in SIZES or body["style"] not in ("彩色手绘火柴人","极简黑白火柴人","粉笔黑板火柴人"):
+        raise ValueError("format")
+    if not 0 < len(body["script"].strip()) <= 2200 or len(body["background"])>400:
+        raise ValueError("script")
+    if not isinstance(body["images"],list) or not isinstance(body["characters"],list):
+        raise ValueError("roles")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*args):
+        pass
+
+    def reply(self,status,data):
+        media = isinstance(data, Path)
+        raw = None if media else encode(data).encode()
+        self.send_response(status)
+        self.send_header("Content-Type","video/mp4" if media else "application/json")
+        self.send_header("Content-Length",str(data.stat().st_size if media else len(raw)))
+        self.send_header("Cache-Control","private,no-store")
+        self.end_headers()
+        if media:
+            with data.open("rb") as f:
+                shutil.copyfileobj(f,self.wfile)
+        else:
+            self.wfile.write(raw)
+
+    def handle_task(self):
+        self.connection.settimeout(30)
+        n=int(self.headers.get("content-length","0"))
+        if not 0 <= n <= 24*1024*1024:
+            return self.reply(413,{})
+        raw=self.rfile.read(n)
+        path=self.path[1:]
+        ident=self.headers.get("idempotency-key","")
+        account=self.headers.get("x-owner","")
+        stamp=self.headers.get("x-stamp","0")
+        header="\n".join(["animation-v1",stamp,account,path,ident,""]).encode()
+        local_key=hmac.digest(KEY,b"animation-local-v1","sha256").hex().encode()
+        signature=hmac.digest(local_key,header+raw,"sha256").hex()
+        if not KEY or not account or abs(time.time()*1000-int(stamp))>60000 or not hmac.compare_digest(
+            signature,self.headers.get("x-signature","")):
+            return self.reply(403,{})
+        owner=STORE/hashlib.sha256(account.encode()).hexdigest()
+        if self.command=="GET":
+            if path=="jobs":
+                statuses=sorted(owner.glob("*/status.json"),key=lambda p:p.stat().st_mtime,reverse=True)
+                return self.reply(200,dict(enabled=ENABLED,pipeline=6,imageTools=True,
+                                           failedDrafts=draft_records.recent(owner),
+                                           jobs=[report(p) for p in statuses]))
+            match=re.fullmatch(f"({ID})/(original|checked)",path)
+            if not match:
+                return self.reply(404,{})
+            folder=owner/match[1]
+            result=json.loads((folder/"status.json").read_text())
+            revised=match[2]=="checked"
+            if not result.get("inspected" if revised else "movie"):
+                return self.reply(404,{})
+            return self.reply(200,folder/("revised" if revised else ".")/"movie.mp4")
+        if path not in ("film","draft","resume") or not re.fullmatch(ID,ident):
+            return self.reply(403,{})
+        body=json.loads(raw)
+        if not ENABLED and not (path=="resume" and body.get("offlineOnly") is True):
+            return self.reply(403,{})
+        if path=="resume":
+            return self.reply(202,resume(owner,body,ident))
+        model=body.get("model",MODEL)
+        if model not in MODELS:
+            return self.reply(400,{})
+        body["model"]=model
+        if path=="film":
+            if type(body.get("imageTools",False)) is not bool or (body.get("imageTools") and model!=HELIUM):
+                return self.reply(400,{})
+            validate(body)
+            draft_id=body.get("draftId")
+            if draft_id is not None and (not re.fullmatch(ID,draft_id) or
+                                         not (owner/draft_id/"draft.json").is_file()):
+                return self.reply(400,{})
+        elif not 0<len(body["idea"].strip())<=500 or len(raw)>24000:
+            return self.reply(400,{})
+        folder=owner/ident
+        fingerprint=hashlib.sha256(path.encode()+raw).hexdigest()
+        try:
+            folder.mkdir(parents=True)
+        except FileExistsError:
+            if (folder/"hash").read_text()!=fingerprint:
+                return self.reply(409,{})
+            if path=="film":
+                return self.reply(200,{"id":ident})
+            if not (folder/"draft.json").is_file():
+                failed = draft_records.failure(folder)
+                if failed:
+                    return self.reply(422, {"failedDraft":failed})
+                return self.reply(409,{"error":"draft_pending"})
+            return self.reply(200,json.loads((folder/"draft.json").read_text()))
+        (folder/"hash").write_text(fingerprint)
+        if path=="draft":
+            start=time.time()
+            result=draft_records.generate(folder,KEY,model,body)
+            if result is None:
+                return self.reply(422, {"failedDraft":draft_records.failure(folder)})
+            result.update(draftId=ident, draftSeconds=round(time.time()-start,1))
+            save(folder/"draft.json",result)
+            return self.reply(200,result)
+        status=dict(id=ident,model=model,pipeline=6 if model==HELIUM else 5,title=body["script"].strip().splitlines()[0][:36],stage="排队中",
+                    submitted=time.time(), duration=body["seconds"], inspect=body.get("inspect",False))
+        if draft_id:
+            try:
+                with (owner/draft_id/"attributed").open("x") as link:
+                    link.write(ident)
+                source=json.loads((owner/draft_id/"draft.json").read_text())
+                status.update(draftId=draft_id, draftSeconds=source["draftSeconds"])
+            except FileExistsError:
+                pass
+        save(folder/"status.json",status)
+        POOL.submit(send_film,folder,body,status)
+        self.reply(202,{"id":ident})
+
+    def do_GET(self):
+        try:
+            self.handle_task()
+        except Exception:
+            self.reply(400,{})
+    do_POST=do_GET
+
+
+if __name__=="__main__":
+    args=argparse.ArgumentParser()
+    args.add_argument("--allow-paid",action="store_true")
+    ENABLED=args.parse_args().allow_paid
+    os.umask(0o077)
+    env=(ROOT.parent/".dev.vars").read_text(encoding="utf-8-sig")
+    key=re.search(r"^STICKMAN_IMAGE_API_KEY\s*=\s*(.+)$",env,re.M)
+    if not key or not (KEY:=key[1].strip().strip("'\"").encode()):
+        raise SystemExit("Missing Tuzi configuration")
+    os.environ["PATH"]=str(HOME/"c09/venv/bin")+":"+os.environ["PATH"]
+    if not all((HOME/f).exists() for f in ("c09/venv/bin/ffmpeg","bin/node","c09/node_modules",
+            "c10/local-voice/model.onnx","c10/local-voice/voices.bin","m16/zh","c10/voice-deps","c10/speech-deps")):
+        raise SystemExit("Missing local rendering dependencies")
+    server=ThreadingHTTPServer(("127.0.0.1",53150),Handler)
+    for status in STORE.glob("*/*/status.json"):
+        job=json.loads(status.read_text())
+        if not job.get("finished") and "submitted" in job:
+            job.setdefault("started",job["submitted"])
+            save(status,dict(job,stage="本地服务已中断，未自动重试",finished=status.stat().st_mtime))
+    if ENABLED:
+        Thread(target=reconcile,args=(STORE,KEY),daemon=True).start()
+    server.serve_forever()

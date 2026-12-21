@@ -1,0 +1,208 @@
+"""Single-response transport shared by both local animation models."""
+import http.client
+import json
+import re
+import socket
+import time
+import urllib.error
+import urllib.request
+from runner import NoRedirect, save
+from reply import events, content, tag, ReplyError
+from ledger import MODELS, HELIUM, input_allowance, receipt_ready
+import artwork
+
+
+def tool(name, desc, arg):
+    return dict(type="function",function=dict(name=name,description=desc,
+        parameters=dict(type="object",properties={arg:dict(type="string")},required=[arg])))
+
+
+TOOLS = [
+    tool("shell", """在隔离的离线工作室运行 Bash 命令，可读写文件、执行程序、制作媒体。/work 文件跨调用保留，进程和 /tmp 不保留。一次提交全部制作和执行命令，最长 900 秒。可使用多行脚本和 here document。工作室离线，无外部 API。可用工具清单：
+Python 3.12 (python, python3)，Pillow、numpy、scipy、soundfile；Node 24 (@napi-rs/canvas)；ffmpeg 7 (libx264、AAC)；中文字体 /mnt/c/Windows/Fonts/msyhbd.ttc。
+本地普通话语音库示例：from kokoro_onnx import Kokoro; from misaki.zh import ZHG2P; k=Kokoro('/tts/model.onnx','/tts/voices.bin'); g=ZHG2P(); wav,sr=k.create(g('你好')[0],voice='zm_yunxi',speed=1.0,is_phonemes=True)。可用音色见 k.get_voices()。""","command"),
+]
+
+class StudioConnection(http.client.HTTPSConnection):
+    """Keep quiet TCP sessions active. This cannot extend a provider's own deadline."""
+    def connect(self):
+        super().connect()
+        self.sock.setsockopt(socket.SOL_SOCKET,socket.SO_KEEPALIVE,1)
+        for opt,value in (("TCP_KEEPIDLE",30),("TCP_KEEPINTVL",15),("TCP_KEEPCNT",6)):
+            if hasattr(socket,opt):
+                self.sock.setsockopt(socket.IPPROTO_TCP,getattr(socket,opt),value)
+
+
+class StudioHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self,req):
+        return self.do_open(StudioConnection,req)
+
+
+def connect(request, info):
+    for delay in [1, 3, None]:
+        try:
+            return urllib.request.build_opener(NoRedirect(),StudioHTTPS()).open(request, timeout=1200)
+        except urllib.error.HTTPError as e:
+            info.update(http_status=e.code,request_id=e.headers.get("x-oneapi-request-id"))
+            raise
+        except urllib.error.URLError as e:
+            if delay is None or not isinstance(e.reason,(socket.gaierror,ConnectionRefusedError)):
+                raise
+            info["connect_retries"]=info.get("connect_retries",0)+1
+            time.sleep(delay)
+
+
+def collect(stream, info, checkpoint):
+    pieces, actions = [], {}
+    last = time.monotonic()
+    def snapshot():
+        return dict(role="assistant",content="".join(pieces) or None,
+                    **(dict(tool_calls=[actions[i] for i in sorted(actions)]) if actions else {}))
+    try:
+        for event in events(stream,info):
+            if time.time()-info["started"]>1200:
+                raise ReplyError("deadline")
+            info["events"]+=1
+            kind=event.get("type")
+            shapes=info.setdefault("event_types",{})
+            dtype=tag(kind or "chat")
+            if dtype in shapes or len(shapes)<18:
+                shapes[dtype]=shapes.get(dtype,0)+1
+            if kind=="content_block_start":
+                block=event.get("content_block") or {}
+                if block.get("type")=="tool_use":
+                    raw=block.get("input")
+                    args=json.dumps(raw) if raw else ""
+                    actions[event["index"]]=dict(id=block["id"],type="function",function=dict(name=block["name"],arguments=args))
+                    info["characters"]+=len(args)
+            elif kind=="content_block_delta":
+                delta=event.get("delta") or {}
+                if delta.get("type")=="input_json_delta":
+                    part=delta["partial_json"]
+                    actions[event["index"]]["function"]["arguments"]+=part
+                    info["characters"]+=len(part)
+                elif delta.get("type")=="text_delta":
+                    pieces.append(delta["text"])
+                    info["characters"]+=len(delta["text"])
+            elif kind=="message_delta":
+                reason=(event.get("delta") or {}).get("stop_reason")
+                if reason in ("end_turn","tool_use"):
+                    info["finish"]="stop" if reason=="end_turn" else "tool_calls"
+            if event.get("model"):
+                info["model"]=tag(event["model"])
+            if event.get("error"):
+                info["provider_code"]=tag((event["error"] or {}).get("code"))
+                raise ReplyError("provider")
+            if event.get("usage"):
+                info["usage"]=event["usage"]
+            for choice in event.get("choices") or []:
+                if choice.get("finish_reason"):
+                    info["finish"]=tag(choice["finish_reason"])
+                msg=choice.get("delta") or choice.get("message") or {}
+                fields=info.setdefault("response_fields",[])
+                for field in msg:
+                    if field not in fields and len(fields)<18:
+                        fields.append(tag(field))
+                text=content(msg.get("content"))
+                if text:
+                    pieces.append(text)
+                    info["characters"]+=len(text)
+                for c in msg.get("tool_calls") or []:
+                    a=actions.setdefault(c.get("index",0),dict(type="function",id="",function=dict(name="",arguments="")))
+                    if c.get("id"):
+                        a["id"]=c["id"]
+                    fn=c.get("function") or {}
+                    if fn.get("name"):
+                        a["function"]["name"]=fn["name"]
+                    args=fn.get("arguments") or ""
+                    a["function"]["arguments"]+=args
+                    info["characters"]+=len(args)
+                if info["characters"]:
+                    info.setdefault("first_output",round(time.time()-info["started"],2))
+            if time.monotonic()-last>5:
+                checkpoint(snapshot())
+                last=time.monotonic()
+    finally:
+        checkpoint(snapshot())
+    result=snapshot()
+    if not actions and not (result["content"] or "").strip():
+        raise ReplyError("empty_response")
+    if info.get("finish") not in ("tool_calls","stop"):
+        raise ReplyError("incomplete")
+    for a in actions.values():
+        if not a["id"] or not isinstance(json.loads(a["function"]["arguments"]),dict):
+            raise ReplyError("invalid_tool")
+    return result
+
+
+def workshop_tools(images):
+    shell = tool("shell",TOOLS[0]["function"]["description"].replace(
+        "一次提交全部制作和执行命令，","可分次读写、追加、测试、渲染，单次"),"command")
+    tools=[shell]
+    if images:
+        tools.append({**artwork.TOOL,"function":{**artwork.TOOL["function"],
+            "description":"按需分批申请原创静态图，每批最多 6 张。只发送独立画面描述，勿含完整剧本、隐私或链接。"}})
+    for entry in tools:
+        schema=entry["function"]["parameters"]
+        entry["function"]["parameters"]={**schema,"required":[*schema["required"],"note"],
+            "properties":{**schema["properties"],
+            "note":dict(type="string",description="留给下轮自己的制作约定、调用方法和下一步，限 800 字。执行结果由系统另行记录。")}}
+    return tools
+
+
+MAX_WORKSHOP_TURNS = 30
+
+
+def complete(folder, key, messages, model, stem, limit, reserve, attempt, allow_images=False):
+    """Claim a single phase. Offline workspace tools never receive the provider key."""
+    workshop = model==HELIUM and bool(re.fullmatch(r"turn-[0-9]{2}",stem)) and 1<=int(stem[-2:])<=MAX_WORKSHOP_TURNS
+    if model not in MODELS or (not workshop and stem not in ("make", "compose", "repair", "qc", "finish")) or (
+            stem=="finish" and model!=HELIUM):
+        raise ValueError("unsupported request")
+    images = allow_images and (workshop or stem=="make") and model==HELIUM
+    directory=folder/"calls"
+    directory.mkdir(exist_ok=True)
+    receipt=directory/(stem+".json")
+    info=dict(label=stem,started=time.time(),requested=model,events=0,characters=0,
+              attempt=attempt,reservedCny=reserve,max_tokens=limit,stream=True,
+              reservedTokens=input_allowance(messages)+limit)
+    # The durable claim survives a crash. Never send again for the same phase.
+    claim=folder/(stem+".claimed")
+    claim.touch(exist_ok=False)
+    save(receipt,info)
+    def checkpoint(data):
+        save(folder/(stem+".partial.json"),data)
+        save(receipt,info)
+    try:
+        tools=workshop_tools(images) if workshop else TOOLS+[artwork.TOOL] if images else TOOLS
+        payload=dict(model=model,messages=messages,tools=tools,tool_choice="required",
+                     max_tokens=limit,stream=True,stream_options={"include_usage":True})
+        data=json.dumps(payload,ensure_ascii=False,separators=(",",":")).encode("utf-8")
+        info["request_bytes"]=len(data)
+        req=urllib.request.Request("https://api.tu-zi.com/v1/chat/completions",data,
+            headers={"Authorization":"Bearer "+key.decode(),"Content-Type":"application/json","User-Agent":"StickmanPilot/1.0"})
+        with connect(req,info) as stream:
+            info.update(request_id=artwork.identify(stream.headers),http_status=stream.status)
+            save(receipt,info)
+            result=collect(stream,info,checkpoint)
+        calls=result.get("tool_calls",[])
+        if len(calls)!=1:
+            raise ReplyError("expected_one_program")
+        fn=calls[0]["function"]
+        args=json.loads(fn["arguments"])
+        if workshop:
+            args.pop("note",None)
+        command=args.get("command")
+        if images and fn["name"]=="generate_images":
+            artwork.prompts(args)
+        elif fn["name"]!="shell" or not isinstance(command,str) or not command.strip() or "\x00" in command:
+            raise ReplyError("invalid_program")
+        save(folder/(stem+".json"),result)
+        return result
+    except Exception as exc:
+        info["issue"]=str(exc) if isinstance(exc,ReplyError) else type(exc).__name__
+        raise
+    finally:
+        info["seconds"]=round(time.time()-info["started"],3)
+        save(receipt,info)
+        receipt_ready.set()

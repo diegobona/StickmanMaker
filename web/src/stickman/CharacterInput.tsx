@@ -11,8 +11,9 @@ type Props = Omit<ComponentProps<'textarea'>, 'onChange' | 'value'> & {
 }
 
 export function CharacterInput({ value, onValue, studio, mediaNames = [], ...props }: Props) {
-  const choicesId = studio ? 'sm-studio-choices' : 'sm-choices'
-  const optionId = studio ? 'sm-studio-option-' : 'sm-option-'
+  const prefix = props.id === 'animation-input' ? 'animation-' : studio ? 'sm-studio-' : 'sm-'
+  const choicesId = prefix + 'choices'
+  const optionId = prefix + 'option-'
   const field = useRef<HTMLTextAreaElement>(null)
   const caret = useRef<number | null>(null)
   useLayoutEffect(() => {

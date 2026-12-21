@@ -40,15 +40,16 @@ def render():
     cast = resolve_cast(data.get("cast"))
     text = data["text"]
     policy_in=data.get("speechPlan") or {}
-    duration = 60 if policy_in.get("engine")=="fast" and policy_in.get("duration")==60 else 30
-    scale=duration//30
+    duration = policy_in.get('duration', 30) if policy_in.get('engine') == 'fast' else 30
+    require(type(duration) is int and 10 <= duration <= 180, 'duration')
+    scale=duration/30
     marks = data["words"]
     # Fast keeps silent movement marks on the same clock as speech. The
     # per-track limits have already been checked by the local voice worker.
     fast = policy_in.get('engine') == 'fast'
     require(isinstance(text, str) and 0 < len(text) <= (3200 if fast else 2000)
-            and len(text.split()) <= (185 if fast else 130)*scale, "text size")
-    require(0 < len(marks) <= (328 if fast else 160)*scale, "word count")
+            and len(text.split()) <= (185*6 if fast else 130*scale), "text size")
+    require(0 < len(marks) <= (328*6 if fast else 160*scale), "word count")
     breaks = data.get('sceneBreaks', [])
     require(isinstance(breaks, list) and len(breaks) < 20 and
             all(type(i) is int and 0 < i < len(marks) for i in breaks) and

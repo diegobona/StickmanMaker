@@ -1,3 +1,4 @@
+import { validDuration, minSeconds } from './duration.ts'
 import { previewLines, type PreviewLine } from './shotTiming.ts'
 import { imageCast } from './imageCast.ts'
 import { CommerceError, digest, sql, type Database } from '../commerce/db.ts'
@@ -144,7 +145,7 @@ async function once<T>(
     outcome =
       error instanceof CommerceError
         ? error.code
-        : kind === 'board'
+        : kind === 'board' || kind === 'recording'
           ? 'video_plan'
           : image?.evidence.stage === 'reference'
             ? 'image_reference'
@@ -165,12 +166,15 @@ function internal(key: string, source: unknown) {
     headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
   })
 }
-async function prepare(
+async function withTake<T>(
   c: Ctx,
   id: string,
   input: PreparedInput,
-  people: Record<string, string>,
-  duration: number,
+  done: (
+    take: Take,
+    duration: number,
+    call: (name: string, method: string, body?: unknown) => Promise<Response>,
+  ) => Promise<T>,
 ) {
   const renderer = c.env.STICKMAN_RENDERER
   if (!renderer) reject('guide_offline')
@@ -183,6 +187,7 @@ async function prepare(
         body: body === undefined ? undefined : new TextEncoder().encode(JSON.stringify(body)),
       }),
     )
+    if (name === 'speech' && res.status === 409 && input.speechPlan.autoDuration) reject('duration_long')
     if (!res.ok) reject(name === 'speech' ? 'container_' + res.status : 'guide_offline')
     return res
   }
@@ -191,15 +196,44 @@ async function prepare(
     await call('input.json', 'PUT', voice)
     await call('speech', 'POST')
     const take = (await (await call('input.json', 'GET')).json()) as Take
+    const duration =
+      take.speechPlan?.duration ??
+      (input.speechPlan.autoDuration ? undefined : (input.speechPlan.duration ?? 30))
+    if (
+      !validDuration(duration) ||
+      (!input.speechPlan.autoDuration && duration !== (input.speechPlan.duration ?? 30))
+    )
+      reject()
+    if (((await availableCredits(c.db, c.scope))?.units ?? 0) < duration) reject('insufficient_credits')
     const prefix = root(c, id)
     await c.bucket.put(prefix + 'input.json', JSON.stringify(take))
     await c.bucket.put(prefix + 'voice.wav', await (await call('voice.wav', 'GET')).arrayBuffer())
-    const { world, info, mood, shots } = await directFast({ ...take, background }, c.env, duration, people)
+    return await done(take, duration, call)
+  } finally {
+    await call('job', 'DELETE').catch(() => {})
+  }
+}
+
+// One-click generation holds credits only after the same recording has been timed and saved.
+export function recordFast(c: Ctx, id: string, hash: string, input: PreparedInput) {
+  return once(c, id, 'recording', hash, () => withTake(c, id, input, async (_take, seconds) => seconds))
+}
+
+async function prepare(c: Ctx, id: string, input: PreparedInput, people: Record<string, string>) {
+  return withTake(c, id, input, async (take, duration, call) => {
+    const prefix = root(c, id)
+    const { world, info, mood, shots } = await directFast(
+      { ...take, background: input.background },
+      c.env,
+      duration,
+      people,
+    )
     await call('preview.json', 'PUT', { duration, mood, shots })
     const captions = (await (await call('preview', 'POST')).json()) as GuideBoard['captions']
     await c.bucket.put(prefix + 'preview.mp3', await (await call('preview.mp3', 'GET')).arrayBuffer())
     const joiner = take.deliveryTrack.unit === 'glyph' ? '' : ' '
     return {
+      duration,
       world,
       info,
       mood,
@@ -213,9 +247,7 @@ async function prepare(
           .join(joiner),
       })),
     }
-  } finally {
-    await call('job', 'DELETE').catch(() => {})
-  }
+  })
 }
 function groupedPeople(value: unknown, custom: Catalog, variants: number) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) reject()
@@ -247,9 +279,11 @@ async function plan(c: Ctx, key: string, body: string) {
     named.filter((p) => p.portraitId && !aliases[p.id]).map((p) => [p.id, p.name]),
   )
   const duration = data.duration ?? 30
-  if (duration !== 30 && duration !== 60) reject()
+  if (!validDuration(duration)) reject()
+  const automatic = data.autoDuration === true
   return once<Stored>(c, key, 'board', body, async () => {
-    if (((await availableCredits(c.db, c.scope))?.units ?? 0) < duration) reject('insufficient_credits')
+    if (((await availableCredits(c.db, c.scope))?.units ?? 0) < (automatic ? minSeconds : duration))
+      reject('insufficient_credits')
     const source = {
       text: data.text,
       roleLinks: data.roleLinks,
@@ -259,6 +293,7 @@ async function plan(c: Ctx, key: string, body: string) {
       characterVersion: data.characterVersion,
       engine: 'fast',
       duration,
+      ...(automatic ? { autoDuration: true } : {}),
       writingId: data.writingId,
       edits: data.edits,
       casting: data.casting ?? {},
@@ -273,7 +308,7 @@ async function plan(c: Ctx, key: string, body: string) {
       internal(key, source),
       true,
       async (input) => {
-        output = await prepare(c, key, input, people, duration)
+        output = await prepare(c, key, input, people)
         return { id: key, state: 'prepared', created: false }
       },
       custom,
@@ -281,8 +316,7 @@ async function plan(c: Ctx, key: string, body: string) {
     if (!output) reject()
     return {
       id: key,
-      source,
-      duration,
+      source: { ...source, duration: output.duration },
       people,
       labels,
       ...(Object.keys(aliases).length ? { aliases } : {}),

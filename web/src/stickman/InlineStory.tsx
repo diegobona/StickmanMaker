@@ -8,6 +8,7 @@ import { fastScriptLimit } from './script.ts'
 import type { StoryRoles } from './storyRoles.ts'
 
 type Props = {
+  editorId?: string
   text: string
   roles: StoryRoles
   disabled: boolean
@@ -83,7 +84,7 @@ export function InlineStory(props: Props) {
         keymap.of([...historyKeymap, ...defaultKeymap]),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({
-          id: 'story',
+          id: props.editorId ?? 'story',
           'aria-label': '剧本正文',
           'aria-multiline': 'true',
           spellcheck: 'false',

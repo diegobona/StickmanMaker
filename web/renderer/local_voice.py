@@ -1,5 +1,6 @@
 """Local speech admission. Persist the actual timed take for both staging and export."""
 import json
+import math
 from pathlib import Path
 import re
 import subprocess
@@ -68,8 +69,8 @@ def action_weight(group):
     return 2.0 + min(2, max(0, stops - 1)) * .45
 
 
-def silent_clock(words, runs):
-    weights = [action_weight(words[r['i']:r['j']]) for r in runs]
+def silent_clock(words, runs, weight_for=action_weight):
+    weights = [weight_for(words[r['i']:r['j']]) for r in runs]
     total, used, marks = sum(weights), 0, []
     for r, weight in zip(runs, weights):
         start = .14 + (TARGET - .14) * used / total
@@ -79,7 +80,20 @@ def silent_clock(words, runs):
     return marks
 
 
-def dialogue_only(tts, words, runs, zh, pace, *, visual=False):
+def use_natural_time(seconds):
+    global DURATION, TARGET
+    DURATION = max(10, math.ceil(seconds + .55))
+    if DURATION > 180:
+        raise SystemExit(42)
+    TARGET = DURATION - .55
+
+
+def movement_time(group, zh):
+    # Allow a longer beat for a sequence of actions within one paragraph.
+    return max(action_weight(group), len(group) / (8 if zh else 4))
+
+
+def dialogue_only(tts, words, runs, zh, pace, *, visual=False, automatic=False):
     """Never send stage directions to TTS. Allocate remaining time to movement
     and turn pauses. Preserve measured phonemes within every take."""
     chunks, weights = [], []
@@ -87,7 +101,7 @@ def dialogue_only(tts, words, runs, zh, pace, *, visual=False):
         group = words[r['i']:r['j']]
         if r['voice'] is None:
             chunks.append((group, None))
-            weights.append(action_weight(group) if visual else .35 + min(5, len(group)*(.18 if zh else .30)))
+            weights.append(movement_time(group, zh) if automatic else action_weight(group) if visual else .35 + min(5, len(group)*(.18 if zh else .30)))
             continue
         local = dict(r, i=0, j=len(group))
         parts, marks, _, sr = take(tts, group, [local], zh, pace)
@@ -100,6 +114,8 @@ def dialogue_only(tts, words, runs, zh, pace, *, visual=False):
     # movement must not take seconds away from the other visible actions.
     minimum = sum(min(1.15 if visual else .35, w) for w in weights)
     goal = max(duration+minimum, min(TARGET, duration+sum(weights)*(3 if visual else 1.8)))
+    if automatic:
+        goal = duration + sum(weights)
     room = round(goal*RATE) - sum(len(wave) for wave,m in chunks if m)
     parts, marks, offset = [], [], 0
     for (chunk, spoken), weight in zip(chunks, weights):
@@ -115,16 +131,18 @@ def dialogue_only(tts, words, runs, zh, pace, *, visual=False):
     return parts, marks, offset, RATE
 
 
-def timed_audio(tts, words, runs, zh, mode, fast=False):
+def timed_audio(tts, words, runs, zh, mode, fast=False, automatic=False):
     from functools import partial
     visual = fast and any(not r['voice'] for r in runs)
     # A reused timbre must not join two different actors into one utterance.
     ensemble = fast and any(a.get('speakerId') != b.get('speakerId') and a['voice'] == b['voice'] and a['voice']
                             for a,b in zip(runs,runs[1:]))
-    record = partial(dialogue_only, visual=visual) if ensemble or mode == 'lines' or any(not r['voice'] for r in runs) else take
+    record = partial(dialogue_only, visual=visual, automatic=automatic) if ensemble or mode == 'lines' or any(not r['voice'] for r in runs) else take
     pace = .92 if zh else .79
     parts,marks,offset,sr = record(tts,words,runs,zh,pace)
-    rate = offset/sr/TARGET
+    if automatic:
+        use_natural_time(offset / sr)
+    rate = 1.0 if automatic else offset/sr/TARGET
     # One bounded native re-take for near misses, never edit or truncate words.
     if .68 <= rate < .83 or (1.08 if visual else 1.19) < rate <= (1.6 if visual else 1.42):
         pace = max(.65 if not zh else .74, min(1.1, pace*rate/(.91 if rate < 1 else 1.09)))
@@ -154,21 +172,23 @@ def synthesize():
     from story.speech_plan import checked, direct_events, arrange
     size=len(HAN.findall(text)) if zh else len(text.split())
     policy=checked(data,size)
-    if policy and policy.get('engine')=='fast' and policy.get('duration')==60:
-        DURATION=60
+    fast = bool(policy and policy.get('engine') == 'fast')
+    automatic = fast and policy.pop('autoDuration', False) is True
+    DURATION = policy.get('duration', 30) if fast else 30
+    if type(DURATION) is not int or not 10 <= DURATION <= 180:
+        raise ValueError('duration')
     TARGET=DURATION-.55
-    scale=DURATION//30
+    scale=6 if automatic else DURATION/30
     sparse=mode=='lines' or policy and any(c['role']=='silent' for c in policy['cues'])
     lower = ((18,30) if mode=='action' else (28,45) if sparse else (60,95))[zh]
-    fast = bool(policy and policy.get('engine') == 'fast')
     if fast and (sparse or mode == 'action'):
         movement = size if mode == 'action' else sum(
             c['j'] - c['i'] for c in policy['cues'] if c['role'] == 'silent')
         spoken = size - movement
         if (spoken > (148 if zh else 85)*scale or movement > (180 if zh else 100)*scale or
-                (spoken < (45 if zh else 28)*scale and movement < (30 if zh else 18)*scale)):
+                (not automatic and spoken < (45 if zh else 28)*scale and movement < (30 if zh else 18)*scale)):
             raise ValueError('speech or action length')
-    elif not lower*scale <= size <= (148 if zh else 85)*scale:
+    elif not (1 if automatic else lower*scale) <= size <= (148 if zh else 85)*scale:
         raise ValueError('length')
     words, events = parse_script(text)
     if policy:
@@ -181,7 +201,9 @@ def synthesize():
     else:
         runs = script_runs(events, mode, voice_map(cast, zh))
     if mode == 'action':
-        marks = silent_clock(words, runs) if fast else action_marks(words, .14, TARGET)
+        if automatic:
+            use_natural_time(sum(movement_time(words[r['i']:r['j']], zh) for r in runs))
+        marks = silent_clock(words, runs, (lambda group: movement_time(group, zh)) if automatic else action_weight) if fast else action_marks(words, .14, TARGET)
         sf.write('take.wav', np.zeros(48000*DURATION,dtype=np.float32), 48000)
     else:
         if mode == 'lines' and (not any(r['voice'] for r in runs) or any(e.kind == 'unresolved' for e in events)):
@@ -191,7 +213,9 @@ def synthesize():
         tts = Kokoro(str(library / 'model.onnx'), str(library / 'voices.bin'))
         if not tts.has_timings:
             raise ValueError('missing timings')
-        marks = timed_audio(tts, words, runs, zh, mode, fast)
+        marks = timed_audio(tts, words, runs, zh, mode, fast, automatic)
+    if automatic:
+        policy['duration'] = DURATION
     if fast:
         from story.fast_timing import measure_speech, mark_phrases
         if mode != 'action':

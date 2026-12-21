@@ -40,14 +40,14 @@ export function provider(env:DirectorEnv){
   return {base,model,secret}
 }
 
-export async function completeJson(env:DirectorEnv,instructions:string,input:unknown,send:typeof fetch=fetch,temperature=0.1){
+export async function completeJson(env:DirectorEnv,instructions:string,input:unknown,send:typeof fetch=fetch,temperature=0.1,maxTokens=4000){
   const {base,model,secret}=provider(env)
   const started=Date.now()
   let response:Response
   try{
-    response=await send(base+'/chat/completions',{method:'POST',redirect:'error',signal:AbortSignal.timeout(45000),
+    response=await send(base+'/chat/completions',{method:'POST',redirect:'error',signal:AbortSignal.timeout(maxTokens>4000?120000:45000),
       headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},
-      body:JSON.stringify({model,stream:false,temperature,max_tokens:4000,thinking:{type:'disabled'},
+      body:JSON.stringify({model,stream:false,temperature,max_tokens:maxTokens,thinking:{type:'disabled'},
         response_format:{type:'json_object'},messages:[{role:'system',content:instructions},
           {role:'user',content:JSON.stringify(input)}]})})
   }catch(e){

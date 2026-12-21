@@ -7,6 +7,7 @@ import { bindInlineLook, editRoles, kind, type RoleHit, type StoryRoles } from '
 import './role-script.css'
 
 type Props = {
+  editorId?: string
   text: string
   map: StoryRoles
   disabled: boolean
@@ -236,6 +237,7 @@ export function RoleScript(props: Props) {
   return (
     <>
       <InlineStory
+        editorId={props.editorId}
         text={text}
         roles={map}
         disabled={disabled}

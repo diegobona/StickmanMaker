@@ -1,6 +1,7 @@
 import { imageMessages } from './imageMessages.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Studio } from './Studio.tsx'
+import { Animation } from './Animation.tsx'
 import { modes, type Mode } from './studio.ts'
 import { Composer, type FilmInput, type StoryInput } from './Composer.tsx'
 import { type Delivery, type Preference, deliveryLabel } from './delivery.ts'
@@ -141,7 +142,8 @@ const messages: Record<string, string> = {
   speech_long: '预计朗读时间过长，请缩短句子或减少长词。',
   script_english: '请使用英文正文和常用标点，避免单独的符号。',
   insufficient_credits: '可用秒数不足。',
-  container_409: '实测语速无法适配所选时长，请调整台词长度。',
+  duration_long: '实际配音和动作超过 180 秒，请精简内容或分成多条视频。原文已保留。',
+  container_409: '实测语速无法适配所选时长，请切回自动时长或调整台词长度。',
   container_412: '没有可确认说话人的台词，请用主角、配角标注台词或改为仅旁白。已释放预留。',
   container_422: '配音或画面质检未通过，已释放预留。',
   container_503: '渲染服务暂时无法连接，已释放预留。请稍后重试。',
@@ -322,7 +324,7 @@ export function Creator() {
   const [scope, setScope] = useState<Scope>()
   const [status, setStatus] = useState('loading')
   const [balance, setBalance] = useState<Balance>()
-  const [workspace, setWorkspace] = useState<'studio' | 'auto' | 'library' | 'works'>('auto')
+  const [workspace, setWorkspace] = useState<'studio' | 'auto' | 'library' | 'works' | 'animation'>('auto')
   const [useFast, setFast] = useState(true)
   const [items, setItems] = useState<Item[]>([])
   const [selected, select] = useState('')
@@ -416,7 +418,7 @@ export function Creator() {
     background,
     ...film
   }: FilmInput & { reuseCast?: string; engine?: 'fast' | 'canvas' }) => {
-    if (!ready || busy || !characterVersion || balance.seconds < duration) return
+    if (!ready || busy || !characterVersion || balance.seconds < (film.autoDuration ? 10 : duration)) return
     submission.current ||= crypto.randomUUID()
     const task = await api<{ id: string }>('stickman/create', scope, {
       method: 'POST',
@@ -471,10 +473,10 @@ export function Creator() {
           key={scope.accountId + ':' + scope.scopeVersion}
           scope={scope.accountId + ':' + scope.scopeVersion}
         >
-          <div className={'sm-grid' + (workspace === 'library' ? ' rl-wide' : '')}>
+          <div className={'sm-grid' + (workspace === 'library' || workspace === 'animation' ? ' rl-wide' : '')}>
             <section>
               <fieldset className="st-entry" aria-label="创作入口">
-                {(['auto', 'studio', 'library', 'works'] as const).map((k, i) => (
+                {(['auto', 'studio', 'animation', 'library', 'works'] as const).map((k, i) => (
                   <button
                     type="button"
                     key={k}
@@ -485,11 +487,14 @@ export function Creator() {
                       setError('')
                     }}
                   >
-                    {['分步创作', '自由创作', '角色库', '我的作品'][i]}
+                    {['分步创作', '自由创作', 'AI 动画', '角色库', '我的作品'][i]}
                   </button>
                 ))}
               </fieldset>
               {workspace === 'library' && <LibraryPage />}
+              <div hidden={workspace !== 'animation'}>
+                <Animation active={workspace === 'animation'} scope={scope.accountId + ':' + scope.scopeVersion} />
+              </div>
               <div hidden={workspace !== 'studio'}>
                 <Studio
                   enabled={!!balance?.studio}
@@ -572,7 +577,7 @@ export function Creator() {
                 ))}
               </div>
             </section>
-            <section hidden={workspace === 'library'} aria-label="成片预览">
+            <section hidden={workspace === 'library' || workspace === 'animation'} aria-label="成片预览">
               <h2>{job ? '项目详情' : '成片预览'}</h2>
               {job && job.id === selected ? (
                 <>
@@ -657,7 +662,7 @@ export function Creator() {
                         >
                           {job.engine === 'fast'
                             ? '重新生成全片（重新计费并预留 ' + (job.duration ?? 30) + ' 秒）'
-                            : '重试并预留 30 秒'}
+                            : '重试并预留 ' + (job.duration ?? 30) + ' 秒'}
                         </button>
                       )}
                       <button

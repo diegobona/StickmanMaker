@@ -1,0 +1,76 @@
+.sm .an-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 28px;
+  overflow-wrap: anywhere;
+}
+.sm .an-grid h2 {
+  margin: 0 0 12px;
+}
+.sm .an-grid strong {
+  font-size: inherit;
+}
+.sm .an-grid textarea {
+  min-height: 98px;
+  margin-bottom: 14px;
+}
+.sm .an-form {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.sm .an-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+  max-height: 330px;
+  overflow: auto;
+}
+.sm .an-picks button {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 3px;
+  max-width: 124px;
+  color: var(--a7s-ink);
+  background: var(--a7s-surface);
+  border: 1px solid var(--a7s-hairline);
+  font-size: 14px;
+}
+.sm .an-picks img {
+  object-fit: contain;
+  width: 52px;
+  height: 78px;
+}
+.sm .an-quote {
+  padding: 16px;
+  border: 1px solid var(--a7s-hairline);
+  border-radius: 12px;
+  margin: 16px 0;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+.sm .an-quote small {
+  display: block;
+  margin-top: 6px;
+  color: var(--a7s-ink-muted);
+}
+.sm .an-quote label {
+  cursor: pointer;
+}
+.sm .an-quote input {
+  accent-color: var(--a7s-seal);
+  margin-inline-end: 8px;
+}
+.sm .an-grid video {
+  display: block;
+  max-height: 60vh;
+  margin: 12px auto 24px;
+}
+@media (max-width: 860px) {
+  .sm .an-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,3 +1,4 @@
+import { frameBudget } from './duration.ts'
 import type { Take } from './fast.ts'
 import { speakingRole } from './lipSync.ts'
 import { looksAt } from './appearances.ts'
@@ -13,7 +14,7 @@ export function planCuts(take: Take, seconds: number) {
     deliveryTrack: { turns },
   } = take
   const ids = take.speechPlan?.casting?.identities
-  const cap = seconds === 60 ? 9 : 6
+  const cap = frameBudget(seconds)
   const target = seconds / cap
   const changes = new Set<number>()
   const last = new Map<string, string>()

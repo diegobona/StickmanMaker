@@ -20,7 +20,7 @@ type BlobData = {
 }
 import {localPortrait} from './portraitVision.ts'
 import {library,listPersonal,portraitReader,hydratePortrait} from './library.ts'
-import {guided,guideRoot,approvedFilm} from './guided.ts'
+import {guided,guideRoot,approvedFilm,recordFast} from './guided.ts'
 import {createStudio} from './studio-create.ts'
 import {renderStudio} from './studio-render.ts'
 import type {StudioPlan} from './studio.ts'
@@ -36,6 +36,7 @@ type Stub = { fetch(request: Request): Promise<Response> }
 type Ticket = { id: string; version: 1 }
 type Queue = { send(ticket: Ticket): Promise<void> }
 type Bindings = {
+  STICKMAN_ANIMATION_LOCAL?: string
   STICKMAN_VOICE?: string
   STICKMAN_BUCKET?: Bucket
   STICKMAN_QUEUE?: Queue
@@ -87,6 +88,37 @@ export async function stickmanHttp(request: Request, env: Env) {
         fast: fastAvailable(env), images: env.STICKMAN_IMAGE_ENABLED === 'true', propImages: env.STICKMAN_PROP_ENABLED === 'true' })
     }
     if (request.method === 'POST' && request.headers.get('origin') !== url.origin) return missing()
+    if (route.startsWith('animation/') && localPreview(request, env) && scope.role === 'owner') {
+      // Separate local Opus sandbox. No legacy queue, VGenV or seconds debit.
+      const path = route.slice('animation/'.length)
+      const post = request.method === 'POST'
+      if (post ? !['draft','film','resume'].includes(path) : request.method !== 'GET' ||
+        (path !== 'jobs' && !/^[0-9a-f-]{36}\/(original|checked)$/.test(path))) return missing()
+      const key = env.STICKMAN_ANIMATION_LOCAL
+      const id = post ? request.headers.get('idempotency-key') : '-'
+      if (!key || !id || (post && !idPattern.test(id))) return missing()
+      if (post && (!request.headers.get('content-type')?.startsWith('application/json') ||
+          Number(request.headers.get('content-length')) > 24*1024*1024)) return missing()
+      const body = post ? await request.text() : ''
+      if (body.length > 24*1024*1024) return missing()
+      const stamp = String(Date.now())
+      const signed = ['animation-v1',stamp,owner,path,id,body].join('\n')
+      const signature = hex(await mac(bytes(key),signed))
+      try {
+        const result = await fetch('http://127.0.0.1:53150/'+path,{
+          method:request.method, body:post?body:undefined, redirect:'error',
+          headers:{'x-owner':owner,'x-stamp':stamp,'x-signature':signature,'idempotency-key':id},
+        })
+        if (!result.ok && !(path==='draft' && [409,422].includes(result.status)))
+          return json({error:'animation_unavailable'},503)
+        return new Response(result.body,{status:result.status,headers:{
+          'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
+          'Content-Type':path.includes('/')?'video/mp4':'application/json',
+        }})
+      } catch {
+        return json({error:'animation_offline'},503)
+      }
+    }
     if((route==='library'||route.startsWith('library/'))&&localPreview(request,env)&&scope.role==='owner'){
       return await library({db,scope,env,bucket,vision:localPortrait},route.slice(8),request)
     }
@@ -111,7 +143,8 @@ export async function stickmanHttp(request: Request, env: Env) {
     ) {
       if (scope.role !== 'owner') return missing()
       if (route === 'write') return json(await writeDraft(db, scope, request, env,fetch,await listPersonal(db,scope)))
-      const task = await create(db, scope, request, fastAvailable(env),undefined,await listPersonal(db,scope),p=>hydratePortrait({db,scope,env,bucket,vision:localPortrait},p))
+      const task = await create(db, scope, request, fastAvailable(env),undefined,await listPersonal(db,scope),p=>hydratePortrait({db,scope,env,bucket,vision:localPortrait},p),
+        (key,hash,input)=>recordFast({db,scope,env,bucket},key,hash,input))
       if (task.state === 'queued') await env.STICKMAN_QUEUE.send({ id: task.id, version: 1 }).catch(() => {})
       return json(task, task.created ? 202 : 200)
     }
@@ -452,7 +485,7 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
   async function storeFile(name: string) {
     const file = await call(name, 'GET')
     const size = Number(file.headers.get('content-length'))
-    if (!file.body || !size || size > 100 * 1024 * 1024) throw Error('output_size')
+    if (!file.body || !size || size > (fast && name==='film.mp4' ? 300 : 100) * 1024 * 1024) throw Error('output_size')
     const key = base + attempt + '/' + name
     if(name==='report.json' && sources){
       const report=await file.json() as {missingBackgrounds?:string[]}
@@ -494,7 +527,7 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
         await checkpoint('speech')
         fast=speechPlan?.engine==='fast'
         if(fast && job.tries!==1)throw Error('video_interrupted')
-        if(fast && speechPlan.duration===60)duration=60
+        if(fast)duration=speechPlan.duration??30
         if(fast && speechPlan.approval){
           const source=guideRoot(owner,speechPlan.approval.id)
           await upload('input.json',source)
@@ -517,10 +550,16 @@ async function render(env: Env, db: Database, ticket: Ticket, last: boolean) {
           ...(speechPlan ? { speechPlan:voicePlan } : {}),
           ...(breaks.length ? { sceneBreaks: breaks } : {}),
         })
+        if(fast && speechPlan.recording){
+          const source=guideRoot(owner,speechPlan.recording)
+          await upload('input.json',source)
+          await upload('voice.wav',source)
+        }else{
         await call('input.json', 'PUT', new TextEncoder().encode(input).buffer)
         // Use the actual timed take (or a silent action clock) for the fit test.
         // Stop before any external plan or background request on failure/cancellation.
         await call('speech', 'POST')
+        }
         await checkpoint('speech')
         // Only the initial lease can spend one text request. All later leases re-use
         // the audio checkpoint or fall back locally, including after an interrupted call.

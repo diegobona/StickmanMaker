@@ -30,7 +30,7 @@ export type Take = {
   sceneBreaks?: number[]
   deliveryTrack: { unit: string; turns: Turn[] }
   cast: CastVersion
-  speechPlan?: { casting?: { identities?: IdentityPlan } }
+  speechPlan?: { duration?:number; casting?: { identities?: IdentityPlan } }
 }
 type Context = {
   rememberClip?:(index:number,id:string)=>Promise<void>
@@ -292,7 +292,7 @@ export async function directFast(take:Take & {background?:string},env:VideoEnv,d
         characters: Object.fromEntries(designs),
         ...(ids ? { roster:people?ids.roster.map(({id,slot,name})=>({id,slot,name})):ids.roster } : {}), windows:windows.map(w=>({...w,windowId:timeKey(w),...(variants.length ? {looks:looksAt(ids,w.i,w.j).looks} : {})}))
       },
-      send,
+      send,0.1,Math.max(4000,windows.length*450),
     )
     if (typeof content !== 'string') throw Error('video_plan')
     const raw = JSON.parse(content)

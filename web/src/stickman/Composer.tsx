@@ -1,3 +1,11 @@
+import {
+  estimateDuration,
+  frameBudget,
+  minSeconds,
+  maxSeconds,
+  requestedSeconds,
+  validDuration,
+} from './duration.ts'
 import { useRef, useState } from 'react'
 import { validateText } from './create.ts'
 import { deliveryFor, estimateSpeech, hanCount, type Preference, deliveryLabel } from './delivery.ts'
@@ -32,6 +40,7 @@ import type { GuideBoard } from './guided.ts'
 import { CharacterInput } from './CharacterInput.tsx'
 
 type Editor = {
+  timing?: string
   source: string
   background?: string
   revisedBackground?: string
@@ -51,6 +60,7 @@ export type StoryInput = {
   narratorVoice?: string
 }
 export type FilmInput = StoryInput & {
+  autoDuration?: boolean
   characterVersion?: number
   writingId?: string
   casting?: Locks
@@ -84,20 +94,28 @@ function inspect(
   duration = 30,
   custom: Catalog = [],
   fast = false,
+  automatic = false,
 ) {
   try {
-    const { speechText, zh, units, breaks, actionUnits } = parseScript(source, true, undefined, custom, fast)
+    const { speechText, zh, units, breaks, actionUnits, cues } = parseScript(
+      source,
+      true,
+      undefined,
+      custom,
+      fast,
+    )
     const mode = deliveryFor(source, preference, custom, fast)
     const result = {
       mode,
       zh,
       units,
       breaks,
+      beats: cues.filter((c) => c.role === 'silent').length,
       actions: mode === 'action' ? units : actionUnits,
       estimate: mode === 'action' ? 0 : estimateSpeech(speechText),
     }
     try {
-      validateText(source, preference, duration, custom, fast)
+      validateText(source, preference, duration, custom, fast, automatic)
       if (zh && !writer) return { ...result, issue: 'zh_planner' }
       if (writing && writing.language !== (zh ? 'zh' : 'en')) return { ...result, issue: 'invalid_draft' }
       return { ...result, issue: '' }
@@ -110,6 +128,7 @@ function inspect(
       zh: false,
       units: 0,
       actions: 0,
+      beats: 0,
       breaks: [],
       estimate: 0,
       issue: (e as Error).message,
@@ -142,6 +161,7 @@ export function Composer({
   const [inputs, setInputs] = useState<Record<Start, Editor>>({
     topic: { source: '', preference: 'auto' },
     script: {
+      timing: initial?.duration ? String(initial.duration) : undefined,
       source: initial?.text ?? '',
       roles: rolesFromLinks(initial?.text ?? '', initial?.roleLinks),
       background: initial?.background ?? undefined,
@@ -158,8 +178,11 @@ export function Composer({
   const topic = start === 'topic'
   const needsDraft = topic && !writing
   const script = editor.revised ?? writing?.draft ?? source
-  const [duration, setDuration] = useState(initial?.duration ?? 30)
-  const target = fast ? duration : 30
+  const requested = topic && editor.timing === undefined ? requestedSeconds(source) : undefined
+  const manual = editor.timing !== undefined && editor.timing !== 'auto'
+  const fixed = manual ? Number(editor.timing) : requested
+  const automatic = !!fast && fixed === undefined
+  const invalidTime = fast && fixed !== undefined && !validDuration(fixed)
   const [review, check] = useState(!!initial?.roleLinks?.length)
   const [analyzing, analyzeNow] = useState(false)
   const checking = !!writing || (!topic && review)
@@ -190,7 +213,14 @@ export function Composer({
   const pending = !!(missing || uncertain)
   const links = roles ? roleLinks(roles, true) : []
   const { bound, catalog: actors, links: compiled } = compileRoles(script, links, custom)
-  const summary = inspect(bound, preference, writer, writing, target, actors, fast)
+  const fixedTarget = fast && validDuration(fixed) ? fixed : 30
+  const summary = inspect(bound, preference, writer, writing, fixedTarget, actors, fast, automatic)
+  const estimating = automatic && !needsDraft && !!summary.units
+  const target = estimating
+    ? estimateDuration(summary.estimate, summary.actions, summary.beats, summary.zh)
+    : fixedTarget
+  const minimum = automatic ? minSeconds : target
+  const timing = { duration: target, ...(automatic ? { autoDuration: true } : {}) }
   const locks = {}
   const suggested =
     saved && !needsDraft && !pending && bound.trim() && summary.units > 0
@@ -219,7 +249,7 @@ export function Composer({
       if (pick) people[slot] = pick.id
     }
   }
-  const editable = library.ready && !busy && available && seconds >= target
+  const editable = library.ready && !busy && available && !invalidTime && seconds >= minimum
   const update = (patch: Partial<Editor>) => {
     clear()
     warn('')
@@ -238,7 +268,7 @@ export function Composer({
         engine: fast ? 'fast' : 'canvas',
         source: analyze ? script : source,
         language: topic && !analyze ? language : 'auto',
-        duration: target,
+        ...timing,
         delivery: preference,
       })
       // Keep edits and confirmed cast when reopening the same topic.
@@ -293,7 +323,7 @@ export function Composer({
         revised: undefined,
         revisedBackground: editor.background,
       })
-      const fit = inspect(result.draft, preference, writer, result, target, custom, fast)
+      const fit = inspect(result.draft, preference, writer, result, target, custom, fast, automatic)
       if (confirm || fit.issue || result.warning) scroll()
       if (!confirm && !fit.issue && !result.warning)
         await renderVideo({
@@ -312,7 +342,7 @@ export function Composer({
     background: visualContext,
     delivery: preference,
     characterVersion: saved?.version,
-    duration: target,
+    ...timing,
     narratorVoice,
     casting: locks,
     edits: undefined,
@@ -329,7 +359,7 @@ export function Composer({
         : writing
           ? '确认并生成 30 秒视频'
           : '生成 30 秒视频'
-  const costs = target === 60 ? 9 : 6
+  const costs = frameBudget(target)
   const instant = () => (needsDraft ? generateDraft(false) : void run(() => renderVideo(film)))
   const scroll = () =>
     requestAnimationFrame(() => document.querySelector('.sm-compose')?.scrollIntoView({ block: 'start' }))
@@ -382,10 +412,17 @@ export function Composer({
             const view = JSON.parse(latest.editor)
             choose(view.start)
             check(true)
-            setInputs((old) => ({ ...old, [view.start]: view.editor }))
+            setInputs((old) => ({
+              ...old,
+              [view.start]: {
+                ...view.editor,
+                timing:
+                  view.editor.timing ??
+                  (JSON.parse(latest.input).autoDuration ? undefined : String(latest.board.duration)),
+              },
+            }))
 
             setLanguage(view.language)
-            setDuration(latest.board.duration)
           }
           open(undefined)
           setResume(latest)
@@ -430,7 +467,20 @@ export function Composer({
       : -1
   const issueText =
     (errorLine >= 0 ? '第 ' + (errorLine + 1) + ' 行为空。' : '') +
-    (messages[summary.issue] ?? '请检查文案。')
+    (fast &&
+    [
+      'script_length',
+      'script_zh_length',
+      'action_length',
+      'action_long',
+      'turn_length',
+      'script_sparse',
+      'speech_long',
+    ].includes(summary.issue)
+      ? automatic
+        ? '内容过长，请精简或拆成多条，单条最长 180 秒。'
+        : '内容与指定的时长不匹配，建议改用自动时长或调整文案。'
+      : (messages[summary.issue] ?? '请检查文案。'))
   const mentionIssue = unknownMention(needsDraft ? body : bound, needsDraft ? custom : actors)
     ? messages.unknown_speaker
     : !fast && references(body, custom).some((p) => !registry.has(p.id))
@@ -574,6 +624,11 @@ export function Composer({
             onValue={(value) =>
               update({
                 ...(writing ? { revised: value } : { source: value }),
+                ...(needsDraft &&
+                editor.timing === 'auto' &&
+                requestedSeconds(value) !== requestedSeconds(source)
+                  ? { timing: undefined }
+                  : {}),
                 roles: editor.roles ? editRoles(editor.roles, body, value, custom) : undefined,
               })
             }
@@ -609,7 +664,7 @@ export function Composer({
                   : `${summary.units} ${summary.zh ? '字' : '词'}`}{' '}
                 · {summary.breaks.length ? '指定 ' + (summary.breaks.length + 1) + ' 场' : '自动分场'} ·{' '}
                 {deliveryLabel[summary.mode]}
-                {summary.mode === 'narration' && !summary.actions && summary.estimate > 0
+                {!fast && summary.mode === 'narration' && !summary.actions && summary.estimate > 0
                   ? '，预计 ' + summary.estimate + ' 秒'
                   : ''}
                 {summary.mode === 'action' ? '，保留音乐和音效' : ''}
@@ -618,21 +673,7 @@ export function Composer({
             {(!checking || !fast) && (
               <p>可分行标注旁白、主角、配角、心声、画外音或动作。标签不朗读，动作不配音、不出字幕。</p>
             )}
-            {body.trim() && summary.issue && !pending && !beforeAnalysis && (
-              <p role="alert">
-                {target === 60
-                  ? issueText
-                      .replace('180 个汉字', '360 个汉字')
-                      .replace('100 个英文单词', '200 个英文单词')
-                      .replace('95–148', '190–296')
-                      .replace('60–85', '120–170')
-                      .replace('45–148', '90–296')
-                      .replace('28–85', '56–170')
-                      .replace('30–148', '60–296')
-                      .replace('18–85', '36–170')
-                  : issueText}
-              </p>
-            )}
+            {body.trim() && summary.issue && !pending && !beforeAnalysis && <p role="alert">{issueText}</p>}
           </>
         )}
       </div>
@@ -684,26 +725,60 @@ export function Composer({
           disabled={!editable || !writer}
           onClick={() => generateDraft(true)}
         >
-          AI 调整到 {target} 秒，先预览
+          {automatic ? 'AI 润色原稿，先预览' : `AI 调整到 ${target} 秒，先预览`}
         </button>
       )}
       {fast && (
-        <label className="sm-row">
-          视频时长
-          <select
-            value={target}
-            aria-label="视频时长"
-            disabled={busy}
-            onChange={(e) => {
-              setDuration(Number(e.target.value))
-              warn('')
-              clear()
-            }}
-          >
-            <option value="30">30 秒</option>
-            <option value="60">60 秒</option>
-          </select>
-        </label>
+        <>
+          <div className="sm-row">
+            {manual ? (
+              <label>
+                视频时长{' '}
+                <input
+                  type="number"
+                  aria-label="视频时长"
+                  style={{ width: '5.5em' }}
+                  min={minSeconds}
+                  max={maxSeconds}
+                  step={1}
+                  disabled={busy}
+                  value={editor.timing}
+                  onChange={(e) => update({ timing: e.target.value })}
+                />{' '}
+                秒
+              </label>
+            ) : (
+              <span>
+                {automatic
+                  ? estimating
+                    ? `自动时长 · 预计 ${target} 秒`
+                    : '自动时长 · 根据剧本安排'
+                  : `按主题要求 · ${requested} 秒`}
+              </span>
+            )}
+            {!manual && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => update({ timing: String(requested ?? target) })}
+              >
+                自定义时长
+              </button>
+            )}
+            {!automatic && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  update({ timing: requestedSeconds(source) === undefined ? undefined : 'auto' })
+                }
+              >
+                改为自动
+              </button>
+            )}
+          </div>
+          {invalidTime && <p role="alert">请设置 10～180 秒的整数，或改为自动时长。</p>}
+        </>
       )}
       {needsDraft && (
         <label className="sm-row">
@@ -758,9 +833,15 @@ export function Composer({
       )}
       {needsDraft && !writer && <p role="status">{messages.writer_offline}</p>}
       <p className="sm-terms">
-        竖屏 1080P · 可用 {seconds} 秒。成片成功扣 {target} 秒，预览不扣秒。
+        竖屏 1080P · 可用 {seconds} 秒。
+        {automatic
+          ? '自动安排 10～180 秒，分镜预览显示准确时长，成片成功按秒扣除'
+          : invalidTime
+            ? '成片成功按秒扣除'
+            : `成片成功扣 ${target} 秒`}
+        ，预览不扣秒。
       </p>
-      {available && seconds < target && <p role="alert">{messages.insufficient_credits}</p>}
+      {available && seconds < minimum && <p role="alert">{messages.insufficient_credits}</p>}
       {fast ? (
         <p className="sm-terms">
           {unchanged ? (
@@ -774,13 +855,18 @@ export function Composer({
                 : beforeAnalysis
                   ? '先看剧本时调用 1 次 DeepSeek 识别角色，保留原文。'
                   : '先看剧本，确认后再生成分镜。'}
-              按内容切镜，最多 {costs} 张首帧，约 ¥{(costs * 0.02).toFixed(2)}，
+              {automatic || invalidTime
+                ? '首帧约 ¥0.02/张。'
+                : `按内容切镜，最多 ${costs} 张首帧，约 ¥${(costs * 0.02).toFixed(2)}。`}
             </>
           )}
           {writer &&
             (topic || writing || canAdjust) &&
             '编剧或调整剧本时，格式异常可能额外调用 1 次 DeepSeek 修复。'}
-          生成视频时，会将出镜角色的配音片段发给 VGenV 引导口型。视频约 ¥{(target * 0.02).toFixed(2)}
+          生成视频时，会将出镜角色的配音片段发给 VGenV 引导口型。
+          {(automatic && !estimating) || invalidTime
+            ? '视频约 ¥0.02/秒'
+            : `视频${automatic ? '预计' : '约'} ¥${(target * 0.02).toFixed(2)}`}
           。DeepSeek 文本另计，已调用的接口可能收费。
         </p>
       ) : (
@@ -806,7 +892,7 @@ export function Composer({
       {issue && <p role="alert">{issue}</p>}
       {(needsDraft || (fast && !checking)) && (
         <button type="button" className="sm-instant" disabled={instantBlocked} onClick={instant}>
-          跳过确认，一键生成 {target} 秒视频
+          跳过确认，一键生成{automatic ? '视频（自动时长）' : invalidTime ? '视频' : ` ${target} 秒视频`}
         </button>
       )}
     </div>

@@ -13,8 +13,8 @@ import time
 APP = Path(__file__).resolve().parent
 ROOT = Path("/tmp/stickman")
 ROOT.mkdir(mode=0o700, exist_ok=True)
-LIMITS = {"input.json": 65536, "voice.wav": 32 * 1024 * 1024}
-FAST_FILES = {"fast.json": 65536, "preview.json": 65536, **{f"clip-{n}.mp4": 33554432 for n in range(9)}}
+LIMITS = {"input.json": 524288, "voice.wav": 32 * 1024 * 1024}
+FAST_FILES = {"fast.json": 524288, "preview.json": 524288, **{f"clip-{n}.mp4": 33554432 for n in range(27)}}
 PLATE_CATALOG = Path(__file__).parent/"story"/"backdrops.json"
 OUTPUT = {"film.mp4", "cover.jpg", "timeline.json", "captions.srt", "report.json","shots.jpg"}
 
@@ -155,7 +155,10 @@ class Handler(BaseHTTPRequestHandler):
                     shots = board.get("shots") if isinstance(board, dict) else None
                 except (ValueError, UnicodeError):
                     return self.reply(422)
-                cap = 9 if source['speechPlan'].get('duration') == 60 else 6
+                duration = source['speechPlan'].get('duration', 30)
+                if type(duration) is not int or not 10 <= duration <= 180:
+                    return self.reply(422)
+                cap = (duration+4)//5 if duration <= 30 else max(6, (duration*3+19)//20)
                 if offset or not isinstance(shots, list) or not 1 <= len(shots) <= cap:
                     return self.reply(422)
                 if not all((job / f"clip-{n}.mp4").is_file() for n in range(len(shots))):

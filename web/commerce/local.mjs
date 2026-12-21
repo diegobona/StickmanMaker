@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs, parseEnv } from 'node:util'
@@ -355,6 +355,8 @@ async function main() {
       } catch (e) {
         if (e.code !== 'ENOENT') throw Error('Cannot read local storyboard settings')
       }
+      // Loopback service signature only. Do not enable image generation for Opus.
+      if (vars.STICKMAN_IMAGE_API_KEY) env.STICKMAN_ANIMATION_LOCAL = createHmac('sha256',vars.STICKMAN_IMAGE_API_KEY.trim()).update('animation-local-v1').digest('hex')
       for (const provider of ['LLM','IMAGE','VIDEO']) {
         const prefix = 'STICKMAN_' + provider + '_'
         const keys = provider === 'VIDEO' ? ['ENABLED','API_KEY'] : ['ENABLED','BASE_URL','MODEL','API_KEY']
