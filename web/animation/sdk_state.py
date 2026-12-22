@@ -4,8 +4,10 @@ import json
 import os
 from pathlib import Path
 import stat
+from hashlib import sha256
 import batch
 from ledger import HELIUM, read
+from runner import save
 import workshop
 
 
@@ -53,22 +55,53 @@ class Checkpoint:
     def __init__(self,folder,story,notify):
         self.folder,self.story,self.notify=folder,story,notify
         self.stamp=None
+        self.pending_sheet=None
+        self.dirty=False
 
-    def capture(self):
+    def workspace(self):
+        """Detect post-delivery work without interpreting the creator's commands."""
+        if not self.stamp:
+            return None
+        work=self.folder/'work'
+        return {f:f.lstat().st_ctime_ns for base,_,names in os.walk(work,followlinks=False)
+                for name in names for f in [Path(base)/name]}
+
+    def capture(self,before):
         stamp=movie_stamp(self.folder)
         if not stamp or self.stamp==stamp:
+            if self.stamp and not self.dirty and before!=self.workspace():
+                self.dirty=True
+                return '工作区已变化。若改动影响成片，需重新输出后才会更新下载版本。'
             return ''
         self.stamp=stamp
+        self.dirty=True
         error=self.folder/'sdk-error.json'
+        sheet=self.folder/'candidate-sheet.png'
+        self.pending_sheet=None
+        sheet.unlink(missing_ok=True)
         try:
             # accept_movie validates a separate snapshot, then atomically replaces
             # the public file. A partial rerender cannot destroy the last good one.
-            batch.accept_movie(self.folder,self.story,'sdk','',require_exit=False)
+            report=batch.accept_movie(self.folder,self.story,'sdk','',require_exit=False,sheet=sheet)
         except batch.Pause:
+            sheet.unlink(missing_ok=True)
             return '视频校验未通过，请修正后重新输出。'+read(error)['detail'][-400:]
         error.unlink(missing_ok=True)
+        self.dirty=False
         self.notify('视频已可下载，正在完成检查',movie=True,refining=True)
-        return '已保存通过音视频校验的可下载版本。请确认画面，有具体问题再修改，否则直接结束。'
+        if sheet.is_file() and sheet.stat().st_size:
+            key=sha256(sheet.read_bytes()).hexdigest()
+            sheet.replace(self.folder/'media'/(key+'.png'))
+            report['sheet']=self.pending_sheet=key
+        save(self.folder/'sdk-report.json',report)
+        spans=report['silence']
+        quiet='、'.join(f'{a:g}–{b:g}秒' for a,b in spans) or '未检测到'
+        return ('已保存通过音视频校验的可下载版本。'
+                f"画面 {report['width']}×{report['height']} {report['video']} {report['fps']}fps "
+                f"{report['videoSeconds']:g}秒，音轨 {report['audio']} {report['sampleRate']}Hz "
+                f"{report['channels']}声道 {report['audioSeconds']:g}秒。解码、比例、时长和主体长时间冻结抽检通过。"
+                f"连续静音（低于 -50dB 至少2秒）：{quiet}。静音仅供对照剧本，保留有意留白。"
+                "请判断实际表演、音画同步与视觉质量。仅修正实质问题，符合要求就简短交付。")
 
 
 def recovery(folder,job):
@@ -177,23 +210,12 @@ PY_PART
 
 
 def edit_command(source, before, after, render):
-    """Build a script for studio_run.execute. All edits run inside the sandbox."""
-    args=base64.b64encode(json.dumps([source,before,after]).encode()).decode()
-    return """python3 -I - <<'PY_EDIT'
-import base64,json,os,pathlib,tempfile
-name,before,after=json.loads(base64.b64decode('"""+args+"""'))
-path=pathlib.Path(name).resolve()
-if not path.is_relative_to('/work') or not path.is_file():
-    raise SystemExit('Choose a source file inside /work')
-data=path.read_bytes()
-needle=before.encode()
-if not needle or data.count(needle)!=1:
-    raise SystemExit('Expected one exact match. Source unchanged. Inspect the file and include unique context.')
-with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as out:
-    out.write(data.replace(needle,after.encode(),1))
-    os.fchmod(out.fileno(),path.stat().st_mode & 0o777)
-os.replace(out.name,path)
-PY_EDIT
-rc=$?
-if [ "$rc" -ne 0 ]; then exit "$rc"; fi
-"""+render
+    return batch_command([[source,before,after]],render)
+
+
+def batch_command(changes, render):
+    """Inject only data into the isolated editor. Never open workspace paths on the host."""
+    args=base64.b64encode(json.dumps(changes,ensure_ascii=False).encode()).decode()
+    helper=Path(__file__).with_name('sdk_edits.py').read_text(encoding='utf8')
+    return ("python3 -I - <<'PY_EDIT'\n"+helper+"\napply_changes('"+args+"')\nPY_EDIT\n"
+            'rc=$?\nif [ "$rc" -ne 0 ]; then exit "$rc"; fi\n'+render)

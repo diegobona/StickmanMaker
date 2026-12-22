@@ -74,29 +74,38 @@ class Ledger:
             return con.execute('SELECT count(*),COALESCE(sum(amount),0),COALESCE(sum(settled),0) FROM calls').fetchone()
 
 
+NO_EDIT='Cannot open preview: identical edits skipped. No command executed.'
+
+
 class PreviewHistory:
-    """Keep references, not image buffers. A new render starts a fresh comparison."""
+    """Only repeated reads or proven no-ops can end a review. Keep hash references only."""
     def __init__(self):
-        self.recent={}
         self.seen=set()
+        self.presented=set()
+        self.explicit=set()
         self.repeated=False
         self.loop=False
 
-    def compare(self, results, current):
-        viewing=bool(current) and all(m.get('name') in ('preview','compare_views') for m in results)
-        if not viewing:
+    def select(self, results, current, skipped):
+        viewing=bool(results) and all(
+            m.get('name') in ('preview','compare_views','review_versions')
+            or m.get('tool_call_id') in skipped for m in results)
+        if not viewing or (not current and len(skipped)!=len(results)):
             self.seen.clear()
-            self.repeated=False
-        repeated=viewing and current.keys()<=self.seen
+            self.presented=set(current)
+            self.explicit.clear()
+            self.loop=self.repeated=False
+            return current
+        explicit=any(m.get('name')=='review_versions' for m in results)
+        repeated=current.keys()<=(self.explicit if explicit else self.seen)
         self.loop=repeated and self.repeated
         self.repeated=repeated
-        # Keep the preceding view for a side-by-side comparison. Do not
-        # carry an entire image purchase or a failed preview into a new turn.
-        previous={k:v for k,v in self.recent.items() if k not in current} if viewing else {}
-        self.recent=current if not any(m.get('name') in ('prepare_assets','collect_assets') for m in results) else {}
-        if viewing:
-            self.seen.update(current)
-        return previous
+        selected={k:v for k,v in current.items() if explicit or k not in self.presented}
+        if explicit:
+            self.explicit.update(current)
+        self.seen.update(current)
+        self.presented.update(current)
+        return selected
 
 
 def prepare(request, media, history=None):
@@ -123,8 +132,9 @@ def prepare(request, media, history=None):
     # Preserve the order of multiple tool results. Never parse shell stdout
     # as an attachment. The preview tool writes its own first line.
     current={}
+    skipped=set()
     for msg in messages[start:end]:
-        if msg.get('name') not in ('preview','compare_views','run_and_preview','edit_and_preview','prepare_assets','collect_assets'):
+        if msg.get('name') not in ('preview','compare_views','review_versions','run_and_preview','edit_and_preview','batch_edit_and_preview','prepare_assets','collect_assets'):
             continue
         content = str(msg['content'])
         # Local SDK wraps the tool result in a timestamped JSON block.
@@ -138,14 +148,16 @@ def prepare(request, media, history=None):
             except (KeyError,ValueError,IndexError,TypeError) as exc:
                 raise Paused('invalid preview metadata') from exc
         if content.startswith('Cannot open preview:'):
+            if content==NO_EDIT:
+                skipped.add(msg['tool_call_id'])
             continue
         match = re.fullmatch(r'preview-sha256=([a-f0-9]{64}(?:,[a-f0-9]{64})*)', content.split('\n',1)[0])
         if not match:
             raise Paused('preview missing')
         for n,key in enumerate(match[1].split(','),1):
             current.setdefault(key,[]).append(f"Preview {n} for "+msg['tool_call_id'])
-    previous=history.compare(messages[start:end],current) if history else {}
-    for key,labels in (current|previous).items():
+    selected=history.select(messages[start:end],current,skipped) if history else current
+    for key,labels in selected.items():
         path = media / (key + '.png')
         if path.is_symlink() or not path.is_file():
             raise Paused('unregistered preview')
@@ -153,12 +165,15 @@ def prepare(request, media, history=None):
         if digest(image) != key:
             raise Paused('stale preview')
         url = 'data:image/png;base64,' + base64.b64encode(image).decode()
-        prefix='Previous view for comparison only: ' if key in previous else ''
         messages.append(dict(role='user', content=[
-            dict(type='text', text=prefix+', '.join(labels)),
+            dict(type='text', text=', '.join(labels)),
             dict(type='image_url', image_url=dict(url=url))]))
+    omitted=[label for k in current if k not in selected for label in current[k]]
+    if omitted:
+        messages.append(dict(role='user',content='已看过，画面未变，未重传：'+', '.join(omitted)
+                             +'。需重新查看原图或比较版本请用 review_versions。'))
     if history and history.repeated:
         messages.append(dict(role='user',content=(
-            '工作室提示：这些画面已经查看过，内容没有变化。请利用对比结果直接修改、查看新的局部，'
+            '工作室提示：刚才重复查看或提交相同修改，内容没有变化。请利用对比结果直接修改、查看新的局部，'
             '或完成输出。已交付且无具体修改时请结束。')))
     return dict(payload, messages=messages)

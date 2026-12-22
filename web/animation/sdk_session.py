@@ -12,7 +12,7 @@ import threading
 import time
 import urllib.request
 
-from sdk_bridge import HELIUM, Ledger, Paused, PreviewHistory, canonical, digest, prepare, units, workshop
+from sdk_bridge import HELIUM, Ledger, NO_EDIT, Paused, PreviewHistory, canonical, digest, prepare, units, workshop
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import artwork
 import batch
@@ -185,7 +185,17 @@ class Job:
             self.notify('已取回上次完整回复，继续制作')
             return reply
         payload=prepare(raw,self.root/'media',self.views)
-        if self.views and self.views.loop and (self.root/'movie.mp4').is_file():
+        if self.checkpoint and self.checkpoint.pending_sheet:
+            key=self.checkpoint.pending_sheet
+            image=(self.root/'media'/(key+'.png')).read_bytes()
+            if digest(image)!=key:
+                raise Paused('stale preview')
+            payload['messages'].append(dict(role='user',content=[
+                dict(type='text',text='已校验 MP4 的 12 个等间隔抽帧，按时间从左至右、从上至下。需要时自行核查运动过程和局部。'),
+                dict(type='image_url',image_url=dict(url='data:image/png;base64,'+base64.b64encode(image).decode()))]))
+            self.checkpoint.pending_sheet=None
+        elif (self.views and self.views.loop and self.checkpoint and not self.checkpoint.dirty
+              and (self.root/'movie.mp4').is_file() and not (self.root/'sdk-error.json').exists()):
             raise Paused('unchanged previews')
         return self.submit(payload)
 
@@ -383,9 +393,10 @@ class Job:
                 if self.stopped:
                     return 'paused'
                 started=time.time()
+                before=self.checkpoint.workspace() if self.checkpoint else None
                 log=studio_run.execute(self.work,command)
                 if self.checkpoint:
-                    note=self.checkpoint.capture()
+                    note=self.checkpoint.capture(before)
                     if note:
                         log+='\n'+note
                 n=len(list(self.root.glob('exec-*.json')))+1
@@ -437,47 +448,85 @@ class Job:
                     paths.append(self.restore_asset(ledger.read(receipt)) if receipt.is_file() else 'unavailable')
                 return asset_views(paths,[])
 
-        def compare_views(paths:list[str],box:list[int],grid:bool)->str:
-            """同时查看 /work 的多张 PNG/JPEG。box 传 [] 看全图或原图像素 [左,上,右,下] 放大局部。grid 为 true 时标出原图坐标。仅影响预览。"""
+        def views(paths,box,grid,compare=False):
             with self.lock:
                 try:
                     if not paths:
                         raise ValueError('empty paths')
-                    keys=[]
+                    keys,labels=[],[]
+                    index=self.root/'view-versions.json'
+                    versions=ledger.read(index) if index.is_file() else {}
                     for path in paths:
                         data=studio_run.media(self.work,path,32*1024*1024)
                         image=preview_bytes(data,box,grid)
                         key=digest(image)
+                        ident=digest(canonical([str(Path('/work')/path),box,grid]))
+                        pair=versions.get(ident,[])
+                        if not pair or pair[-1]!=key:
+                            pair=versions[ident]=[*pair[-1:],key]
+                        if compare and len(pair)>1:
+                            keys.append(pair[0])
+                            labels.append([path,'previous'])
                         keys.append(key)
+                        labels.append([path,'current'])
                         (self.root/'media'/(key+'.png')).write_bytes(image)
                         event('preview',size=len(image),sha=key[:12])
-                    return 'preview-sha256='+','.join(keys)
+                    save(index,versions)
+                    return 'preview-sha256='+','.join(keys)+'\nView order: '+json.dumps(labels,ensure_ascii=False)
                 except (ValueError,OSError,TypeError) as e:
                     return 'Cannot open preview: '+type(e).__name__
+
+        def compare_views(paths:list[str],box:list[int],grid:bool)->str:
+            """同时查看多张 PNG/JPEG。box 传 [] 看全图或原图像素 [左,上,右,下] 放大局部。grid 为 true 时加坐标。未变画面默认省略。"""
+            return views(paths,box,grid)
+
+        def review_versions(paths:list[str],box:list[int],grid:bool)->str:
+            """主动重看或比较版本。按路径返回上次和当前画面，使用相同的 box 和 grid。没有旧版时只返回当前画面。"""
+            return views(paths,box,grid,True)
 
         def preview(path:str)->str:
             """查看 /work 中的 PNG 或 JPEG 图，可为多帧拼图。多图请用 compare_views。"""
             return compare_views([path],[],False)
 
-        def run_and_preview(command:str,path:str)->str:
-            """需要看新画面时优先使用。执行 shell 命令并立即查看这次写出的 PNG/JPEG 路径，返回日志和画面，无需另调 preview。"""
-            def fingerprint():
+        def render_views(command,paths):
+            def fingerprint(path):
                 try:
                     return digest(studio_run.media(self.work,path,32*1024*1024))
                 except (ValueError,OSError):
                     return None
             with self.lock:
-                previous=fingerprint()
+                previous={path:fingerprint(path) for path in paths}
                 log=shell(command)
                 if not log.startswith('exit 0\n'):
                     return 'Cannot open preview: command failed\n'+log
-                if previous and previous==fingerprint():
-                    return 'Cannot open preview: unchanged file, use preview to inspect it\n'+log
-                return preview(path)+'\n'+log
+                fresh=[]
+                missing=[]
+                for path,old in previous.items():
+                    key=fingerprint(path)
+                    if not key:
+                        missing.append(path)
+                    elif old!=key:
+                        fresh.append(path)
+                result=compare_views(fresh,[],False) if fresh else 'Cannot open preview: no new images'
+                return (result+'\nNew images in order: '+json.dumps(fresh,ensure_ascii=False)
+                        +'\nMissing: '+json.dumps(missing,ensure_ascii=False)+'\n'+log)
+
+        def run_and_preview(command:str,path:str)->str:
+            """执行命令并立即查看这次写出的 PNG/JPEG，返回日志和画面。多张图可用 batch_edit_and_preview。"""
+            return render_views(command,[path])
+
+        def batch_edit_and_preview(changes:list[list[str]],command:str,paths:list[str])->str:
+            """跨文件集中修改。changes 每项为 [文件路径,唯一原文,替换文本]，均针对改前原文。冲突整批取消。成功后执行一次 command，按 paths 返回本次更新的多张 PNG/JPEG。传空 changes 可只执行和看图。"""
+            if not all(isinstance(row,list) and len(row)==3 and all(isinstance(x,str) for x in row)
+                       for row in changes):
+                return 'Cannot open preview: expected [path,before,after] per edit'
+            if changes and all(before==after for _,before,after in changes):
+                return NO_EDIT
+            return render_views(sdk_state.batch_command(changes,command) if changes else command,paths)
 
         def edit_and_preview(source:str,before:str,after:str,command:str,path:str)->str:
-            """局部修改并查看新预览。将 /work 下 source 文件中唯一的原文 before 替换成 after，再执行 command，查看新图 path。未唯一匹配则不改不运行。多处修改、重写仍可用 run_and_preview。"""
-            return run_and_preview(sdk_state.edit_command(source,before,after,command),path)
+            """单处修改并预览。多处修改优先 batch_edit_and_preview。"""
+            return batch_edit_and_preview([[source,before,after]],command,[path])
 
         def prepare_assets(prompts:list[str],command:str)->str:
             """按描述生成静态素材并直接返回图像和路径。可同时执行不依赖本批素材的 shell 命令（如配音或准备程序），无需并行则 command 传空字符串。仅发送独立画面描述。"""
@@ -501,12 +550,12 @@ class Job:
             for path in paths:
                 marker=preview(path) if path!='unavailable' else ''
                 if marker.startswith('preview-sha256='):
-                    hashes.append(marker.split('=',1)[1])
+                    hashes.append(marker.splitlines()[0].split('=',1)[1])
                     files.append(path)
             head='preview-sha256='+','.join(hashes) if hashes else 'Cannot open preview: no images'
             return '\n'.join([head,'Requested order: '+json.dumps(paths),'Preview order: '+json.dumps(files),*logs])
 
-        return [shell,preview,compare_views,run_and_preview,edit_and_preview,write_part]+(
+        return [shell,preview,compare_views,review_versions,run_and_preview,batch_edit_and_preview,edit_and_preview,write_part]+(
             [generate_images,prepare_assets]+([begin_assets,collect_assets] if self.notify else [])
             if self.cfg.get('imageTools',True) else [])
 
@@ -585,6 +634,8 @@ async def run(root,resume=False,*,job=None):
             '复用已有成果。比较背景、角色或不同版本时，用 compare_views 一次查看相关画面，必要时放大局部。'
             '检查合成后的实际画面，尤其是人物与道具的位置、接触、遮挡和表演。发现具体问题就修改，核实修改后的效果，'
             '避免对未变化的画面重复检查。音视频校验通过后仍可改善具体问题。'
+            '工作室自动反馈已编码成片的抽帧、轨道规格、时长、冻结与静音检测。结合这些结果集中判断，'
+            '不要重复探测已确认的指标。针对疑点补查，需重看或对比前后版本用 review_versions。'
             '作品完整符合剧本且没有需要修正的实质问题时，及时结束并简短报告。')
         parallel=''
         if job.cfg.get('imageTools',True):
@@ -600,8 +651,9 @@ async def run(root,resume=False,*,job=None):
             system_instructions=ag.types.CustomSystemInstructions(text=(
                 delivery+'你是本片唯一创作者，自主决定制作方案并通过工作室工具实际交付成片。'
                 f'工作区 /work 持久化，可多次调用工具。单次输出上限{workshop.OUTPUT} tokens。'+sdk_state.SEGMENT_GUIDE+
-                '请查看实际合成效果，按需自主修正。局部调整可用 edit_and_preview，'
-                '整幅或多处修改可用 run_and_preview，已有图片用 preview。'+parallel
+                '查看实际合成效果，集中检查完整画面。优先用 batch_edit_and_preview 在同一轮修正多处独立问题，'
+                '一次运行并核对相关预览。涉及公共代码时复核所有受影响的镜头。需要先看效果才能决定的修改分步做。'
+                '不要提交相同内容或用打印 ok 代替验证。不要为减少轮次省略表演、细节或必要复核。'+parallel
                 +'工作室已实检字体、画布、FFmpeg、H.264、AAC 和语音依赖，可直接开始。可用音色 '+(voices or '见 shell 说明'))))
         worker.start()
         try:

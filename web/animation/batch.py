@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+from fractions import Fraction
 import time
 from itertools import islice
 from pathlib import Path
@@ -267,12 +268,33 @@ def illustrations(folder, story, key, values, attempt, notify):
                 raise Pause("部分图片未完成，已保存成功素材，未重复生图")
 
 
-def validate_movie(path, story):
+def silence_ranges(log, seconds):
+    """Advisory only. The story may explicitly call for a silent pause."""
+    events=re.findall(r'\[silencedetect[^\]]*\]\s+silence_(start|end):\s*([\d.eE+-]+)',log)
+    spans=[]
+    start=None
+    for event,value in events:
+        if event=='start':
+            start=max(0,float(value))
+        elif start is not None:
+            spans.append([round(start,2),round(float(value),2)])
+            start=None
+    if start is not None:
+        spans.append([round(start,2),seconds])
+    return spans
+
+
+def validate_movie(path, story, *, sheet=None):
     workshop = story.get("pipeline") in (6,7)
     video = visual_guard.decode_args(story["seconds"]) if workshop else ["-map","0:v:0"]
+    audio=["-af","silencedetect=noise=-50dB:d=2"] if story.get('pipeline')==7 else []
+    # Share the existing full decode. Use the actual encoded frames, not source stills.
+    grid=[] if sheet is None else [
+        "-map","0:v:0","-vf",f"fps=12/{story['seconds']},scale=320:320:force_original_aspect_ratio=decrease:force_divisible_by=2,tile=4x3",
+        "-frames:v","1","-threads:v","1","-c:v","png","-f","image2","-update","1",str(sheet)]
     probe = subprocess.run([
         "ffmpeg","-nostdin","-hide_banner","-v","info","-xerror","-f","mov","-i",str(path),
-        *video,"-map","0:a:0","-f","null","-"
+        *video,"-map","0:a:0",*audio,"-f","null","-",*grid
     ],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=120)
     log = probe.stderr.decode(errors="replace")
     length = re.search(r"Duration: (\d+):(\d+):([\d.]+)", log)
@@ -290,7 +312,7 @@ def validate_movie(path, story):
         # Overall duration alone can hide a prematurely terminated video track.
         binary=Path.home()/".local/share/stickman-local-5194/bin/ffprobe"
         metadata=subprocess.run([str(binary),"-v","error","-f","mov","-show_entries",
-            "stream=codec_type,duration","-of","json",str(path)],check=True,
+            "stream=codec_type,codec_name,duration,avg_frame_rate,sample_rate,channels","-of","json",str(path)],check=True,
             stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15)
         streams=json.loads(metadata.stdout).get("streams",[])
         for kind in ("video","audio"):
@@ -299,6 +321,15 @@ def validate_movie(path, story):
             if not math.isfinite(duration) or abs(duration-story["seconds"])>.25:
                 raise ValueError(f"{kind} 轨时长不符，实际 {duration} 秒")
         visual_guard.validate(probe.stdout,story["seconds"])
+        if story.get('pipeline')==7:
+            v=next(item for item in streams if item['codec_type']=='video')
+            a=next(item for item in streams if item['codec_type']=='audio')
+            rate=v.get('avg_frame_rate','0/0')
+            return dict(seconds=seconds,width=w,height=h,video=v.get('codec_name'),
+                        fps=round(float(Fraction(rate)),3) if rate!='0/0' else None,
+                        audio=a.get('codec_name'),sampleRate=a.get('sample_rate'),channels=a.get('channels'),
+                        videoSeconds=float(v['duration']),audioSeconds=float(a['duration']),
+                        freezeCheck='passed',silence=silence_ranges(log,seconds))
 
 
 def finish_messages(folder,story):
@@ -365,7 +396,7 @@ def produce(folder, story, key, phase, attempt, notify, *, reserve_check=None):
     return accept_movie(folder,story,phase,result,revised)
 
 
-def accept_movie(folder,story,phase,result,revised=False,*,require_exit=True):
+def accept_movie(folder,story,phase,result,revised=False,*,require_exit=True,sheet=None):
     work = folder/"work"
     target = folder/"revised" if revised else folder
     target.mkdir(exist_ok=True)
@@ -377,14 +408,14 @@ def accept_movie(folder,story,phase,result,revised=False,*,require_exit=True):
         if data[4:8] != b"ftyp":
             raise ValueError("无效的 MP4 文件")
         tmp.write_bytes(data)
-        validate_movie(tmp,story)
+        report=validate_movie(tmp,story,sheet=sheet) if sheet else validate_movie(tmp,story)
         tmp.replace(target/"movie.mp4")
     except (ValueError, OSError, subprocess.SubprocessError) as err:
         save(folder/(phase+"-error.json"),dict(detail=str(err)[-2400:]))
         raise Pause("本地执行或音视频校验失败") from err
     finally:
         tmp.unlink(missing_ok=True)
-    return True
+    return report if sheet else True
 
 
 def make_film(folder, body, key, status, notify):
