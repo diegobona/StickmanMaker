@@ -27,6 +27,7 @@ STORE = HOME/"animation-jobs"
 POOL = ThreadPoolExecutor(1)
 ID = r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}"
 ENABLED = False
+ANTIGRAVITY = False
 KEY = b""
 RECOVER = Lock()
 
@@ -39,13 +40,18 @@ def send_film(folder, body, status):
         status.update(stage=stage, **flags)
         save(folder/"status.json", status)
     try:
+        if status.get("pipeline")==7:
+            if not ANTIGRAVITY or not ENABLED:
+                raise workshop.Stop("Antigravity 试用引擎未开启")
+            import sdk_film
+            return sdk_film.make_film(folder,body,KEY,status,notify)
         if status.get("pipeline")==6:
             return workshop.make_film(folder,body,KEY,status,notify)
         if status.get("pipeline")==5:
             return batch.make_film(folder,body,KEY,status,notify)
         make_film(folder, Opus(KEY.decode(),folder,status.get("attempt",0)), body, notify)
     except Exception as error:
-        if status.get("pipeline") in (5,6):
+        if status.get("pipeline") in (5,6,7):
             if isinstance(error,workshop.Stop):
                 status["blocked"]=True
             detail = str(error) if isinstance(error,batch.Pause) else "未收到完整制作结果或执行中断"
@@ -63,6 +69,8 @@ def send_film(folder, body, status):
 
 
 def recovery_mode(folder,job):
+    if job.get("pipeline")==7:
+        return None
     if job.get("pipeline")==6:
         return workshop.next_mode(folder,job)
     if job.get("attempt",0) or (folder/"calls/repair.json").exists():
@@ -99,6 +107,8 @@ def resume(owner,body,token,*,allow_limit_upgrade=False,allow_finish=False):
         attempt=current.get("attempt",0)
         if token==current.get("resumeToken"):
             return {"id":ident}
+        if current.get("pipeline")==7:
+            raise ValueError("SDK jobs cannot be replayed through legacy recovery")
         if current.get("movie") or not current.get("finished") or body.get("attempt")!=attempt:
             raise ValueError("not resumable")
         migrate=body.get("workshop") is True and can_upgrade(folder,current)
@@ -153,7 +163,7 @@ def report(path):
     job.pop("resumeToken",None)
     job["attempt"]=job.get("attempt",0)
     job["recoverable"]=bool(job.get("finished") and not job.get("movie") and (path.parent/"script.json").exists())
-    if job.get("pipeline") in (5,6):
+    if job.get("pipeline") in (5,6,7):
         job.update(usage(path.parent))
         if job["pipeline"]==6:
             job["workshop"]=workshop.metrics(path.parent)
@@ -197,6 +207,10 @@ def report(path):
 
 
 def validate(body):
+    engine=body.get("engine","classic")
+    if engine not in ("classic","antigravity") or (engine=="antigravity" and
+            (not ANTIGRAVITY or body.get("model")!=HELIUM)):
+        raise ValueError("engine")
     if type(body.get("inspect",False)) is not bool or type(body["seconds"]) is not int or not 10 <= body["seconds"] <= 180:
         raise ValueError("options")
     if body["ratio"] not in SIZES or body["style"] not in ("彩色手绘火柴人","极简黑白火柴人","粉笔黑板火柴人"):
@@ -245,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command=="GET":
             if path=="jobs":
                 statuses=sorted(owner.glob("*/status.json"),key=lambda p:p.stat().st_mtime,reverse=True)
-                return self.reply(200,dict(enabled=ENABLED,pipeline=6,imageTools=True,
+                return self.reply(200,dict(enabled=ENABLED,pipeline=6,imageTools=True,antigravity=ANTIGRAVITY,
                                            failedDrafts=draft_records.recent(owner),
                                            jobs=[report(p) for p in statuses]))
             match=re.fullmatch(f"({ID})/(original|checked)",path)
@@ -323,7 +337,9 @@ class Handler(BaseHTTPRequestHandler):
             result.update(draftId=ident, draftSeconds=round(time.time()-start,1))
             save(folder/"draft.json",result)
             return self.reply(200,result)
-        status=dict(id=ident,model=model,pipeline=6 if model==HELIUM else 5,title=body["script"].strip().splitlines()[0][:36],stage="排队中",
+        engine=body.get("engine","classic")
+        pipeline=7 if engine=="antigravity" else (6 if model==HELIUM else 5)
+        status=dict(id=ident,model=model,pipeline=pipeline,engine=engine,title=body["script"].strip().splitlines()[0][:36],stage="排队中",
                     submitted=time.time(), duration=body["seconds"], inspect=body.get("inspect",False))
         for draft_id in dict.fromkeys(draft_ids):
             try:
@@ -349,7 +365,13 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=="__main__":
     args=argparse.ArgumentParser()
     args.add_argument("--allow-paid",action="store_true")
-    ENABLED=args.parse_args().allow_paid
+    args.add_argument("--antigravity",action="store_true",help="Offer optional SDK engine in AI animation")
+    options=args.parse_args()
+    ENABLED=options.allow_paid
+    if options.antigravity:
+        import sdk_film
+        sdk_film.check_install()
+        ANTIGRAVITY=True
     os.umask(0o077)
     env=(ROOT.parent/".dev.vars").read_text(encoding="utf-8-sig")
     key=re.search(r"^STICKMAN_IMAGE_API_KEY\s*=\s*(.+)$",env,re.M)

@@ -10,6 +10,9 @@
 .sm .an-grid strong {
   font-size: inherit;
 }
+.sm .an-grid select {
+  max-width: 100%;
+}
 .sm .an-grid textarea {
   min-height: 98px;
   margin-bottom: 14px;

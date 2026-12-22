@@ -286,6 +286,32 @@ try {
   assert.equal(await timing('自动').getAttribute('aria-pressed'),'true')
   console.log('Edge: auto detection, custom duration, real-time estimates, overrun and credit preview OK')
   console.log('Edge: lost reply reuses key, confirmed failure + bill, explicit retry OK')
+  const selector=page.getByLabel('制作模型')
+  assert.equal(await selector.locator('[value="antigravity"]').count(),0)
+  assert.ok(payloads.every(body=>!body.engine))
+  await button('角色库').click()
+  reads['/api/stickman/animation/jobs'].antigravity=true
+  reads['/api/stickman/animation/jobs'].jobs=[{id:crypto.randomUUID(),title:'已保存的试用任务',
+    model:'gemini-helium',engine:'antigravity',pipeline:7,stage:'正在制作'}]
+  await button('AI 动画').click()
+  await selector.selectOption('antigravity')
+  await page.getByText(/Antigravity SDK（试用） · 制作模型/).waitFor()
+  await button('文案生成').click()
+  await page.locator('#animation-input').fill(story)
+  await timing('60 秒').click()
+  await button('确认剧本与角色').click()
+  await page.getByText('成片后额外自检',{exact:true}).waitFor()
+  assert.equal(await check.isChecked(),false)
+  await page.setViewportSize({width:390,height:880})
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+  await button('生成视频 · 60 积分').click()
+  await input.waitFor()
+  assert.equal(payloads.at(-1).model,'gemini-helium')
+  assert.equal(payloads.at(-1).engine,'antigravity')
+  assert.equal(payloads.at(-1).seconds,60)
+  assert.equal(payloads.at(-1).script,story)
+  assert.equal(payloads.at(-1).images[0].id,'xiaoming')
+  console.log('Edge: opt-in Antigravity, legacy default, SDK history, mobile and confirmed script OK')
   await button('角色库').click()
   reads['/api/stickman/animation/jobs'].enabled=false
   reads['/api/stickman/animation/jobs'].jobs = [{...previous, pipeline:6, inspect:true, resumeMode:'offline'}]
@@ -294,7 +320,7 @@ try {
   await button('本地恢复（免费）').waitFor({state:'hidden'})
   assert.deepEqual(resumes.at(-1),{id:previous.id,attempt:1,offlineOnly:true})
   assert.deepEqual(errors, [])
-  assert.equal(payloads.length, 3)
+  assert.equal(payloads.length, 4)
   console.log('Edge: five tabs, mobile, quote, opt-in + reset, scoped film payloads OK')
 } finally {
   await browser.close()

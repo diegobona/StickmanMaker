@@ -152,7 +152,7 @@ def prepare(folder, body, pipeline=4):
                 raise ValueError("missing portrait")
     story["portraits"] = files
     story["pipeline"] = pipeline
-    if pipeline in (5,6):
+    if pipeline in (5,6,7):
         story["model"] = body["model"]
         story["imageTools"] = body.get("imageTools",False)
     save(folder / "script.json", story)

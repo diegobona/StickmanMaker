@@ -36,7 +36,7 @@ def initial(script):
             rows.append(desc)
         reftext="\n".join(rows)
     values=dict(故事背景=s["background"],剧本正文=s["script"],角色参考图=reftext,视频风格=s["style"])
-    if s.get("pipeline") in (5,6):
+    if s.get("pipeline") in (5,6,7):
         values["视频风格"]+=f'，{s["ratio"]}，成片时长 {s["seconds"]} 秒'
         values["角色参考图"]+="".join(f"\n图{i} 对应 /work/{name}" for i,name in enumerate(refs.values(),1))
     prompt=re.sub(r"\{\{(.*?)\}\}",lambda m:values[m[1]],(HERE/"brief.txt").read_text(encoding="utf8"))

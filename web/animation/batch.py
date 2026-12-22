@@ -268,7 +268,7 @@ def illustrations(folder, story, key, values, attempt, notify):
 
 
 def validate_movie(path, story):
-    workshop = story.get("pipeline")==6
+    workshop = story.get("pipeline") in (6,7)
     video = visual_guard.decode_args(story["seconds"]) if workshop else ["-map","0:v:0"]
     probe = subprocess.run([
         "ffmpeg","-nostdin","-hide_banner","-v","info","-xerror","-f","mov","-i",str(path),

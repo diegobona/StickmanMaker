@@ -46,7 +46,7 @@ def images(payload):
             for part in m['content'] if part['type']=='image_url']
 
 
-async def client(port, root, resume):
+async def client(port, root, resume, combined=False):
     import google.antigravity as ag
     work = root / 'work'
     project = work / 'scene.json'
@@ -64,6 +64,12 @@ async def client(port, root, resume):
         (root/'media'/(key+'.png')).write_bytes(image)
         return ['preview-sha256='+key, ag.Image(data=image,mime_type='image/png')]
 
+    def run_and_preview(command: str, path: str) -> str:
+        """Simulate the combined render and inspection tool without executing commands."""
+        assert path == 'scene.png'
+        log = save_scene(int(command))
+        return preview()[0]+'\nexit 0\n'+log
+
     options = {}
     if resume:
         options.update(conversation_id=cid.read_text(),
@@ -72,7 +78,7 @@ async def client(port, root, resume):
         base_url=f'http://127.0.0.1:{port}/v1',model=HELIUM,
         save_dir=str(root/'sessions'),workspaces=[str(work)],app_data_dir=str(root/'app'),
         capabilities=ag.CapabilitiesConfig(enabled_tools=[],enable_subagents=False),
-        tools=[save_scene,preview], retry_config=ag.RetryConfig(
+        tools=[save_scene,preview]+([run_and_preview] if combined else []), retry_config=ag.RetryConfig(
             api_retry=ag.ModelAPIRetryConfig(max_retries=0),
             model_output_retry=ag.ModelOutputRetryConfig(max_retries=0)),**options)
     async with ag.Agent(cfg) as agent:
@@ -131,8 +137,10 @@ class MockProvider(BaseHTTPRequestHandler):
         emit({'role':'assistant'})
         if srv.mode=='cut':
             return
-        if srv.mode in ('agent','cut_after_tool') and n in (1,2):
+        if (srv.mode in ('agent','cut_after_tool') and n in (1,2)) or (srv.mode=='combined' and n==1):
             name, args = ('save_scene',dict(offset=srv.offset)) if n==1 else ('preview',{})
+            if srv.mode=='combined':
+                name,args = 'run_and_preview',dict(command=str(srv.offset),path='scene.png')
             if payload.get('tool_choice')=='none':
                 return
             call = dict(index=0,id=f'call_{n}',type='function',function=dict(name=name,arguments='{'))
@@ -163,7 +171,7 @@ class OfflineTest(unittest.TestCase):
 
     def chat(self,resume=False,expect_failure=False):
         proc = subprocess.run([sys.executable,'-B',str(Path(__file__).resolve()),'client',
-                               str(self.proxy.server_port),str(self.root),str(int(resume))],
+                               str(self.proxy.server_port),str(self.root),str(int(resume)),str(int(self.up.mode=='combined'))],
                               env=dict(os.environ,HOME=str(self.root)),cwd=self.root/'work',
                               capture_output=True,text=True,timeout=30)
         if expect_failure:
@@ -287,9 +295,43 @@ class OfflineTest(unittest.TestCase):
         self.assertEqual(self.up.received,[])
         self.assertEqual(self.proxy.ledger.totals(),(0,0,0))
 
+    def test_combined_preview(self):
+        self.up.mode='combined'
+        self.chat()
+        self.assertEqual(len(self.up.received),2)
+        start,review = self.up.received
+        self.assertIn('run_and_preview',{t['function']['name'] for t in start['tools']})
+        self.assertIn('scene saved',str(review['messages']))
+        expected=fixture(self.up.offset)
+        self.assertEqual(images(review)[-1],expected)
+        self.assertEqual(images(review).count(expected),1)
+
+    def test_preview_batch_on_resume(self):
+        self.up.mode='normal'
+        rows=[]
+        for n,name in enumerate(('run_and_preview','preview')):
+            key=digest(fixture(n))
+            (self.root/'media'/(key+'.png')).write_bytes(fixture(n))
+            rows.append(dict(role='tool',name=name,content='preview-sha256='+key,tool_call_id=str(n)))
+        rows.append(dict(role='user',content='resume'))
+        self.assertEqual(self.post(messages=rows)[0],200)
+        self.assertEqual(images(self.up.received[-1]),[fixture(0),fixture(1)])
+        (self.root/'media'/(key+'.png')).unlink()
+        self.assertEqual(self.post(messages=rows)[0],409)
+        self.assertEqual(len(self.up.received),1)
+
+    def test_failed_render_does_not_reuse_preview(self):
+        self.up.mode='normal'
+        key=digest(fixture(1))
+        (self.root/'media'/(key+'.png')).write_bytes(fixture(1))
+        row=dict(role='tool',name='run_and_preview',tool_call_id='c',
+                 content='Cannot open preview: command failed\nexit 1\npreview-sha256='+key)
+        self.assertEqual(self.post(messages=[row])[0],200)
+        self.assertFalse(images(self.up.received[-1]))
+
 
 if __name__=='__main__':
     if sys.argv[1:2]==['client']:
-        asyncio.run(asyncio.wait_for(client(int(sys.argv[2]),Path(sys.argv[3]),bool(int(sys.argv[4]))),22))
+        asyncio.run(asyncio.wait_for(client(int(sys.argv[2]),Path(sys.argv[3]),bool(int(sys.argv[4])),bool(int(sys.argv[5]))),22))
     else:
         unittest.main(verbosity=2)

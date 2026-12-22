@@ -23,6 +23,7 @@ type Task = {
   id: string
   stage: string
   model?: string
+  engine?: 'classic' | 'antigravity'
   pipeline?: number
   workshop?: { turns: number; noWrite: number; failed: number; modelSeconds: number; truncated?: number }
   requestCount?: number
@@ -61,6 +62,7 @@ type Task = {
 }
 type Draft = { script: string; background: string; roles: unknown; uncertain: unknown; draftId?: string }
 const names = { 'claude-opus-5-5': 'Claude Opus 5.5', 'gemini-helium': 'Gemini Helium' }
+const sdkName = 'Gemini Helium · Antigravity SDK（试用）'
 const draftReasons = {
   reasoning: '模型在推理时用完了输出额度，未返回剧本正文。',
   length: '模型达到输出上限，未返回完整剧本。',
@@ -234,11 +236,13 @@ function FilmLength({
 export function AnimationQuote({
   seconds,
   imageTools,
+  sdk = false,
   inspect,
   change,
 }: {
   seconds: number
   imageTools: boolean
+  sdk?: boolean
   inspect: boolean
   change: (v: boolean) => void
 }) {
@@ -247,7 +251,7 @@ export function AnimationQuote({
     <div className="an-quote">
       <label>
         <input type="checkbox" checked={inspect} onChange={(e) => change(e.target.checked)} />
-        <strong>视觉自检</strong>　可选 · {imageTools ? '预算内预留 ' + yuan(quote.checkReserve) : '另预留 ¥0.75'}
+        <strong>{sdk ? '成片后额外自检' : '视觉自检'}</strong>　可选 · {imageTools ? '预算内预留 ' + yuan(quote.checkReserve) : '另预留 ¥0.75'}
       </label>
       <p>开启后最多额外请求一次，保留原片。{imageTools && '余额不足时跳过自检。'}</p>
       <details>
@@ -258,7 +262,9 @@ export function AnimationQuote({
             : '原片 1 次模型请求 · 制作预算 ' + (inspect ? '¥2.75' : '¥2.00')}
         </div>
         <small>
-          {imageTools
+          {sdk
+            ? 'Helium 在制作时可查看画面并修改。编剧、改稿、生图、制作与额外自检共用全片预算。'
+            : imageTools
             ? 'Helium 按需分批制作，平均目标 ' + yuan(rates.targetFenPerSecond / 100) + '/秒，上限 ' + yuan(rates.limitFenPerSecond / 100) + '/秒。编剧、生图、制作、恢复和可选自检共用全片预算。单轮输出超长时会在预算内自动分段续写，再次超长且没有新进展时暂停。'
             : '制作累计预算 16 万 Token，包含恢复和自检。失败不自动重试，手动恢复最多一次。'}
           请求前按用量预留，余额不足会暂停。
@@ -271,7 +277,10 @@ export function AnimationQuote({
 
 export function Animation({ scope, active }: { scope: string; active: boolean }) {
   const lib = useLibrary()
-  const [model, selectModel] = useState<keyof typeof names>('claude-opus-5-5')
+  const [selection, selectModel] = useState<keyof typeof names | 'antigravity'>('claude-opus-5-5')
+  const [sdkReady, setSdkReady] = useState(false)
+  const sdk = selection === 'antigravity'
+  const model = selection === 'antigravity' ? 'gemini-helium' : selection
   const [topic, setTopic] = useState(true)
   const [idea, setIdea] = useState('')
   const [script, write] = useState('')
@@ -318,7 +327,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
         warn('')
       }} />
   )
-  const enabled = ready && lib.ready && !busy
+  const enabled = ready && lib.ready && !busy && (!sdk || sdkReady)
   const api = '/api/stickman/animation/'
   const headers = { 'X-Account-Scope': scope }
   useEffect(() => {
@@ -336,6 +345,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
         const data = await r.json()
         if (!abort.signal.aborted) {
           available(data.enabled && data.pipeline === 6 && data.imageTools === true)
+          setSdkReady(data.antigravity === true)
           list(data.jobs)
           setFailedDrafts(data.failedDrafts ?? [])
         }
@@ -520,6 +530,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
     }
     await post('film', {
       model,
+      ...(sdk ? { engine: 'antigravity' } : {}),
       imageTools: model === 'gemini-helium',
       script,
       background: bg,
@@ -548,19 +559,23 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
         <label>
           制作模型{' '}
           <select
-            value={model}
+            value={selection}
             disabled={!!busy || confirm}
             onChange={(e) => {
               setFailure(undefined)
               warn('')
-              selectModel(e.target.value as keyof typeof names)
+              selectModel(e.target.value as typeof selection)
             }}
           >
             {Object.entries(names).map(([id, name]) => (
               <option key={id} value={id}>{name}</option>
             ))}
+            {(sdkReady || sdk) && <option value="antigravity" disabled={!sdkReady}>{sdkName}</option>}
           </select>
         </label>
+        {sdk && <p role="status">{sdkReady
+          ? 'Helium 按确认的剧本制作，可边做边看画面。试用期间中断不会自动重试或切换引擎。'
+          : '试用引擎暂不可用，已保留输入。'}</p>}
         {!confirm ? (
           <>
             <div className="st-tabs">
@@ -728,7 +743,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
               </label>
             </div>
             {seconds > 0 && !tooLong && estimate > 0 && (
-              <AnimationQuote seconds={seconds} imageTools={model === 'gemini-helium'} inspect={inspect} change={toggle} />
+              <AnimationQuote seconds={seconds} imageTools={model === 'gemini-helium'} sdk={sdk} inspect={inspect} change={toggle} />
             )}
             {unknownMention(script, lib.active) && <p role="alert">请检查未绑定的 @ 角色。</p>}
             <div className="st-tools">
@@ -784,7 +799,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
           <div className="an-quote" key={j.id}>
             <strong>{j.title}</strong>
             {j.model && (
-              <p>{names[j.model as keyof typeof names] ?? j.model} · 制作模型 {j.requestCount ?? 0} 次
+              <p>{j.engine === 'antigravity' ? sdkName : names[j.model as keyof typeof names] ?? j.model} · 制作模型 {j.requestCount ?? 0} 次
                 {!!j.imageCount && ' · 生图 ' + j.imageCount + ' 次'}
                 </p>
             )}

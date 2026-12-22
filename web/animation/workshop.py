@@ -698,13 +698,19 @@ def make_film(folder,body,key,status,notify):
         if not label:
             continue
         run_turn(folder,story,key,label,attempt,notify)
+    finish_film(folder,story,key,status,notify)
+
+
+def finish_film(folder,story,key,status,notify):
+    """Optional separate review after the original has passed validation."""
+    attempt=status.get("attempt",0)
     if not status.get("inspect"):
         notify("已完成",movie=True)
         return
     notify("原片可下载，准备一次自检",movie=True)
     try:
         # Use only timestamps from the accepted render, never prior failed takes.
-        latest=turns(folder)
+        latest=turns(folder) if story["pipeline"]==6 else []
         if latest:
             path=folder/(latest[-1].stem+".result.json")
             if path.is_file():
