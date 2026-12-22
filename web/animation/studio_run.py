@@ -34,6 +34,9 @@ def execute(work,command):
     script=work.parent/"execute.sh"
     script.write_text(command,encoding="utf8")
     args=["unshare","-mnfp","--kill-child","--","bash",str(HERE/"studio.sh"),str(work),"bash /run-film.sh"]
+    status=work.parent/"status.json"
+    if status.is_file() and read(status).get("pipeline")==6:
+        args.append("check-scenes")
     with subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL) as proc:
         # Drain all output, only return a limited tail. No untrusted process on the host.
         import threading

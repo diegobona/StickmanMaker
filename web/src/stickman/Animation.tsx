@@ -2,10 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import rates from '../../animation/workshop-rates.json' with { type: 'json' }
 import {
   animationCast,
+  animationRequest,
   animationSeconds,
   animationStyles,
+  animationTiming,
   ratios,
+  revisionCast,
+  revisionGoals,
 } from './animation.ts'
+import { maxSeconds, minSeconds } from './duration.ts'
 import { CharacterInput } from './CharacterInput.tsx'
 import { PortraitImage, useLibrary } from './RoleLibrary.tsx'
 import { RoleScript } from './RoleScript.tsx'
@@ -19,7 +24,7 @@ type Task = {
   stage: string
   model?: string
   pipeline?: number
-  workshop?: { turns: number; noWrite: number; failed: number; modelSeconds: number }
+  workshop?: { turns: number; noWrite: number; failed: number; modelSeconds: number; truncated?: number }
   requestCount?: number
   resumeMode?: 'local' | 'request' | 'assets' | 'workshop' | 'offline'
   imageCount?: number
@@ -155,6 +160,7 @@ function FilmStats({ job }: { job: Task }) {
           <div>
             自主制作 {job.workshop.turns} 轮 · 已结束的模型请求耗时 {elapsed(job.workshop.modelSeconds)}
             <br />执行成功但未更新文件 {job.workshop.noWrite} 轮 · 执行出错 {job.workshop.failed} 轮
+            {!!job.workshop.truncated && <div>输出超长 {job.workshop.truncated} 轮，未执行不完整的指令。费用已计入账单统计。</div>}
             <small>这里统计各步骤的执行结果。不同步骤可能各自出错，已解决的错误也计入历史。</small>
           </div>
         )}
@@ -168,6 +174,60 @@ function FilmStats({ job }: { job: Task }) {
     </>
   )
 }
+const presets = [30, 60, 90, 120]
+type DurationChoice = 'auto' | 'custom' | number
+
+function FilmLength({
+  target, estimate, detected, custom, choose, disabled, writing,
+}: {
+  target?: number
+  estimate: number
+  detected: boolean
+  custom?: string
+  choose: (choice: DurationChoice, input?: string) => void
+  disabled: boolean
+  writing: boolean
+}) {
+  const { seconds, invalid, tooLong, overrun } = animationTiming(estimate, target)
+  const mode = custom !== undefined ? 'custom' : target ?? 'auto'
+  return (
+    <fieldset className="an-length" disabled={disabled}>
+      <legend>视频时长</legend>
+      <div className="an-length-options">
+        {(['auto', ...presets, 'custom'] as const).map((value) => (
+          <button key={value} type="button" aria-pressed={mode === value} onClick={() => choose(value)}>
+            {value === 'auto' ? '自动' : value === 'custom' ? '自定义' : value + ' 秒'}
+          </button>
+        ))}
+      </div>
+      {custom !== undefined && (
+        <label>自定义时长
+          <input type="number" inputMode="numeric" min={minSeconds} max={maxSeconds} step={1}
+            value={custom} aria-invalid={invalid} placeholder="10–180"
+            onChange={(e) => choose('custom', e.target.value)} />秒
+        </label>
+      )}
+      <div aria-live="polite" className="an-length-info">
+        {invalid ? <span role="alert">请输入 {minSeconds}～{maxSeconds} 之间的整数秒数。</span>
+          : tooLong ? <span role="alert">当前剧本约 {estimate} 秒，超过 {maxSeconds} 秒上限，请先精简或拆分。</span>
+          : !seconds ? (writing ? '按内容自动安排，剧本完成后显示时长和积分。' : '输入文案后自动估算。')
+          : <>
+              <strong>{target ? '目标' : '预计成片'} {seconds} 秒 · 预计 {seconds} 积分</strong>
+              {detected && writing && <small>已从主题识别片长，可以直接调整。</small>}
+              {!!target && !!estimate && estimate !== target &&
+                <small>按当前剧本自然表演约 {estimate} 秒{overrun > 0 ? '，超出目标 ' + overrun + ' 秒' : ''}。</small>}
+            </>}
+      </div>
+      {!invalid && !tooLong && !!target && !!estimate && (overrun > Math.max(2, target * .1) || estimate < target * .65) && (
+        <div className="an-length-hint">
+          {overrun ? '节奏可能偏快，建议精简剧本。' : '可补充表演细节，避免过多留白。'}
+          <button type="button" onClick={() => choose(estimate)}>改用 {estimate} 秒</button>
+        </div>
+      )}
+    </fieldset>
+  )
+}
+
 export function AnimationQuote({
   seconds,
   imageTools,
@@ -187,24 +247,21 @@ export function AnimationQuote({
         <strong>视觉自检</strong>　可选 · {imageTools ? '预算内预留 ' + yuan(quote.checkReserve) : '另预留 ¥0.75'}
       </label>
       <p>开启后最多额外请求一次，保留原片。{imageTools && '余额不足时跳过自检。'}</p>
-      <div aria-live="polite">
-        {seconds > 0 ? (
-          <>
-            约 {seconds} 秒 · {imageTools
-              ? '自主制作 · 目标 ' + yuan(quote.target) + '，上限 ' + yuan(quote.limit) + (inspect ? '（含自检）' : '')
-              : '原片 1 次模型请求 · 制作预算 ' + (inspect ? '¥2.75' : '¥2.00')}
-          </>
-        ) : (
-          '填写剧本后显示预计时长'
-        )}
-      </div>
-      <small>
-        {imageTools
-          ? 'Helium 按需分批制作，平均目标 ' + yuan(rates.targetFenPerSecond / 100) + '/秒，上限 ' + yuan(rates.limitFenPerSecond / 100) + '/秒。编剧、生图、制作、恢复和可选自检共用全片预算。'
-          : '制作累计预算 16 万 Token，包含恢复和自检。失败不自动重试，手动恢复最多一次。'}
-        请求前按用量预留，余额不足会暂停。
-        {!imageTools && '编剧另计。'}服务商实际扣费可能超过预留。
-      </small>
+      <details>
+        <summary>本地测试 · 接口预算</summary>
+        <div aria-live="polite">
+          成片 {seconds} 秒 · {imageTools
+            ? '自主制作 · 目标 ' + yuan(quote.target) + '，上限 ' + yuan(quote.limit) + (inspect ? '（含自检）' : '')
+            : '原片 1 次模型请求 · 制作预算 ' + (inspect ? '¥2.75' : '¥2.00')}
+        </div>
+        <small>
+          {imageTools
+            ? 'Helium 按需分批制作，平均目标 ' + yuan(rates.targetFenPerSecond / 100) + '/秒，上限 ' + yuan(rates.limitFenPerSecond / 100) + '/秒。编剧、生图、制作、恢复和可选自检共用全片预算。单轮输出超长时会在预算内自动分段续写，再次超长且没有新进展时暂停。'
+            : '制作累计预算 16 万 Token，包含恢复和自检。失败不自动重试，手动恢复最多一次。'}
+          请求前按用量预留，余额不足会暂停。
+          {!imageTools && '编剧另计。'}服务商实际扣费可能超过预留。
+        </small>
+      </details>
     </div>
   )
 }
@@ -236,7 +293,28 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
   const attempts = useRef(new Map<string, string>())
   const reviewed = useRef('')
   const draftId = useRef<string | undefined>(undefined)
-  const seconds = animationSeconds(script, lib.active)
+  const revisionIds = useRef<string[]>([])
+  const [undo, setUndo] = useState<{ script: string; map: StoryRoles; revision?: string }>()
+  const [notice, setNotice] = useState('')
+  const [choice, setChoice] = useState<DurationChoice>()
+  const [customSeconds, setCustomSeconds] = useState('')
+  const requested = topic && choice === undefined ? animationRequest(idea) : undefined
+  const selected = choice ?? requested ?? 'auto'
+  const target = selected === 'custom' ? Number(customSeconds) : selected === 'auto' ? undefined : selected
+  const writing = topic && !confirm
+  const estimate = writing ? 0 : animationSeconds(script, lib.active)
+  const goals = revisionGoals(estimate, target)
+  const { seconds, invalid, tooLong } = animationTiming(estimate, target)
+  const lengthPicker = (
+    <FilmLength target={target} estimate={estimate} detected={requested !== undefined}
+      disabled={!!busy} writing={writing}
+      custom={selected === 'custom' ? customSeconds : typeof selected === 'number' && !presets.includes(selected) ? String(selected) : undefined}
+      choose={(v, input) => {
+        if (v === 'custom') setCustomSeconds(input ?? String(target || estimate || ''))
+        setChoice(v)
+        warn('')
+      }} />
+  )
   const enabled = ready && lib.ready && !busy
   const api = '/api/stickman/animation/'
   const headers = { 'X-Account-Scope': scope }
@@ -321,6 +399,9 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
     return value
   }
   function reset() {
+    clearRevisions()
+    setChoice(undefined)
+    setCustomSeconds('')
     draftId.current = undefined
     reviewed.current = ''
     write('')
@@ -331,7 +412,14 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
     show(false)
     warn('')
   }
+  function clearRevisions() {
+    revisionIds.current = []
+    setUndo(undefined)
+    setNotice('')
+    setFailure(undefined)
+  }
   function review(draft: Draft) {
+    clearRevisions()
     draftId.current = draft.draftId
     const text = draft.script
     const roles = readStoryRoles(text, draft.roles, draft.uncertain, lib.active)
@@ -343,6 +431,44 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
     cast(roles)
     background(draft.background)
     show(true)
+  }
+  function revise(revision: 'shorten' | 'expand') {
+    const goal = goals[revision]
+    if (!enabled || !goal) return
+    void act(revision === 'shorten' ? '正在精简剧本…' : '正在扩充剧本…', async () => {
+      pick(undefined)
+      setFailure(undefined)
+      setNotice('')
+      const result: Draft | undefined = await post('draft', {
+        model, revision, script, background: bg, estimateSeconds: estimate,
+        targetSeconds: goal, roleInstructions, roles: map.groups.map((g) => g.name),
+      }).catch(() => {
+        throw Error('请保留当前剧本，改写结果暂未确认。未自动重试。原样重试会沿用原请求编号。')
+      })
+      if (!result) return
+      // A successful writer request still costs money if the user undoes it.
+      if (result.draftId) revisionIds.current.push(result.draftId)
+      const text = result.script
+      const next = animationSeconds(text, lib.active)
+      if (!next || text.length > fastScriptLimit || next > maxSeconds ||
+          (revision === 'shorten' ? next >= estimate : next <= estimate) ||
+          Math.abs(next - goal) >= Math.abs(estimate - goal)) {
+        setNotice('改写结果未更接近目标时长，已保留原稿。本次请求可能产生费用。')
+        return
+      }
+      const selectedIds = new Set(references(text, lib.active).map((r) => r.id))
+      if (unknownMention(text, lib.active) || references(script, lib.active).some((p) => !selectedIds.has(p.id))) {
+        setNotice('改写后的 @角色 与原稿不符，已保留原稿。本次请求可能产生费用。')
+        return
+      }
+      const fresh = readStoryRoles(text, result.roles, result.uncertain, lib.active)
+      const { roles, checkLooks } = revisionCast(script, map, text, fresh)
+      setUndo({ script, map, revision: result.draftId })
+      write(text)
+      cast(roles)
+      setNotice('剧本估时从 ' + estimate + ' 秒调整到约 ' + next + ' 秒。' +
+        (checkLooks ? '部分原句已改写，请核对这些位置的角色造型。' : ''))
+    })
   }
   function next() {
     if (!topic) {
@@ -356,6 +482,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
         const result = await post('draft', {
           model,
           idea,
+          targetSeconds: target ?? null,
           roleInstructions,
           roles: references(idea, lib.active).map((r) => r.name),
         })
@@ -400,6 +527,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
       seconds,
       inspect,
       draftId: draftId.current,
+      revisionIds: revisionIds.current,
     })
     setIdea('')
     reset()
@@ -440,6 +568,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
                   key={String(v)}
                   disabled={!!busy}
                   onClick={() => {
+                    if (topic !== v) setChoice(undefined)
                     setTopic(v)
                     setFailure(undefined)
                     warn('')
@@ -462,6 +591,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
               value={topic ? idea : script}
               onValue={topic ? (value) => { setIdea(value); setFailure(undefined); warn('') } : write}
             />
+            {lengthPicker}
             {topic && latest && (
               <div className="an-quote" role="alert">
                 <DraftReceipt record={latest} />
@@ -471,7 +601,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
             <button
               type="button"
               onClick={next}
-              disabled={!!busy || !(topic ? idea : script).trim() || (topic && !enabled)}
+              disabled={!!busy || invalid || !(topic ? idea : script).trim() || (topic && !enabled)}
             >
               {topic ? (latest ? '重新生成剧本' : '生成剧本') + ' · 1 次请求，另计费用' : '确认剧本与角色'}
             </button>
@@ -530,6 +660,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
             </label>
             <h2>剧本正文</h2>
             <RoleScript
+              key={undo?.revision ?? 'original'}
               editorId="animation-story"
               text={script}
               map={map}
@@ -538,9 +669,43 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
               onEdit={(t, m) => {
                 write(t)
                 cast(m)
+                setNotice('')
+                setFailure(undefined)
               }}
             />
             <p>在上方更换默认形象，在正文点角色只换这一次。未选形象由 AI 设计。</p>
+            {lengthPicker}
+            <div className="an-rewrite">
+              {goals.shorten && (
+                <button type="button" disabled={!enabled} onClick={() => revise('shorten')}>
+                  AI 精简至约 {goals.shorten} 秒
+                </button>
+              )}
+              {goals.expand && (
+                <button type="button" disabled={!enabled} onClick={() => revise('expand')}>
+                  AI 扩充至约 {goals.expand} 秒
+                </button>
+              )}
+              {undo && (
+                <button type="button" onClick={() => {
+                  write(undo.script)
+                  cast(undo.map)
+                  pick(undefined)
+                  setUndo(undefined)
+                  setFailure(undefined)
+                  warn('')
+                  setNotice('已恢复改写前的剧本和角色。')
+                }}>撤销改写</button>
+              )}
+              {(goals.shorten || goals.expand) &&
+                <small>每次改写发起 1 次编剧请求，按用量计费。撤销不退费。</small>}
+              {!!estimate && target === estimate && <small>剧本已符合目标时长。切换到「自动」可精简或扩充。</small>}
+              {(notice || busy.includes('剧本')) && <div role="status">{notice || busy}</div>}
+              {latest && <div role="alert">
+                <DraftReceipt record={latest} />
+                <small>已保留当前剧本，未自动重试。</small>
+              </div>}
+            </div>
             <div className="st-settings">
               <label>
                 视频风格{' '}
@@ -559,7 +724,9 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
                 </select>
               </label>
             </div>
-            <AnimationQuote seconds={seconds} imageTools={model === 'gemini-helium'} inspect={inspect} change={toggle} />
+            {seconds > 0 && !tooLong && estimate > 0 && (
+              <AnimationQuote seconds={seconds} imageTools={model === 'gemini-helium'} inspect={inspect} change={toggle} />
+            )}
             {unknownMention(script, lib.active) && <p role="alert">请检查未绑定的 @ 角色。</p>}
             <div className="st-tools">
               <button
@@ -567,6 +734,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
                 onClick={() => {
                   pick(undefined)
                   reviewed.current = script
+                  setFailure(undefined)
                   show(false)
                   toggle(false)
                 }}
@@ -575,20 +743,21 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
               </button>
               <button
                 type="button"
-                disabled={!enabled || !seconds || unknownMention(script, lib.active)}
+                disabled={!enabled || !seconds || !estimate || tooLong || unknownMention(script, lib.active)}
                 onClick={() => void act('提交中…', submit)}
               >
-                生成视频{inspect ? '并自检' : ''}
+                生成视频{inspect ? '并自检' : ''}{!!seconds && !!estimate && !tooLong && ' · ' + seconds + ' 积分'}
               </button>
             </div>
+            <small>每秒 1 积分。本地测试只预览积分，不实际扣除。模型接口按实际用量计费。</small>
           </fieldset>
         )}
         {ready ? (
-          <p>已启用付费接口。点击生成时才会调用，实际费用见本地动画作品。</p>
+          <p>已启用付费接口。点击生成、改写或付费恢复时才会调用，实际费用见本地动画作品。</p>
         ) : (
           <p>本地制作服务未启用。可用「文案生成」预览设置与费用，不会调用付费接口。</p>
         )}
-        {busy && <p role="status">{busy}</p>}
+        {busy && !busy.includes('剧本') && <p role="status">{busy}</p>}
         {issue && <p role="alert">{issue}</p>}
         {previous.length > 0 && (
           <details>

@@ -125,6 +125,10 @@ def collect(stream, info, checkpoint):
     finally:
         checkpoint(snapshot())
     result=snapshot()
+    # Some relays buffer tool arguments and emit zero bytes when a turn is
+    # too long. A clean length stop is distinct from an unexplained empty reply.
+    if info.get("finish")=="length":
+        raise ReplyError("output_limit")
     if not actions and not (result["content"] or "").strip():
         raise ReplyError("empty_response")
     if info.get("finish") not in ("tool_calls","stop"):
@@ -138,6 +142,9 @@ def collect(stream, info, checkpoint):
 def workshop_tools(images):
     shell = tool("shell",TOOLS[0]["function"]["description"].replace(
         "一次提交全部制作和执行命令，","可分次读写、追加、测试、渲染，单次"),"command")
+    shell["function"]["parameters"]["properties"]["command"]["description"]=(
+        "一次只交付一个可独立保存的小单元，完成后立即结束本次命令。"
+        "大文件分批追加，跨轮保留。不要把多个模块或整片程序打包到一次调用。")
     tools=[shell]
     if images:
         tools.append({**artwork.TOOL,"function":{**artwork.TOOL["function"],

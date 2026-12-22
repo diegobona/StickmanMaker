@@ -105,7 +105,7 @@ export async function stickmanHttp(request: Request, env: Env) {
       const signed = ['animation-v1',stamp,owner,path,id,body].join('\n')
       const signature = hex(await mac(bytes(key),signed))
       try {
-        const result = await fetch('http://127.0.0.1:53150/'+path,{
+        const result = await fetch('http://127.0.0.1:19350/'+path,{
           method:request.method, body:post?body:undefined, redirect:'error',
           headers:{'x-owner':owner,'x-stamp':stamp,'x-signature':signature,'idempotency-key':id},
         })

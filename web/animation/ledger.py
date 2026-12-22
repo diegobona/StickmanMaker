@@ -91,11 +91,15 @@ def group(label):
     return "check" if label.startswith(("qc", "decision", "edit_")) else "base"
 
 
+def writer_ids(job):
+    # Single-draft jobs created before script revisions are still recoverable.
+    return job.get("draftIds") or ([job["draftId"]] if job.get("draftId") else [])
+
+
 def summary(folder, job):
     # Each writer request may be attributed to at most one submitted film.
     places = [folder]
-    if job.get("draftId"):
-        places.append(folder.parent/job["draftId"])
+    places.extend(folder.parent/key for key in writer_ids(job))
     amounts = dict(draft=0, base=0, check=0, images=0)
     pending = missing = refunded = 0
     extra = 0

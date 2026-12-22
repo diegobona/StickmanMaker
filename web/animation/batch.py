@@ -12,6 +12,7 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 import artwork
+import visual_guard
 from ledger import MODEL, HELIUM, read, input_allowance, usage
 from runner import prepare, save
 from studio_api import complete
@@ -200,10 +201,12 @@ def illustrations(folder, story, key, values, attempt, notify):
 
 
 def validate_movie(path, story):
+    workshop = story.get("pipeline")==6
+    video = visual_guard.decode_args(story["seconds"]) if workshop else ["-map","0:v:0"]
     probe = subprocess.run([
-        "ffmpeg","-hide_banner","-v","info","-xerror","-f","mov","-i",str(path),
-        "-map","0:v:0","-map","0:a:0","-f","null","-"
-    ],stderr=subprocess.PIPE,timeout=120)
+        "ffmpeg","-nostdin","-hide_banner","-v","info","-xerror","-f","mov","-i",str(path),
+        *video,"-map","0:a:0","-f","null","-"
+    ],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=120)
     log = probe.stderr.decode(errors="replace")
     length = re.search(r"Duration: (\d+):(\d+):([\d.]+)", log)
     size = re.search(r"Video: [^\n]*? (\d+)x(\d+)[ ,\[]", log)
@@ -216,7 +219,7 @@ def validate_movie(path, story):
     x,y = story["size"]
     if abs((w/h)/(x/y)-1) > .01:
         raise ValueError(f"实际尺寸 {w}×{h}，比例不符")
-    if story.get("pipeline")==6:
+    if workshop:
         # Overall duration alone can hide a prematurely terminated video track.
         binary=Path.home()/".local/share/stickman-local-5194/bin/ffprobe"
         metadata=subprocess.run([str(binary),"-v","error","-f","mov","-show_entries",
@@ -228,6 +231,7 @@ def validate_movie(path, story):
             duration=float(track.get("duration",0))
             if not math.isfinite(duration) or abs(duration-story["seconds"])>.25:
                 raise ValueError(f"{kind} 轨时长不符，实际 {duration} 秒")
+        visual_guard.validate(probe.stdout,story["seconds"])
 
 
 def finish_messages(folder,story):

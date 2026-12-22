@@ -20,6 +20,77 @@
   margin: 0;
   min-width: 0;
 }
+.sm .an-length {
+  min-width: 0;
+  border: 0;
+  margin: 18px 0;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+.sm .an-length legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-weight: 650;
+}
+.sm .an-length-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+  gap: 6px;
+}
+.sm .an-length button {
+  background: var(--a7s-surface);
+  color: var(--a7s-ink);
+  border: 1px solid var(--a7s-hairline);
+  padding: 8px 4px;
+  font-size: 15px;
+}
+.sm .an-length [aria-pressed=true], .sm .an-length-hint button {
+  background: var(--a7s-seal-soft);
+  color: var(--a7s-seal);
+  border-color: currentColor;
+  font-weight: 650;
+}
+.sm .an-length input {
+  margin: 10px 6px 0;
+  max-width: 98px;
+  font: inherit;
+  padding: 6px;
+  border: 1px solid var(--a7s-hairline);
+  border-radius: 6px;
+}
+.sm .an-length-info, .sm .an-length-hint {
+  margin-top: 10px;
+  line-height: 1.6;
+}
+.sm .an-length-info strong, .sm .an-length-info [role=alert] {
+  color: var(--a7s-seal);
+}
+.sm .an-length-info small {
+  display: block;
+  color: var(--a7s-ink-muted);
+}
+.sm .an-length-hint button {
+  margin-left: 6px;
+  padding: 4px 10px;
+}
+.sm .an-rewrite {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.sm .an-rewrite button {
+  background: var(--a7s-seal-soft);
+  color: var(--a7s-seal);
+  padding: 8px 12px;
+}
+.sm .an-rewrite > :is(small, div) {
+  flex-basis: 100%;
+  line-height: 1.5;
+}
+.sm .an-rewrite small {
+  color: var(--a7s-ink-muted);
+}
 .sm .an-picks {
   display: flex;
   flex-wrap: wrap;

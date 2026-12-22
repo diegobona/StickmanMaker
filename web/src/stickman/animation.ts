@@ -1,8 +1,7 @@
-import { estimateSpeech, hanCount } from './delivery.ts'
-import { estimateDuration } from './duration.ts'
-import { parseScript } from './script.ts'
+import { maxSeconds, minSeconds, requestedSeconds, validDuration } from './duration.ts'
+import { hanCount, readLabel, speakerName } from './script.ts'
 import { type Catalog, replaceReferences } from './identities.ts'
-import type { StoryRoles } from './storyRoles.ts'
+import { retainPicks, type StoryRoles } from './storyRoles.ts'
 
 export const animationStyles = ['彩色手绘火柴人', '极简黑白火柴人', '粉笔黑板火柴人']
 export const ratios = ['9:16', '16:9', '1:1']
@@ -15,20 +14,119 @@ export function estimateAnimationCost(seconds: number, inspect = false) {
   return { base, extra, total: base + (inspect ? extra : 0) }
 }
 
+export function animationRequest(idea: string) {
+  // Recognize a film length in the brief, never scan the submitted script.
+  const text = idea.normalize('NFKC')
+    .replace(/(?:视频|动画|片长|时长|全片)?\s*(?:不超过|控制在|限定在|长度为)\s*/g, '片长')
+    .replace(/(?:^|[，,。！!：:])\s*[\d一二三四五六七八九十两]+\s*(?:秒钟?|分钟?)(?=后|前|过去|倒计时|内发生)/gu, ' ')
+  return requestedSeconds(text)
+}
+
+function voiceSeconds(text: string) {
+  // Keep fractional turns until the end. Count both languages in mixed lines.
+  const words = text.match(/[a-z]+(?:['’][a-z]+)?/gi) ?? []
+  const syllables = words.reduce((n, w) => n + Math.max(1, w.replace(/e$/i, '').match(/[aeiouy]+/gi)?.length ?? 0), 0)
+  return hanCount(text) * .23 + syllables * .245 + words.length * .065 +
+    (text.match(/\d/g)?.length ?? 0) * .22 + (text.match(/[.!?。！？]+/g)?.length ?? 0) * .23 +
+    (text.match(/[,，;；:：、]/g)?.length ?? 0) * .11 + (text.match(/…+/g)?.length ?? 0) * .45
+}
+
+function actionSeconds(text: string, pause: boolean) {
+  const duration = text.match(/(?:停顿|停留|静默|沉默|定格|持续|等待|保持|pause|hold|wait|^)\s*(\d{1,4}(?:\.\d+)?)\s*(?:秒|s(?:ec(?:onds?)?)?\b)/i)
+  if (duration) return Number(duration[1])
+  if (pause) return requestedSeconds(text) ?? 1
+  return Math.max(2, hanCount(text) / 8 + (text.match(/[a-z]+/gi)?.length ?? 0) / 4)
+}
+
+// A visual may share the previous or next spoken beat, never both. Silence
+// and sequential actions keep their own time. Background and actor tags are metadata.
 export function animationSeconds(text: string, custom: Catalog) {
   if (!text.trim()) return 0
-  try {
-    const p = parseScript(text, true, undefined, custom, true)
-    return estimateDuration(
-      estimateSpeech(p.speechText),
-      p.actionUnits,
-      p.cues.filter((c) => c.role === 'silent').length,
-      p.zh,
-    )
-  } catch {
-    const plain = replaceReferences(text, () => '', custom)
-    return estimateDuration(estimateSpeech(plain), 0, 0, !!hanCount(plain))
+  let total = 0, speech = 0, visual = 0, speaker = ''
+  function finish() {
+    total += Math.max(speech, visual)
+    speech = visual = 0
   }
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line || /^(?:scene\s*\d+|第[一二三四五六七八九十\d]+幕|场景\s*\d+)\s*[:：]?$/i.test(line)) {
+      finish()
+      speaker = ''
+      continue
+    }
+    const tag = readLabel(line)
+    const label = tag?.name ?? ''
+    const pause = /^(?:静默|停顿|停留|silent|pause)$/.test(label)
+    const action = tag?.role === 'silent' || pause || /^(?:同步动作|独立动作|visual)$/.test(label)
+    const labeled = tag && (action || tag.role || /^[@＠]/.test(label) || speakerName(tag.literal))
+    const body = replaceReferences(labeled ? tag.value : line, () => '', custom).trim()
+    if (action || (!body && /^[@＠]/.test(line))) {
+      const duration = actionSeconds(body, pause)
+      const simultaneous = /^(?:画面|同步动作|visual)$/.test(label) ||
+        /^(?:同时|同步|说话时|旁白时|meanwhile\b|while\b)/i.test(body)
+      if (pause || !simultaneous) {
+        finish()
+        total += duration
+        speaker = ''
+      } else {
+        visual += duration
+      }
+    } else if (body) {
+      if (speech) finish()
+      const who = labeled && tag.role !== 'narrator' ? label : 'narrator'
+      if (speaker && speaker !== who) total += .28
+      speaker = who
+      speech = Math.max(.45, voiceSeconds(body))
+    }
+  }
+  finish()
+  // Keep the raw overrun visible instead of silently billing a clipped script.
+  return Math.max(minSeconds, Math.ceil(total + .55))
+}
+
+export function animationTiming(estimate: number, target?: number) {
+  const invalid = target !== undefined && !validDuration(target)
+  const tooLong = estimate > maxSeconds
+  const seconds = invalid || tooLong ? 0 : (target ?? estimate)
+  return { invalid, tooLong, seconds, overrun: target && !invalid ? Math.max(0, estimate - target) : 0 }
+}
+
+export function revisionGoals(estimate: number, target?: number) {
+  if (!estimate || (target !== undefined && !validDuration(target))) return {}
+  const shorter = target ?? (estimate > maxSeconds ? maxSeconds : Math.max(minSeconds, Math.round(estimate * .75)))
+  const longer = target ?? Math.min(maxSeconds, Math.round(estimate * 1.25))
+  return {
+    shorten: shorter < estimate ? shorter : undefined,
+    expand: longer > estimate ? longer : undefined,
+  }
+}
+
+// A rewrite changes offsets. Carry global selections by identity, and local
+// overrides only when their original line can be located unambiguously.
+export function revisionCast(before: string, old: StoryRoles, after: string, fresh: StoryRoles) {
+  const groups = fresh.groups.map((g) => {
+    const matches = old.groups.filter((v) => v.name === g.name && v.pick)
+    return matches.length === 1 && fresh.groups.filter((v) => v.name === g.name).length === 1
+      ? matches[0] : g
+  })
+  for (const g of old.groups)
+    if (g.pick && !groups.some((v) => v.name === g.name && v.pick === g.pick)) groups.push(g)
+  const hits = []
+  let checkLooks = false
+  for (const h of old.hits) {
+    if (!h.look && !h.added) continue
+    const start = before.lastIndexOf('\n', h.start - 1) + 1
+    const line = before.slice(start).split('\n', 1)[0]
+    const key = '\n' + line + '\n'
+    const text = '\n' + after + '\n'
+    const pos = text.indexOf(key)
+    if (pos < 0 || pos !== text.lastIndexOf(key) || before.indexOf(line) !== before.lastIndexOf(line)) {
+      checkLooks = true
+      continue
+    }
+    hits.push({ ...h, start: pos + h.start - start, end: pos + h.end - start })
+  }
+  return { roles: retainPicks({ ...fresh, groups }, { groups: old.groups, hits }), checkLooks }
 }
 
 // Keep local costumes separate from a character's identity. Never read image names.

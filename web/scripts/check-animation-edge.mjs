@@ -1,10 +1,47 @@
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
 import catalog from '../renderer/story/cast.json' with { type: 'json' }
-import { estimateAnimationCost } from '../src/stickman/animation.ts'
+import { animationRequest, animationSeconds, animationTiming, estimateAnimationCost, revisionGoals, revisionCast } from '../src/stickman/animation.ts'
+assert.equal(revisionGoals(200).shorten,180)
+assert.equal(revisionGoals(10).shorten,undefined)
+assert.equal(revisionGoals(25,45).expand,45)
+assert.deepEqual(revisionGoals(50,181),{})
+const before = {groups:[{name:'A',pick:'p'}],hits:[{start:2,end:3,group:0,look:'other'}]}
+const moved = revisionCast('x\nA: hi',before,'long\nA: hi',{groups:[{name:'A'}],hits:[]})
+assert.equal(moved.roles.hits[0].start,5)
+assert.equal(moved.roles.hits[0].look,'other')
+assert.equal(moved.roles.groups[0].pick,'p')
+assert.ok(revisionCast('x\nA: hi',before,'A: hey',{groups:[],hits:[]}).checkLooks)
 assert.equal(estimateAnimationCost(36).total.toFixed(2), '2.29')
 assert.equal(estimateAnimationCost(36, true).total.toFixed(2), '4.06')
 assert.equal(estimateAnimationCost(60).extra.toFixed(2), '2.95')
+for (const [idea, seconds] of [
+  ['讲讲小摊的故事，控制在 30 秒内', 30], ['做一条一分钟半的短片', 90],
+  ['制作一条60秒的科普视频',60], ['A 45-second animation',45],
+  ['路人等了 60 秒才上车',undefined], ['30秒后灯亮了',undefined],
+  ['10秒倒计时，做成90秒短片',90],['片长 4 分钟',240],
+]) assert.equal(animationRequest(idea),seconds,idea)
+const estimate = s => animationSeconds(s, [])
+const spoken = '旁白：'+'让我们一起去远方。'.repeat(9)
+const baseline = estimate(spoken)
+assert.ok(baseline>10)
+assert.equal(estimate(spoken+'\n画面：风吹过窗帘。'), baseline)
+assert.equal(estimate(spoken+'\n动作：同时推门。'), baseline)
+assert.equal(estimate('画面：她推门。\n'+spoken), baseline)
+assert.equal(estimate(spoken+'\n动作：风吹过窗帘。'), baseline+2)
+assert.equal(estimate(spoken+'\n静默：3秒'), baseline+3)
+assert.equal(estimate(spoken+'\n停顿：两秒'), baseline+2)
+assert.equal(estimate(spoken.replace('让我们','让我们@小美')),baseline)
+assert.ok(estimate(spoken+' Welcome to the station!')>baseline)
+assert.equal(estimate(''),0)
+assert.equal(estimate('嗨'),10)
+assert.ok(estimate('旁白：'+'来'.repeat(900))>180)
+assert.equal(animationTiming(83,60).overrun,23)
+assert.equal(animationTiming(83,60).seconds,60)
+for(const n of [0,9,181,30.5,NaN])assert.equal(animationTiming(30,n).seconds,0)
+for(const n of [10,30,60,90,120,180])assert.equal(animationTiming(30,n).seconds,n)
+assert.equal(animationTiming(190,120).seconds,0)
+console.log('Timing: requests, speech, parallel and independent actions, pauses and limits OK')
 
 const isolated = process.argv.includes('--offline')
 const server = isolated && await (await import('vite')).createServer({
@@ -39,6 +76,9 @@ const payloads = [],
   errors = []
 const resumes = []
 const draftKeys = []
+const drafts = []
+const revisions = []
+let rewriteOutput
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 910 }, serviceWorkers: 'block' })
   page.setDefaultTimeout(10000)
@@ -51,7 +91,16 @@ try {
     if (reads[u.pathname]) return route.fulfill({ json: reads[u.pathname] })
     if (u.pathname === '/api/stickman/animation/draft') {
       const id = req.headers()['idempotency-key']
+      const body = req.postDataJSON()
+      if (body.revision) {
+        revisions.push({id,body})
+        if (!rewriteOutput) return route.fulfill({status:422,json:{failedDraft:{
+          id,model:body.model,started:Date.now()/1000,reason:'format',billing:'pending',
+        }}})
+        return route.fulfill({json:{draftId:id,script:rewriteOutput,background:'ignored',roles:[],uncertain:[]}})
+      }
       draftKeys.push(id)
+      drafts.push(req.postDataJSON())
       if (draftKeys.length === 1) return route.abort()
       if (draftKeys.length === 2) {
         const failedDraft = {id, model:'gemini-helium', started:Date.now()/1000,
@@ -80,18 +129,45 @@ try {
   for (const name of ['自由创作', '角色库', '我的作品', '分步创作', 'AI 动画']) await button(name).click()
   await button('文案生成').click()
   const story = '旁白：风停了，街灯刚刚亮起。\n动作：@小明 敲了敲窗户。\n@小明：你听到声音了吗？'
+  const length = page.locator('.an-length')
+  const info = length.locator('.an-length-info')
+  const timing = name => length.getByRole('button',{name,exact:true})
+  const custom = length.getByRole('spinbutton')
+  await page.locator('#animation-input').fill(story)
+  assert.match(await info.innerText(),/预计成片 10 秒 · 预计 10 积分/)
+  await timing('自定义').click()
+  for(const s of ['','9','181','13.5']) {
+    await custom.fill(s)
+    assert.ok(await button('确认剧本与角色').isDisabled())
+  }
+  await custom.fill('46')
+  assert.match(await info.innerText(),/46 秒 · 预计 46 积分/)
+  await timing('自动').click()
   const check = page.locator('.an-quote input')
   for (const enabled of [true, false]) {
     const model = enabled ? 'gemini-helium' : 'claude-opus-5-5'
     await page.getByLabel('制作模型').selectOption(model)
     await page.locator('#animation-input').fill(story)
     await button('确认剧本与角色').click()
+    if (enabled) {
+      rewriteOutput = story + '\n静默：5秒'
+      await button('AI 扩充至约 13 秒').click()
+      await button('撤销改写').waitFor()
+      assert.equal(revisions[0].body.script,story)
+      assert.equal(revisions[0].body.revision,'expand')
+      assert.equal(revisions[0].body.targetSeconds,13)
+      assert.deepEqual(revisions[0].body.roles,['小明'])
+      await button('生成视频 · '+estimate(rewriteOutput)+' 积分').waitFor()
+      await button('撤销改写').click()
+      await button('生成视频 · 10 积分').waitFor()
+    }
+    await page.getByText('本地测试 · 接口预算',{exact:true}).click()
     assert.equal(await check.isChecked(), false)
     assert.match(await page.locator('.an-quote').innerText(), /预留 ¥\d+\.\d\d/)
     const initial = await page.locator('.an-quote [aria-live]').innerText()
     assert.equal((await page.locator('.an-quote').innerText()).includes('按需分批制作'), model === 'gemini-helium')
     if (enabled) {
-      const seconds = Number(initial.match(/约 (\d+) 秒/)[1])
+      const seconds = Number(initial.match(/成片 (\d+) 秒/)[1])
       assert.ok(initial.includes('目标 ¥' + (seconds * .03).toFixed(2) + '，上限 ¥' + (seconds * .05).toFixed(2)))
       await check.check()
       assert.notEqual(await page.locator('.an-quote [aria-live]').innerText(), initial)
@@ -102,13 +178,15 @@ try {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
       await page.setViewportSize({ width: 1280, height: 910 })
     }
-    await button(enabled ? '生成视频并自检' : '生成视频').click()
+    await button(enabled ? '生成视频并自检 · 10 积分' : '生成视频 · 10 积分').click()
     await page.locator('#animation-input').waitFor()
     assert.equal(payloads.at(-1).inspect, enabled)
     assert.equal(payloads.at(-1).model, model)
     assert.equal(payloads.at(-1).imageTools, model === 'gemini-helium')
     assert.equal(payloads.at(-1).images[0].id, 'xiaoming')
     assert.equal(payloads.at(-1).script, story)
+    assert.equal(payloads.at(-1).seconds,10)
+    assert.deepEqual(payloads.at(-1).revisionIds,enabled ? [revisions[0].id] : [])
   }
   const previous = {id: crypto.randomUUID(), title:'离线中断', attempt: 1,
     remaining:'场景', stage:'场景响应中断', recoverable:true}
@@ -129,22 +207,80 @@ try {
   await button('主题生成').click()
   await page.getByLabel('制作模型').selectOption('gemini-helium')
   const input = page.locator('#animation-input')
+  await input.fill('倒计时 15 秒后开门，时长 90 秒')
+  assert.equal(await timing('90 秒').getAttribute('aria-pressed'),'true')
+  await timing('自动').click()
+  assert.equal(await timing('自动').getAttribute('aria-pressed'),'true')
   await input.fill('离线编剧用例')
   const generate = button('生成剧本 · 1 次请求，另计费用')
   await generate.click()
   await page.getByText(/编剧结果暂未确认/).waitFor()
   assert.equal(draftKeys.length,1)
+  assert.equal(drafts[0].targetSeconds,null)
   await generate.click()
   await page.getByText(/模型在推理时用完/).waitFor()
   await page.getByText(/耗时 12.3 秒 · 实际费用 ¥0.03815/).waitFor()
   assert.equal(await input.inputValue(),'离线编剧用例')
   assert.equal(draftKeys.length,2)
   assert.equal(draftKeys[0],draftKeys[1])
+  await timing('60 秒').click()
   await button('重新生成剧本 · 1 次请求，另计费用').click()
   await page.getByRole('heading',{name:'剧本正文'}).waitFor()
   assert.equal(draftKeys.length,3)
   assert.notEqual(draftKeys[2],draftKeys[1])
-  await button('返回').click()
+  assert.equal(drafts[2].targetSeconds,60)
+  assert.match(await info.innerText(),/目标 60 秒 · 预计 60 积分/)
+  const editor = page.locator('#animation-story')
+  async function edit(text) {
+    await editor.click()
+    await page.keyboard.press('Control+a')
+    await page.keyboard.insertText(text)
+  }
+  await edit('旁白：'+'星'.repeat(900))
+  await length.getByText(/超过 180 秒上限/).waitFor()
+  assert.ok(await button('生成视频').isDisabled())
+  await page.getByLabel('故事背景').fill('新背景')
+  rewriteOutput = '旁白：日出。\n静默：58秒'
+  await button('AI 精简至约 60 秒').click()
+  await button('撤销改写').waitFor()
+  assert.equal(revisions[1].body.revision,'shorten')
+  assert.equal(revisions[1].body.targetSeconds,60)
+  assert.equal(revisions[1].body.script,'旁白：'+'星'.repeat(900))
+  assert.equal(revisions[1].body.background,'新背景')
+  assert.equal(await page.getByLabel('故事背景').inputValue(),'新背景')
+  await button('撤销改写').click()
+  await length.getByText(/超过 180 秒上限/).waitFor()
+  const longer = '旁白：'+'晴天适合出发。'.repeat(55)
+  const natural = estimate(longer)
+  await edit(longer)
+  await timing('改用 '+natural+' 秒').waitFor()
+  assert.match(await info.innerText(),/60 积分/)
+  await timing('改用 '+natural+' 秒').click()
+  assert.ok(await button('生成视频 · '+natural+' 积分').isEnabled())
+  await timing('自动').click()
+  await edit(spoken)
+  await button('生成视频 · '+baseline+' 积分').waitFor()
+  await timing('自定义').click()
+  await custom.fill('46')
+  rewriteOutput = undefined
+  await button('AI 扩充至约 46 秒').click()
+  await page.getByText('已保留当前剧本，未自动重试。').waitFor()
+  assert.equal(revisions.length,3)
+  assert.equal(revisions[2].body.script,spoken)
+  rewriteOutput = '旁白：过短。'
+  await button('AI 扩充至约 46 秒').click()
+  await page.getByText(/改写结果未更接近目标时长/).waitFor()
+  assert.equal(revisions.length,4)
+  await button('生成视频 · 46 积分').click()
+  await input.waitFor()
+  assert.equal(payloads.at(-1).seconds,46)
+  assert.equal(payloads.at(-1).script,spoken)
+  assert.equal(payloads.at(-1).draftId,draftKeys[2])
+  assert.deepEqual(payloads.at(-1).revisionIds,[revisions[1].id,revisions[3].id])
+  console.log('Edge: revision targets, automatic and fixed, rollback, failure, attribution OK')
+  assert.equal(drafts.length,3)
+  assert.equal(await timing('自动').getAttribute('aria-pressed'),'true')
+  console.log('Edge: auto detection, custom duration, real-time estimates, overrun and credit preview OK')
   console.log('Edge: lost reply reuses key, confirmed failure + bill, explicit retry OK')
   await button('角色库').click()
   reads['/api/stickman/animation/jobs'].enabled=false
@@ -154,7 +290,7 @@ try {
   await button('本地恢复（免费）').waitFor({state:'hidden'})
   assert.deepEqual(resumes.at(-1),{id:previous.id,attempt:1,offlineOnly:true})
   assert.deepEqual(errors, [])
-  assert.equal(payloads.length, 2)
+  assert.equal(payloads.length, 3)
   console.log('Edge: five tabs, mobile, quote, opt-in + reset, scoped film payloads OK')
 } finally {
   await browser.close()

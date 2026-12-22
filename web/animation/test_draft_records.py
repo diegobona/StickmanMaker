@@ -15,6 +15,7 @@ import draft_records
 import ledger
 import local
 import runner
+import workshop
 
 
 class Stream(io.BytesIO):
@@ -41,7 +42,7 @@ class Writer(unittest.TestCase):
 
     def request(self, key, path="draft"):
         handler = object.__new__(local.Handler)
-        raw = json.dumps(self.body).encode() if path=="draft" else b""
+        raw = json.dumps(self.body).encode() if path in ("draft","film") else b""
         stamp = str(int(time.time()*1000))
         secret = hmac.digest(local.KEY,b"animation-local-v1","sha256").hex().encode()
         header = f"animation-v1\n{stamp}\ntester\n{path}\n{key}\n".encode()
@@ -53,6 +54,67 @@ class Writer(unittest.TestCase):
         handler.command = "POST" if raw else "GET"
         handler.reply = lambda status, data: (status,data)
         return handler.handle_task()
+
+    def test_duration_in_single_draft_request(self):
+        for value in (0, True, 10.5, "30", 181):
+            self.body["targetSeconds"]=value
+            self.assertEqual(self.request(str(uuid.uuid4()))[0],400)
+        self.send.assert_not_called()
+        for seconds in (None, 10, 60, 91, 180):
+            self.body["targetSeconds"]=seconds
+            self.send.side_effect=[Stream(json.dumps(dict(script="ok",background="")),"stop",1)]
+            self.assertEqual(self.request(str(uuid.uuid4()))[0],200)
+            prompt=json.loads(self.send.call_args.args[0].data)["messages"][0]["content"]
+            self.assertIn("按内容自然规划" if seconds is None else f"目标成片 {seconds} 秒",prompt)
+            self.assertIn("与台词共用时间",prompt)
+            self.assertIn("独立表演",prompt)
+        self.assertEqual(self.send.call_count,5)
+
+    def test_revisions_follow_current_script_and_bill_once(self):
+        self.body.pop("idea")
+        self.body.update(script="旁白：雨停了。", background="清晨", roles=["路人"])
+        ids=[]
+        for mode,seconds,script in [("expand",45,"旁白：我看见天空放晴了。"),("shorten",20,"旁白：放晴了。")]:
+            self.body.update(revision=mode,targetSeconds=seconds,estimateSeconds=30)
+            key=str(uuid.uuid4())
+            ids.append(key)
+            stream=Stream(json.dumps(dict(script=script,background="changed")),"stop",1)
+            stream.headers={**stream.headers,"x-oneapi-request-id":key}
+            self.send.side_effect=[stream]
+            status,result=self.request(key)
+            self.assertEqual(status,200)
+            self.assertEqual(result["background"],"清晨")
+            self.assertEqual(self.request(key),(status,result))
+            prompt=json.loads(self.send.call_args.args[0].data)["messages"][0]["content"]
+            self.assertIn(self.body["script"],prompt)
+            self.assertIn("扩充" if mode=="expand" else "精简",prompt)
+            self.assertIn(f"目标成片 {seconds} 秒",prompt)
+            self.body["script"]=script
+            (self.owner/key/"charges").mkdir()
+            runner.save(self.owner/key/"charges"/"writer.json",dict(request_id=key,cny=.012,state="settled"))
+        self.assertEqual(self.send.call_count,2)
+        self.body=dict(model=ledger.HELIUM,script=script,background="",ratio="9:16",style="彩色手绘火柴人",
+                       images=[],characters=[],seconds=20,draftId=ids[0],revisionIds=ids)
+        with patch.object(local.POOL,"submit"):
+            film=str(uuid.uuid4())
+            self.assertEqual(self.request(film,"film")[0],202)
+            job=ledger.read(self.owner/film/"status.json")
+            self.assertEqual(job["draftIds"],ids)
+            self.assertAlmostEqual(ledger.summary(self.owner/film,job)["draft"],.024)
+            self.assertAlmostEqual(workshop.settled(self.owner/film),.024)
+            other=str(uuid.uuid4())
+            self.assertEqual(self.request(other,"film")[0],202)
+            self.assertEqual(workshop.settled(self.owner/other),0)
+            self.body["revisionIds"]=[str(uuid.uuid4())]
+            self.assertEqual(self.request(str(uuid.uuid4()),"film")[0],400)
+
+    def test_invalid_revision_stops_before_request(self):
+        for bad in (dict(script=" "),dict(script="x"*2201),dict(background="x"*401),dict(revision="other"),
+                    dict(estimateSeconds=None),dict(targetSeconds=30),dict(targetSeconds=40),dict(targetSeconds=None)):
+            self.body.update(script="text",background="",revision="shorten",estimateSeconds=30,targetSeconds=20)
+            self.body.update(bad)
+            self.assertEqual(self.request(str(uuid.uuid4()))[0],400)
+        self.send.assert_not_called()
 
     def test_failed_receipt_replay_then_explicit_retry(self):
         key, retry = str(uuid.uuid4()), str(uuid.uuid4())

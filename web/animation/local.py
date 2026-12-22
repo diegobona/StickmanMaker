@@ -50,7 +50,7 @@ def send_film(folder, body, status):
                 status["blocked"]=True
             detail = str(error) if isinstance(error,batch.Pause) else "未收到完整制作结果或执行中断"
             save(folder/"failure.json", {"type":type(error).__name__})
-            notify(detail+"。已停止，未自动重试。")
+            notify(detail+("。未再发起请求。" if status.get("pipeline")==6 else "。已停止，未自动重试。"))
             return
         modules = error.modules if isinstance(error,ModuleError) else []
         save(folder/"failure.json", {"type":type(error).__name__, "modules":modules})
@@ -160,6 +160,9 @@ def report(path):
         if job["recoverable"]:
             job["resumeMode"]=recovery_mode(path.parent,job) or can_upgrade(path.parent,job) or None
             job["recoverable"]=bool(job["resumeMode"])
+            if (job["resumeMode"]=="workshop" and job.get("pipeline")==6
+                    and job["stage"].startswith("本轮输出被截断，未执行残缺指令")):
+                job["stage"]="上次模型输出超过单轮上限，已暂停。恢复时会从已保存的文件分段续写。"
     elif job["recoverable"]:
         data = json.loads((path.parent/"script.json").read_text())
         files = production.modules(data) if data.get("pipeline")==2 else FILES
@@ -269,12 +272,33 @@ class Handler(BaseHTTPRequestHandler):
             if type(body.get("imageTools",False)) is not bool or (body.get("imageTools") and model!=HELIUM):
                 return self.reply(400,{})
             validate(body)
-            draft_id=body.get("draftId")
-            if draft_id is not None and (not re.fullmatch(ID,draft_id) or
-                                         not (owner/draft_id/"draft.json").is_file()):
+            revisions=body.get("revisionIds",[])
+            if not isinstance(revisions,list):
                 return self.reply(400,{})
-        elif not 0<len(body["idea"].strip())<=500 or len(raw)>24000:
-            return self.reply(400,{})
+            draft_ids=([body["draftId"]] if body.get("draftId") is not None else [])+revisions
+            if any(not isinstance(key,str) or not re.fullmatch(ID,key) or
+                   not (owner/key/"draft.json").is_file() for key in draft_ids):
+                return self.reply(400,{})
+        else:
+            target=body.get("targetSeconds")
+            if (len(raw)>24000 or not isinstance(body.get("roleInstructions"),str)
+                    or not isinstance(body.get("roles"),list)
+                    or not all(isinstance(name,str) for name in body["roles"])
+                    or (target is not None and (type(target) is not int or not 10<=target<=180))):
+                return self.reply(400,{})
+            if "revision" in body:
+                source=body.get("script")
+                bg=body.get("background")
+                estimate=body.get("estimateSeconds")
+                mode=body["revision"]
+                if (mode not in ("shorten","expand") or target is None
+                        or not isinstance(source,str) or not source.strip() or len(source)>2200
+                        or not isinstance(bg,str) or len(bg)>400
+                        or type(estimate) is not int or estimate<10
+                        or (target>=estimate if mode=="shorten" else target<=estimate)):
+                    return self.reply(400,{})
+            elif not isinstance(body.get("idea"),str) or not 0<len(body["idea"].strip())<=500:
+                return self.reply(400,{})
         folder=owner/ident
         fingerprint=hashlib.sha256(path.encode()+raw).hexdigest()
         try:
@@ -301,17 +325,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200,result)
         status=dict(id=ident,model=model,pipeline=6 if model==HELIUM else 5,title=body["script"].strip().splitlines()[0][:36],stage="排队中",
                     submitted=time.time(), duration=body["seconds"], inspect=body.get("inspect",False))
-        if draft_id:
+        for draft_id in dict.fromkeys(draft_ids):
             try:
                 with (owner/draft_id/"attributed").open("x") as link:
                     link.write(ident)
                 source=json.loads((owner/draft_id/"draft.json").read_text())
-                status.update(draftId=draft_id, draftSeconds=source["draftSeconds"])
+                status.setdefault("draftIds",[]).append(draft_id)
+                status["draftSeconds"]=round(status.get("draftSeconds",0)+source["draftSeconds"],1)
             except FileExistsError:
                 pass
         save(folder/"status.json",status)
         POOL.submit(send_film,folder,body,status)
-        self.reply(202,{"id":ident})
+        return self.reply(202,{"id":ident})
 
     def do_GET(self):
         try:
@@ -334,7 +359,8 @@ if __name__=="__main__":
     if not all((HOME/f).exists() for f in ("c09/venv/bin/ffmpeg","bin/node","c09/node_modules",
             "c10/local-voice/model.onnx","c10/local-voice/voices.bin","m16/zh","c10/voice-deps","c10/speech-deps")):
         raise SystemExit("Missing local rendering dependencies")
-    server=ThreadingHTTPServer(("127.0.0.1",53150),Handler)
+    # Keep this below the Windows dynamic range reserved by Hyper-V/WSL.
+    server=ThreadingHTTPServer(("127.0.0.1",19350),Handler)
     for status in STORE.glob("*/*/status.json"):
         job=json.loads(status.read_text())
         if not job.get("finished") and "submitted" in job:

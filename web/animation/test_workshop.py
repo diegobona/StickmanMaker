@@ -14,8 +14,12 @@ import ledger
 import local
 from runner import save
 import workshop
+from visual_guard import StalledPicture
 from test_artwork import image_reply
 from test_studio import stream
+
+CUT=object()
+PARTIAL=object()
 
 
 class Workshop(unittest.TestCase):
@@ -61,8 +65,13 @@ class Workshop(unittest.TestCase):
     def connect(self,req,info):
         self.requests.append(json.loads(req.data))
         item=self.responses.pop(0)
-        if item is None:
+        if item is CUT:
             response=stream([dict(content="")],"length")
+        elif item is PARTIAL:
+            fn=dict(name="shell",arguments=json.dumps(dict(command="never_execute")))
+            response=stream([dict(tool_calls=[dict(id="call",index=0,function=fn)])],"length")
+        elif item is None:
+            response=stream([dict(content="")],"stop")
         else:
             args=dict(note="persisted contract")
             if isinstance(item,list):
@@ -86,10 +95,11 @@ class Workshop(unittest.TestCase):
 
     def resume(self,*items,migrate=False,reuse=False):
         self.responses.extend(items)
-        request=dict(id=self.folder.name,attempt=self.job.get("attempt",0),workshop=migrate,reuseOnly=reuse)
+        attempt=ledger.read(self.folder/"status.json").get("attempt",0)
+        request=dict(id=self.folder.name,attempt=attempt,workshop=migrate,reuseOnly=reuse)
         with patch.object(local.POOL,"submit") as submit:
-            local.resume(self.owner,request,"retry")
-            local.resume(self.owner,request,"retry")
+            local.resume(self.owner,request,f"retry-{attempt}")
+            local.resume(self.owner,request,f"retry-{attempt}")
             submit.assert_called_once()
             fn,*args=submit.call_args.args
             fn(*args)
@@ -116,18 +126,66 @@ class Workshop(unittest.TestCase):
         self.assertEqual(result["cost"]["cny"],.34)
         self.assertIn("image-02.png",str(self.requests[-1]))
 
-    def test_length_never_auto_retries(self):
+    def test_empty_without_length_never_auto_retries(self):
         result=self.send("saved",None)
-        self.assertIn("截断",result["stage"])
+        self.assertIn("未收到完整指令",result["stage"])
         self.assertEqual(len(self.requests),2)
         self.assertEqual(result["resumeMode"],"workshop")
         self.shell.assert_called_once()
         result=self.resume("deliver")
         self.assertTrue(result.get("movie"),result)
         self.assertEqual(len(self.requests),3)
-        self.assertIn("长度上限",str(self.requests[-1]))
         self.assertEqual(result["cost"]["extra"],.1)
         self.assertEqual((self.folder/"work/part").read_text(),"saved")
+
+    def test_confirmed_cut_continues_from_saved_progress(self):
+        result=self.send("saved",CUT,"small",PARTIAL,"deliver")
+        self.assertTrue(result["movie"],result)
+        self.assertEqual([a.args[1] for a in self.shell.call_args_list],["saved","small","deliver"])
+        self.assertEqual(result["workshop"]["truncated"],2)
+        self.assertEqual(result["cost"]["cny"],.5)
+        self.assertEqual(result["requestCount"],5)
+        self.assertIn("长度上限",str(self.requests[2]))
+        self.assertIn("最近完整执行结果",str(self.requests[2]))
+        self.assertIn("继续小批写入",str(self.requests[3]))
+        self.assertNotIn("never_execute",str(self.requests[-1]))
+        self.assertFalse((self.folder/"turn-04.json").exists())
+        self.assertFalse((self.folder/"turn-04.started").exists())
+        self.images.assert_not_called()
+
+    def test_repeat_cut_without_progress_pauses_even_after_read(self):
+        result=self.send("saved",CUT,"read",CUT)
+        self.assertEqual(len(self.requests),4)
+        self.assertEqual(result["resumeMode"],"workshop")
+        self.assertIn("分段续写仍被截断",result["stage"])
+        self.assertEqual(result["cost"]["cny"],.4)
+        self.assertEqual(self.shell.call_count,2)
+        result=self.resume("deliver")
+        self.assertTrue(result["movie"])
+        self.assertEqual(result["cost"]["extra"],.1)
+        self.assertEqual(result["cost"]["cny"],.5)
+
+    def test_cut_waits_for_bill_and_cannot_overspend(self):
+        self.price=2.85
+        result=self.send(CUT,"deliver")
+        self.assertFalse(result["recoverable"])
+        self.assertIn("预算",result["stage"])
+        self.assertEqual(len(self.requests),1)
+        self.shell.assert_not_called()
+
+    def test_cut_with_unsettled_receipt_cannot_continue(self):
+        with patch.object(self,"bill"),patch.object(workshop,"SETTLEMENT_WAIT",0):
+            result=self.send(CUT,"deliver")
+        self.assertEqual(len(self.requests),1)
+        self.assertIn("等待账单",result["stage"])
+        self.assertEqual(result["cost"]["pending"],1)
+        self.assertFalse(result["recoverable"])
+        self.shell.assert_not_called()
+
+    def test_ambiguous_cut_never_auto_continues(self):
+        record=dict(finish="length",issue="output_limit",done=True,http_status=200,request_id="known")
+        for change in [dict(done=False),dict(request_id=None),dict(issue="TimeoutError"),dict(http_status=502)]:
+            self.assertFalse(workshop.can_continue_cut({**record,**change}))
 
     def test_resume_saved_tool_without_paying_twice(self):
         with patch("workshop.run_turn",side_effect=InterruptedError()):
@@ -166,6 +224,54 @@ class Workshop(unittest.TestCase):
         self.assertTrue(result.get("movie"),result)
         self.assertIn("bad duration",str(self.requests[-1]["messages"]))
         self.assertEqual(result["workshop"]["failed"],1)
+
+    def test_scene_mismatch_sent_before_next_turn(self):
+        def write_entry(work,cmd):
+            if cmd=="setup":
+                save(work/"track.json",{"scenes":[dict(id="stage",start=0,end=60)]})
+                (work/"entry.js").write_text("const views={hall: draw}; views[row.id]();")
+                return "exit 0\nok"
+            (work/"entry.js").write_text("const views={stage: draw}; views[row.id]();")
+            return self.execute(work,cmd)
+        self.shell.side_effect=write_entry
+        result=self.send("setup","deliver")
+        self.assertTrue(result["movie"])
+        prompt=str(self.requests[1]["messages"])
+        self.assertIn("渲染前检查",prompt)
+        self.assertIn("场景检查失败",prompt)
+        self.assertIn("hall",prompt)
+        self.assertIn("stage",prompt)
+
+    def test_visual_failure_uses_same_budget_and_assets(self):
+        issue=StalledPicture("画面检查失败：约 12–44 秒主体画面长期几乎不变")
+        with patch("batch.validate_movie",side_effect=[issue,None]):
+            result=self.send(["asset"],"deliver","deliver")
+        self.assertTrue(result["movie"])
+        self.assertTrue((self.folder/"work/turn-02-invalid.mp4").is_file())
+        self.assertIn("12–44 秒",str(self.requests[-1]["messages"]))
+        self.assertIn("image-01.png",str(self.requests[-1]["messages"]))
+        self.assertEqual([t["function"]["name"] for t in self.requests[-1]["tools"]],["shell"])
+        self.assertEqual((result["imageCount"],result["cost"]["cny"]),(1,.32))
+
+    def test_no_automatic_visual_repair_without_budget(self):
+        self.price=2.9
+        with patch("batch.validate_movie",side_effect=StalledPicture("画面检查失败：画面不变")):
+            result=self.send("deliver","deliver")
+        self.assertIn("预算",result["stage"])
+        self.assertEqual(len(self.requests),1)
+        self.assertFalse((self.folder/"movie.mp4").exists())
+
+    def test_interrupted_publication_rechecks_offline_only(self):
+        self.send("setup",None)
+        (self.folder/"movie.mp4").write_bytes(b"1234ftypTEST")
+        with patch("batch.validate_movie",side_effect=StalledPicture("画面检查失败：画面不变")):
+            result=self.resume()
+        self.assertEqual(len(self.requests),2)
+        self.assertEqual(result["resumeMode"],"workshop")
+        self.assertIn("画面检查失败",result["stage"])
+        self.assertFalse(result.get("movie"))
+        self.assertTrue(self.resume("deliver")["movie"])
+        self.assertIn("画面检查失败",str(self.requests[-1]["messages"]))
 
     def test_old_job_keeps_workspace_and_bills(self):
         self.send("saved",None)
@@ -297,7 +403,7 @@ class Workshop(unittest.TestCase):
         self.assertEqual(result["cost"]["cny"],.3)
 
     def test_resume_after_reads_and_truncation(self):
-        result=self.send("saved","read","read",None)
+        result=self.send("saved","read","read",CUT,CUT)
         self.assertTrue(result["recoverable"])
         result=self.resume("partial","deliver",reuse=True)
         self.assertTrue(result["movie"])
@@ -491,7 +597,7 @@ class Workshop(unittest.TestCase):
                 r"""cat >> build.sh <<'EOF'
 which ffmpeg
 test ! -e /root/.local
-ffmpeg -loglevel error -loop 1 -framerate 10 -i image-01.png -f lavfi -i sine=frequency=440 -vf 'scale=180:320,drawbox=x=30:y=120:w=50:h=50:color=yellow:t=fill:enable=between(t\,2\,6)' -t 20 -c:v libx264 -pix_fmt yuv420p -c:a aac movie.mp4
+ffmpeg -loglevel error -loop 1 -framerate 10 -i image-01.png -f lavfi -i sine=frequency=440 -vf 'scale=180:320,drawbox=x=30:y=120:w=70:h=70:color=yellow:t=fill:enable=lt(mod(t\,6)\,3)' -t 20 -c:v libx264 -pix_fmt yuv420p -c:a aac movie.mp4
 EOF
 bash build.sh""")
             self.assertTrue(result.get("movie"),result)

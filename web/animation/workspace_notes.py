@@ -7,6 +7,7 @@ import wave
 from pathlib import Path
 
 from studio_run import media
+from scene_guard import dispatch_tables, preflight, scene_ids
 
 
 def clipped(text, n):
@@ -76,7 +77,7 @@ def signatures(text):
     return clipped(" ".join(names[:40]),1800 if exports else 620)
 
 
-def describe(work,name,size):
+def describe(work,name,size,*,checks=None):
     ext=Path(name).suffix.lower()
     try:
         if ext==".png" and size<=10_000_000:
@@ -90,15 +91,21 @@ def describe(work,name,size):
         if ext in (".js",".mjs",".cjs",".py",".ts",".json") and size<=1_000_000:
             text=media(work,name,1_000_000).decode("utf-8")
             if ext==".json":
-                return clipped(structure(json.loads(text)),850)
+                data=json.loads(text)
+                if checks is not None and (ids:=scene_ids(data)):
+                    checks["timelines"].append((name,ids))
+                return clipped(structure(data),850)
+            if checks is not None and len(checks["entries"])<4 and (tables:=list(dispatch_tables(text))):
+                checks["entries"].append((name,text,tables))
             return signatures(text)
     except (ValueError,OSError,EOFError,wave.Error,ZeroDivisionError,struct.error,RecursionError):
         pass
     return ""
 
 
-def manifest(work,inventory):
+def manifest(work,inventory,*,issues=None):
     result={}
+    checks=dict(entries=[],timelines=[]) if issues is not None else None
     left=10000
     # Large sets of individual audio clips must not crowd out code interfaces.
     ordered=sorted(inventory.items(),key=lambda pair:Path(pair[0]).suffix.lower() not in
@@ -106,7 +113,14 @@ def manifest(work,inventory):
     for name,(size,_) in ordered[:100]:
         if left<=0:
             break
-        info=describe(work,name,size)
+        info=describe(work,name,size,checks=checks)
         result[name[:128]]=info or f"{size}B"
         left-=len(name[:128])+len(result[name[:128]])
+    if checks:
+        for name,source,tables in checks["entries"]:
+            try:
+                preflight(source,checks["timelines"],tables)
+            except ValueError as err:
+                issues.append(f"{name[:80]}: {err}")
+                break
     return result

@@ -23,6 +23,27 @@ readonly_file "$d/c10/local-voice/voices.bin" tts/voices.bin
 readonly_file "$d/c10/local-voice/model.onnx" tts/model.onnx
 readonly_file "$d/bin/node" bin/node
 readonly_file "$d/c09/venv/bin/ffmpeg" bin/ffmpeg
+# Inspect the on-disk entry point after the model's writes, even if the
+# same shell call both creates the files and launches the renderer.
+toolpath=/bin:/venv/bin:/usr/bin
+if [[ ${3:-} == check-scenes ]]; then
+  install -m 0444 "$(dirname "$0")/scene_guard.py" "$j/scene_guard.py"
+  mkdir "$j/checked"
+  cat > "$j/checked/launch" <<'EOF'
+#!/usr/bin/bash
+case "${1:-}" in
+  *.py|*.mjs|*.cjs|*.js|*.ts)
+    /usr/bin/python3 -I -S /scene_guard.py "$1" || exit $? ;;
+esac
+case "${0##*/}" in
+  node) exec /bin/node "$@" ;;
+  *) exec "/venv/bin/${0##*/}" "$@" ;;
+esac
+EOF
+  chmod 0555 "$j/checked/launch"
+  for name in node python python3; do ln -s launch "$j/checked/$name"; done
+  toolpath=/checked:$toolpath
+fi
 if [[ -x "$d/bin/ffprobe" ]]; then readonly_file "$d/bin/ffprobe" bin/ffprobe; fi
 readonly_file /mnt/c/Windows/Fonts/msyhbd.ttc mnt/c/Windows/Fonts/msyhbd.ttc
 # Debian's which points through /etc/alternatives, absent from the minimal root.
@@ -43,6 +64,6 @@ for n in null zero urandom random; do touch "$j/dev/$n"; mount --bind "/dev/$n" 
 mount -t proc -o nosuid,nodev,noexec proc "$j/proc"
 mkdir "$j/dev/shm"; chmod 1777 "$j/dev/shm"
 ulimit -u 512 -n 512 -t 900 -f 524288 -v 12582912
-env -i PATH=/bin:/venv/bin:/usr/bin LC_ALL=C.UTF-8 HOME=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/zh:/speech:/voice:/extras NODE_PATH=/nodes OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=2 \
+env -i PATH="$toolpath" LC_ALL=C.UTF-8 HOME=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/zh:/speech:/voice:/extras NODE_PATH=/nodes OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=2 \
     /usr/bin/setpriv --no-new-privs /usr/sbin/chroot --userspec=65534:65534 "$j" /usr/bin/bash -c \
     'cd /work && exec bash -c "$1"' -- "$2" </dev/null
