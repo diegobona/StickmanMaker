@@ -72,6 +72,47 @@ PY
 python3 drawing.py""")
         self.assertIn("场景检查失败",py)
         self.assertIn("exit",py)
+        probe=studio_run.execute(work,"""node <<'JS'
+require('/scene_probe.cjs')([{id:'first'}, {id:'ok'}, {id:'last'}], async ({id}) => {
+  if (id!=='ok') throw Error('broken-'+id)
+  console.log('visited-ok')
+}).catch(e => { console.log(e.message); process.exitCode=65 })
+JS""")
+        for part in ("exit 65","broken-first","visited-ok","broken-last","场景检查失败"):
+            self.assertIn(part,probe)
+        probe=studio_run.execute(work,"""node <<'JS'
+const {timeline}=require('/scene_probe.cjs')
+const shots=[{id:'stage',start:0,end:2},{id:'lobby',start:2,end:4}]
+timeline(shots,(t,s)=>{
+  if(t===0.4 || t===2.4) throw Error('bad entrance')
+  if(t===1.9) throw Error('late motion')
+  if(t>=4) throw Error('overshoot')
+  if(t===3.9) console.log('last sample')
+},{fps:10,cues:[0.4,{start:2.2,end:2.6}]}).catch(e=>console.log(e.message))
+JS""")
+        for part in ("stage@0.400s","lobby@2.400s","late motion","last sample"):
+            self.assertIn(part,probe)
+        self.assertNotIn("overshoot",probe)
+        self.assertEqual(probe.count("bad entrance"),1)
+        probe=studio_run.execute(work,"""node <<'JS'
+const {timeline}=require('/scene_probe.cjs')
+timeline([{start:0,end:1}], t=>({
+ visible:[{name:'violinist',box:[150,12,20,30]},{name:'on-stage',box:[-1,5,30,60]}],
+ contacts:[{name:'bow',a:[3,3],b:[10,10],tolerance:3},{name:'held',a:[4,4],b:[5,5],tolerance:2}]
+}),{width:100,height:100}).then(report=>{
+ console.log(JSON.stringify(report).slice(0,4000))
+ if (!report.ok || report.sceneCount!==1 || report.sampleCount!==3 ||
+     report.errors.length || report.warnings.length!==2 || report.warnings[0].at.length!==3)
+   throw Error('bad probe report')
+ console.log('still rendering')
+})
+JS""")
+        self.assertIn("violinist",probe)
+        self.assertIn("bow",probe)
+        self.assertNotIn("on-stage",probe)
+        self.assertNotIn("held",probe)
+        self.assertIn("still rendering",probe)
+        self.assertIn("exit 0",probe)
 
 
 class Samples(unittest.TestCase):

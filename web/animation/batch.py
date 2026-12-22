@@ -104,11 +104,71 @@ def reserve(folder, model, phase, messages, pending_images=0, extra_input=0):
     return estimate
 
 
-def frame_grid(folder, seconds):
-    # One small, labelled contact sheet for the optional review.
+def review_points(work,seconds,alerts=()):
+    """Keep whole-film coverage. Within each slot favor actions and visible dialogue."""
+    slots={}
+    width=seconds/12
+    def numeric(n):
+        return type(n) in (float,int) and 0<=n<=seconds
+    def scan(data,depth=0):
+        if depth>4 or not isinstance(data,dict):
+            return
+        for key,rows in data.items():
+            if key not in ("lines","dialogue","voices","speech","cues","actions","events","scenes"):
+                continue
+            if not isinstance(rows,list):
+                continue
+            for row in rows:
+                if not isinstance(row,dict):
+                    continue
+                scan(row,depth+1)
+                a=row.get("start",row.get("time",row.get("t")))
+                if not numeric(a):
+                    continue
+                dur=row.get("dur",row.get("duration",0))
+                b=row.get("end",a+dur if numeric(dur) else a)
+                if not numeric(b) or b<a:
+                    continue
+                t=(a+b)/2
+                if not 0<=t<seconds-.12:
+                    continue
+                role=str(row.get("role",row.get("speaker",""))).casefold()
+                if row.get("offscreen") or role in ("narrator","offscreen","voiceover","旁白","画外音","心声"):
+                    continue
+                priority=1 if key=="scenes" else 2 if key=="events" else 3
+                i=int(t/width)
+                rank=(priority,-abs(t-(i+.5)*width))
+                if i not in slots or rank>slots[i][0]:
+                    slots[i]=(rank,t)
+    if not work.is_dir():
+        return []
+    for path in islice(work.glob("*.json"),32):
+        try:
+            scan(json.loads(media(work,path.name,1_000_000)))
+        except (OSError,ValueError,RecursionError):
+            continue
+    for t in alerts:
+        if numeric(t) and t<seconds-.12:
+            slots[int(t/width)]=((4,0),t)
+    if not slots:
+        return []
+    # Avoid sampling the same frame twice for cues straddling a slot boundary.
+    times=[]
+    for i in range(12):
+        t=slots[i][1] if i in slots else (i+.5)*width
+        times.append(round(min(max(t,i*width+.06),(i+1)*width-.06),3))
+    return times
+
+
+def frame_grid(folder, seconds, times=None):
+    # One contact sheet. Only validated numeric times enter the filter.
+    sampling=f"fps=12/{seconds}"
+    if times:
+        expr="+".join(f"eq(selected_n,{i})*gte(t,{t:.3f})" for i,t in enumerate(times))
+        sampling=f"select='{expr}'"
     return subprocess.check_output([
         "ffmpeg","-v","error","-i",str(folder/"movie.mp4"),
-        "-vf",f"fps=12/{seconds},scale=256:256:force_original_aspect_ratio=decrease:force_divisible_by=2,tile=4x3",
+        "-vf",f"{sampling},scale=256:256:force_original_aspect_ratio=decrease:force_divisible_by=2,tile=4x3",
         "-frames:v","1","-c:v","mjpeg","-q:v","6","-f","image2pipe","-"
     ], timeout=35)
 
@@ -142,9 +202,16 @@ def request_messages(folder, story, phase):
             else:
                 note += "上次未获得可执行的完整程序。"
         else:
-            note += "用户已勾选一次画面检查。附图是工作室自动抽取的原片画面，按时间顺序排列。"
+            note += "用户已勾选一次画面检查。附图是原片按时间顺序排列的 4 列 3 行抽帧。"
+            alerts=story.get("reviewTimes",())
+            times=review_points(work,story["seconds"],alerts) if story.get("model")==HELIUM else []
+            if alerts:
+                note+="试绘在这些秒数有待核实的出画或接触提示 "+str(alerts)+"，结合原片判断。"
+            if times:
+                note+="各帧近似秒数 "+str(times)+"。"
+            note+="结合原稿和时间轴核对画内说话人、站位与遮挡、动作是否可见、接触和松开时机。画外音、内心独白、切镜与有意留白须结合上下文，单帧不足以判定口型不同步。"
             note += "保留原片，只修复有证据的画面问题。无需修改时仅执行 echo NO_CHANGE。"
-            url = "data:image/jpeg;base64," + base64.b64encode(frame_grid(folder,story["seconds"])).decode()
+            url = "data:image/jpeg;base64," + base64.b64encode(frame_grid(folder,story["seconds"],times)).decode()
             parts = messages[1]["content"]
             if isinstance(parts,str):
                 parts = [dict(type="text",text=parts)]

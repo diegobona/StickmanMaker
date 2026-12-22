@@ -28,6 +28,7 @@ readonly_file "$d/c09/venv/bin/ffmpeg" bin/ffmpeg
 toolpath=/bin:/venv/bin:/usr/bin
 if [[ ${3:-} == check-scenes ]]; then
   install -m 0444 "$(dirname "$0")/scene_guard.py" "$j/scene_guard.py"
+  install -m 0444 "$(dirname "$0")/scene_probe.cjs" "$j/scene_probe.cjs"
   mkdir "$j/checked"
   cat > "$j/checked/launch" <<'EOF'
 #!/usr/bin/bash

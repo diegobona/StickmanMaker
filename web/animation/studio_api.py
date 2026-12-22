@@ -148,12 +148,19 @@ def workshop_tools(images):
     tools=[shell]
     if images:
         tools.append({**artwork.TOOL,"function":{**artwork.TOOL["function"],
-            "description":"按需分批申请原创静态图，每批最多 6 张。只发送独立画面描述，勿含完整剧本、隐私或链接。"}})
+            "description":f"按需分批申请原创静态图，每批最多 {artwork.MAX_IMAGES} 张。只发送独立画面描述，勿含完整剧本、隐私或链接。"}})
     for entry in tools:
         schema=entry["function"]["parameters"]
         entry["function"]["parameters"]={**schema,"required":[*schema["required"],"note"],
             "properties":{**schema["properties"],
             "note":dict(type="string",description="留给下轮自己的制作约定、调用方法和下一步，限 800 字。执行结果由系统另行记录。")}}
+    if images:
+        params=tools[1]["function"]["parameters"]
+        params["properties"]["independent_steps"]=dict(type="integer",minimum=0,maximum=3,
+            description="接下来无需看到或读取这些图片的步骤数。可先做配音、音轨或独立工具时填 1～3 并行推进，须先看图则填 0。")
+        params["required"].append("independent_steps")
+    shell["function"]["parameters"]["properties"]["wait_for_images"]=dict(type="boolean",
+        description="若本次命令依赖后台图片或要渲染，设为 true，待素材就绪才执行。")
     return tools
 
 
@@ -198,6 +205,8 @@ def complete(folder, key, messages, model, stem, limit, reserve, attempt, allow_
             args.pop("note",None)
         command=args.get("command")
         if images and fn["name"]=="generate_images":
+            if workshop:
+                args.pop("independent_steps",None)
             artwork.prompts(args)
         elif fn["name"]!="shell" or not isinstance(command,str) or not command.strip() or "\x00" in command:
             raise ReplyError("invalid_program")

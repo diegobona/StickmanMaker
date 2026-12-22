@@ -1,7 +1,7 @@
 """Reconcile individual Tuzi call IDs asynchronously. Never retry generation."""
 import json
 import time
-from threading import Event
+from threading import Condition, Event
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
@@ -12,6 +12,7 @@ HELIUM = "gemini-helium"
 MODELS = (MODEL, HELIUM)
 IMAGE_MODEL = "gpt-image-2.6-1k"
 receipt_ready = Event()
+bill_ready = Condition()
 
 
 def provider(key, path):
@@ -151,6 +152,8 @@ def reconcile(store, key):
                 if result:
                     target.parent.mkdir(exist_ok=True)
                     save(target, dict(result, request_id=rid, label=call["label"]))
+                    with bill_ready:
+                        bill_ready.notify_all()
                     due.pop(path, None)
         except Exception as error:
             print("Ledger pending:", type(error).__name__, flush=True)

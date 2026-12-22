@@ -25,18 +25,22 @@ MAX_BYTES = 8*1024*1024
 TOOL = dict(type="function",function=dict(name="generate_images",
     description="按需要一次申请全部原创静态素材。每项一张，按视频比例生成，使用相同场地时复用。仅发画面描述，不含完整剧本、个人信息、密钥或链接。返回缩略图和本地路径。",
     parameters=dict(type="object",properties=dict(prompts=dict(type="array",
-        items=dict(type="string"),minItems=1,maxItems=MAX_IMAGES)),required=["prompts"])))
+        items=dict(type="string",minLength=1),minItems=1,maxItems=MAX_IMAGES)),required=["prompts"])))
+
+
+class ImagePromptError(ValueError):
+    pass
 
 
 def prompts(args):
     values = args.get("prompts")
     if set(args)!={"prompts"} or not isinstance(values,list) or not 1<=len(values)<=MAX_IMAGES:
-        raise ValueError("invalid batch")
+        raise ImagePromptError("生图请求格式或图片数量未通过检查")
     result = []
-    for value in values:
-        if not isinstance(value,str) or not 1<=len(value.strip())<=1000 or re.search(
+    for i,value in enumerate(values,1):
+        if not isinstance(value,str) or not value.strip() or re.search(
                 r"(?i)https?://|data:|file:|bearer\s|sk-[\w-]{12,}|\x00",value):
-            raise ValueError("invalid image prompt")
+            raise ImagePromptError(f"第 {i} 条生图描述为空或含不允许的内容")
         clean = " ".join(value.split())
         if clean not in result:
             result.append(clean)

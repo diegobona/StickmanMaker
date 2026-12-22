@@ -225,6 +225,7 @@ ffmpeg -loglevel error -f lavfi -i color=size=180x320:rate=24 -f lavfi -i sine=f
         self.assertTrue(job.get("movie"))
         self.assertEqual(connect.call_count,1)
         self.assertGreater(len(batch.frame_grid(path,10)),100)
+        self.assertGreater(len(batch.frame_grid(path,10,[i*.8+.2 for i in range(12)])),100)
         self.assertIn("ref-00.png",str(json.loads(connect.call_args.args[0].data)))
         with self.assertRaises(ValueError):
             batch.validate_movie(path/"movie.mp4",dict(size=[180,320],seconds=25))

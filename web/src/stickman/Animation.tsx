@@ -120,9 +120,12 @@ function FilmStats({ job }: { job: Task }) {
   return (
     <>
       <div>
-        {job.duration} 秒视频 · {job.finished ? '耗时' : '已用'}{' '}
+        {job.duration} 秒视频 · {job.draftSeconds === undefined ? '提交后制作' : '累计用时'}{' '}
         {elapsed(job.elapsed + (job.draftSeconds ?? 0))}
       </div>
+      {job.draftSeconds !== undefined && (
+        <div>编剧及改稿 {elapsed(job.draftSeconds)} · 提交后制作 {elapsed(job.elapsed)}</div>
+      )}
       <div>
         {final ? '实际接口费用' : '已结算'} {actual(c.cny)}
         {c.pending > 0 && ' · ' + c.pending + ' 笔待核对'}
@@ -144,7 +147,7 @@ function FilmStats({ job }: { job: Task }) {
         )}
         {job.draftSeconds !== undefined && (
           <div>
-            编剧 {elapsed(job.draftSeconds)} · {actual(c.draft)}
+            编剧及改稿 {elapsed(job.draftSeconds)} · {actual(c.draft)}
           </div>
         )}
         <div>排队 {elapsed(job.queue ?? 0)}</div>
@@ -169,7 +172,7 @@ function FilmStats({ job }: { job: Task }) {
             视觉自检 {elapsed(job.checkSeconds)} · {actual(c.check)}
           </div>
         )}
-        <small>按兔子账单核对，已退款 {c.refunded} 笔。耗时含排队，不含人工编辑时间。未计本机算力。</small>
+        <small>按兔子账单核对，已退款 {c.refunded} 笔。制作含排队和历次恢复，并行耗时只算一次。不含人工编辑和暂停等待时间，未计本机算力。</small>
       </details>
     </>
   )

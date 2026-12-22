@@ -198,8 +198,12 @@ try {
   assert.deepEqual(resumes,[{id:previous.id,attempt:1}])
   await button('角色库').click()
   reads['/api/stickman/animation/jobs'].jobs = [{...previous, pipeline:5, duration:91,
-    cost:{cny:1.3303514,pending:0},resumeMode:'workshop'}]
+    elapsed:576, draftSeconds:87, extraSeconds:110,
+    cost:{cny:1.3303514,pending:0,draft:0.1,base:1.2303514,extra:.2},resumeMode:'workshop'}]
   await button('AI 动画').click()
+  await page.getByText('91 秒视频 · 累计用时 11 分 3 秒').waitFor()
+  await page.getByText('编剧及改稿 1 分 27 秒 · 提交后制作 9 分 36 秒').waitFor()
+  await page.getByText(/其中恢复新增 1 分 50 秒/).waitFor()
   await page.getByText(/继续使用已保存的文件.*剩余预算.*¥4\.55.*¥3\.2196/).waitFor()
   await button('恢复生成').click()
   await button('恢复生成').waitFor({state:'hidden'})

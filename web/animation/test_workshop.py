@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 import time
+from threading import Event
 import unittest
 from unittest.mock import patch
 import uuid
@@ -76,6 +77,8 @@ class Workshop(unittest.TestCase):
             args=dict(note="persisted contract")
             if isinstance(item,list):
                 args["prompts"]=item
+                if hasattr(self,"parallel"):
+                    args["independent_steps"]=self.parallel
             else:
                 args["command"]=item
             fn=dict(name="generate_images" if isinstance(item,list) else "shell",arguments=json.dumps(args))
@@ -125,6 +128,195 @@ class Workshop(unittest.TestCase):
         self.assertEqual(result["imageCount"],2)
         self.assertEqual(result["cost"]["cny"],.34)
         self.assertIn("image-02.png",str(self.requests[-1]))
+
+    def test_keep_evidence_across_read_only_step(self):
+        def step(work,cmd):
+            if cmd=="assemble":
+                (work/"unit.py").write_text("def combine(a,b): return (a,b)\ncombine(left,right)\n")
+                return 'exit 1\n  File "/work/unit.py", line 2\nNameError: left\n/work/../private.js:1:1'
+            return self.execute(work,cmd)
+        (self.folder/"private.js").write_text("outside-notes")
+        self.shell.side_effect=step
+        result=self.send("assemble","read","fix","deliver")
+        self.assertTrue(result["movie"])
+        prompt=str(self.requests[2]["messages"])
+        self.assertIn("NameError: left",prompt)
+        self.assertIn("combine(left,right)",prompt)
+        self.assertNotIn("outside-notes",prompt)
+        self.assertNotIn("NameError: left",str(self.requests[3]["messages"]))
+
+    def test_exports_preserve_binding_order_and_callback_arguments(self):
+        work=self.folder/"work"
+        work.mkdir()
+        (work/"station.cjs").write_text("""function guide(canvas,assets,passenger,place) {
+            const {track,clock}=assets
+            const destination=passenger.destination
+            place(clock,track)
+            return {destination,track}
+        }
+        async function openStation() {return {guide}}
+        const platform={track:1,exit:2}
+        module.exports={route:guide,openStation,platform}""")
+        (work/"notes.mjs").write_text("""export const play=(key, instrument)=>({tone:instrument.pitch})""")
+        inventory,issues=workshop.workspace_summary(self.folder)
+        self.assertFalse(issues)
+        for info in ("route(canvas,assets,passenger,place)@1","place(clock,track)",
+                     "assets.track","passenger.destination","->{destination,track}",
+                     "async openStation()@", "platform {track,exit}"):
+            self.assertIn(info,inventory["station.cjs"])
+        self.assertIn("play(key,instrument)@1",inventory["notes.mjs"])
+        self.assertIn("instrument.pitch",inventory["notes.mjs"])
+
+    def test_review_chooses_interaction_times_without_new_turns(self):
+        work=self.folder/"work"
+        work.mkdir()
+        save(work/"schedule.json",dict(voices=[
+            dict(start=1,end=2,speaker="guide"),dict(start=6,end=7,offscreen=True),
+            dict(start=11,dur=2,role="narrator")],
+            scenes=[dict(start=19,end=25,events=[dict(t=20.75)])],
+            actions=[dict(start=26,duration=1),dict(start=900),dict(start="bad")]))
+        times=batch.review_points(work,60)
+        self.assertEqual(times[:6],[1.5,7.5,12.5,17.5,20.75,26.5])
+        self.assertEqual(len(times),12)
+        self.assertEqual(times,sorted(set(times)))
+        with patch("batch.frame_grid") as grid:
+            self.assertTrue(self.send("deliver")["movie"])
+            grid.assert_not_called()
+            self.assertEqual(len(self.requests),1)
+
+    def test_long_prompt_and_old_rejected_call(self):
+        import artwork
+        value="very detailed illustration "*320+"last detail"
+        with patch("studio_api.artwork.prompts",side_effect=ValueError("legacy validation")):
+            self.assertTrue(self.send([value])["recoverable"])
+        receipt=self.folder/"calls/turn-01.json"
+        info=ledger.read(receipt)
+        save(receipt,dict(info,done=False))
+        self.assertFalse(workshop.recover_image_call(self.folder,receipt))
+        save(receipt,dict(info,done=True,model=ledger.HELIUM,finish="length"))
+        self.assertFalse(workshop.recover_image_call(self.folder,receipt))
+        save(receipt,dict(info,done=True,model=ledger.HELIUM))
+        result=self.resume("deliver")
+        self.assertTrue(result.get("movie"),result)
+        self.assertEqual(len(self.requests),2)
+        self.images.assert_called_once()
+        self.assertEqual(json.loads(self.images.call_args.args[0].data)["prompt"],value)
+        self.assertFalse(workshop.recover_image_call(self.folder,receipt))
+
+    def test_invalid_image_request_is_distinct_from_empty_response(self):
+        result=self.send(["https://outside"])
+        self.assertIn("本批未提交生图",result["stage"])
+        self.images.assert_not_called()
+
+    def test_background_only_publishes_between_steps(self):
+        self.parallel=2
+        started,release=Event(),Event()
+        def slow(req):
+            started.set()
+            if not release.wait(4):
+                raise AssertionError("independent work did not overlap")
+            return self.image(req)
+        def step(work,cmd):
+            if cmd=="deliver":
+                assert (work/"image-01.png").is_file()
+            else:
+                assert started.wait(1) and not (work/"image-01.png").exists()
+                if cmd=="audio":
+                    release.set()
+            return self.execute(work,cmd)
+        self.shell.side_effect=step
+        self.images.side_effect=slow
+        result=self.send(["art"],"voice","audio","deliver")
+        self.assertTrue(result.get("movie"),result)
+        self.assertEqual((result["imageCount"],result["cost"]["cny"]),(1,.42))
+        for r in self.requests[1:3]:
+            self.assertIn("图片正在后台制作",str(r))
+            self.assertIn("后台任务",str(r))
+            self.assertIn("persisted contract",str(r))
+            self.assertEqual(len(r["tools"]),1)
+        self.assertIn("image-01.png",str(self.requests[-1]))
+        self.assertEqual([a.args[1] for a in self.shell.call_args_list],["voice","audio","deliver"])
+
+    def test_dependent_shell_waits_and_is_not_rebought(self):
+        self.parallel=2
+        release=Event()
+        def slow(req):
+            if not release.wait(4):
+                raise AssertionError("no concurrent request")
+            return self.image(req)
+        def connect(req,info):
+            response=self.connect(req,info)
+            if info["label"]=="turn-02":
+                release.set()
+            return response
+        def step(work,cmd):
+            assert (work/"image-01.png").is_file()
+            return self.execute(work,cmd)
+        self.images.side_effect=slow
+        self.shell.side_effect=step
+        with patch("studio_api.connect",side_effect=connect):
+            result=self.send(["A"],"prepare image-01.png","deliver")
+        self.assertTrue(result.get("movie"),result)
+        self.assertEqual(result["requestCount"],3)
+        self.assertEqual(self.shell.call_count,2)
+
+    def test_pending_art_on_restart_preserves_paid_work(self):
+        self.parallel=1
+        with patch("workshop.independent_work",side_effect=InterruptedError()):
+            result=self.send(["keep"])
+        self.assertTrue(result["recoverable"])
+        self.assertEqual(result["resumeMode"],"workshop")
+        result=self.resume("deliver")
+        self.assertTrue(result.get("movie"),result)
+        self.assertEqual((len(self.requests),self.images.call_count),(2,1))
+        self.assertIn("image-01.png",str(self.requests[-1]))
+
+    def test_broken_image_skips_saved_dependent_command(self):
+        self.parallel=1
+        release=Event()
+        def invalid(req):
+            self.assertTrue(release.wait(4))
+            self.bill("image-01",.02)
+            return image_reply("image-01",b"invalid")
+        def connect(req,info):
+            if info["label"]=="turn-02":
+                release.set()
+            return self.connect(req,info)
+        self.images.side_effect=invalid
+        with patch("studio_api.connect",side_effect=connect):
+            result=self.send(["backdrop"],"render image-01.png","deliver")
+        self.assertTrue(result.get("movie"),result)
+        self.assertEqual(self.shell.call_count,1)
+        self.assertEqual(self.shell.call_args.args[1],"deliver")
+        self.assertIn("本批图片不完整",str(self.requests[-1]))
+        self.images.assert_called_once()
+
+    def test_new_bill_wakes_production_and_uses_actual_cost(self):
+        (self.folder/"calls").mkdir()
+        save(self.folder/"calls/turn-01.json",dict(request_id="turn-01"))
+        with patch.object(ledger.bill_ready,"wait_for",side_effect=lambda predicate,timeout:
+                          self.bill("turn-01",.192) or predicate()) as wait:
+            self.assertEqual(workshop.settled(self.folder,wait=True),.192)
+            wait.assert_called_once()
+
+    def test_held_reservation_is_not_free_or_transferable(self):
+        self.price=2.32
+        self.parallel=2
+        result=self.send(["one","two"],"deliver")
+        self.assertTrue(result["movie"],result)
+        self.assertIn("image-02.png",str(self.requests[-1]))
+        self.assertNotIn("图片正在后台制作",str(self.requests[-1]))
+        self.assertEqual(len(self.requests),2)
+
+    def test_unidentified_image_blocks_later_requests(self):
+        self.parallel=1
+        self.images.side_effect=TimeoutError()
+        result=self.send(["one"],"voice","deliver")
+        self.assertFalse(result.get("movie"))
+        self.assertLessEqual(len(self.requests),2)
+        self.assertFalse(result["recoverable"])
+        self.images.assert_called_once()
+
 
     def test_empty_without_length_never_auto_retries(self):
         result=self.send("saved",None)
@@ -224,6 +416,20 @@ class Workshop(unittest.TestCase):
         self.assertTrue(result.get("movie"),result)
         self.assertIn("bad duration",str(self.requests[-1]["messages"]))
         self.assertEqual(result["workshop"]["failed"],1)
+
+    def test_source_text_does_not_report_failed_probe(self):
+        def step(work,cmd):
+            if cmd=="inspect":
+                return "exit 0\n    throw Error('场景检查失败：未绘制')"
+            if cmd=="probe":
+                return "exit 0\nError: 场景检查失败：未绘制"
+            return self.execute(work,cmd)
+        self.shell.side_effect=step
+        result=self.send("inspect","probe","deliver")
+        self.assertTrue(result["movie"])
+        self.assertEqual(result["workshop"]["failed"],1)
+        self.assertFalse(workshop.read(self.folder/"turn-01.result.json")["error"])
+        self.assertTrue(workshop.read(self.folder/"turn-02.result.json")["error"])
 
     def test_scene_mismatch_sent_before_next_turn(self):
         def write_entry(work,cmd):
@@ -418,6 +624,54 @@ class Workshop(unittest.TestCase):
             (self.folder/"calls"/f"turn-{n:02d}.json").touch()
         self.assertEqual([p.stem for p in workshop.turns(self.folder)],["turn-09","turn-99","turn-100"])
 
+    def test_large_complete_turn_warns_before_cut_without_lowering_limit(self):
+        def large(work,cmd):
+            if cmd=="setup":
+                path=self.folder/"calls/turn-01.json"
+                save(path,dict(ledger.read(path),usage=dict(completion_tokens=18400)))
+            return self.execute(work,cmd)
+        self.shell.side_effect=large
+        result=self.send("setup","more","deliver")
+        self.assertTrue(result["movie"])
+        self.assertIn("18400 输出 Token",str(self.requests[1]))
+        self.assertNotIn("18400 输出 Token",str(self.requests[2]))
+        self.assertEqual([r["max_tokens"] for r in self.requests],[32768]*3)
+
+    def test_checks_batch_and_cache_without_running_sources(self):
+        work=self.folder/"work"
+        work.mkdir()
+        marker=self.folder/"never-execute"
+        (work/"lib.cjs").write_text("""function move(ctx, x, opts={}){
+            const {mood='calm',speed=4}=opts;
+            if(mood==='alert') return {x,speed}
+        }
+        module.exports={move}""")
+        (work/"main.cjs").write_text(f"""const {{move, missingExport}}=require('./lib.cjs')
+        require('fs').writeFileSync('{marker}', 'bad')
+        move(1)
+        const {{loadImage}}=require('@napi-rs/canvas')
+        loadImage('prop.png')
+        require('./absent.js')
+        missingName()""")
+        (work/"unit.py").write_text("def pose(): return missingPython")
+        save(work/"track.json",dict(scenes=[dict(id="at",start=100.125,end=100.375,asset="art.png"),dict(start=101,end=105)]))
+        inventory,issues=workshop.workspace_summary(self.folder)
+        self.assertFalse(marker.exists())
+        for field in ("speed=4","mood:alert","->{x,speed}","at=100.125-100.375:art.png"):
+            self.assertIn(field,str(inventory))
+        for msg in ("missingExport","move 参数","missingName","prop.png","absent.js","missingPython"):
+            self.assertIn(msg,str(issues))
+        with patch("workspace_notes.subprocess.run",side_effect=AssertionError("rechecked")):
+            self.assertEqual((inventory,issues),workshop.workspace_summary(self.folder))
+        (work/"main.cjs").write_text("""const {move}=require('./lib.cjs'); move(1,2)
+        function values() { return [2, 4, 8] }
+        const [r,g,b]=values()
+        const points=values()
+        points.forEach(x=>x)
+        const count=points.length""")
+        (work/"unit.py").write_text("def pose(): return 1")
+        self.assertEqual([],workshop.workspace_summary(self.folder)[1])
+
     def test_context_includes_exported_options_and_time_ranges(self):
         from workspace_notes import signatures
         script="""function move(ctx, opts = {}) {
@@ -462,8 +716,14 @@ class Workshop(unittest.TestCase):
 
     def test_optional_review(self):
         self.job["inspect"]=True
-        with patch("batch.frame_grid",return_value=b"frame"),patch("batch.execute",return_value="exit 0\nNO_CHANGE"):
+        def step(work,cmd):
+            return self.execute(work,cmd)+"\n画面提示（需核实） scene@4.200s check"
+        self.shell.side_effect=step
+        with patch("batch.frame_grid",return_value=b"frame") as grid,patch("batch.execute",return_value="exit 0\nNO_CHANGE"):
             result=self.send("deliver","echo NO_CHANGE")
+        self.assertEqual(grid.call_args.args[2][0],4.2)
+        self.assertIn("4.2",str(self.requests[1]["messages"]))
+        self.assertEqual(len(self.requests),2)
         self.assertTrue(result["movie"])
         self.assertFalse(result["inspected"])
         self.assertEqual(result["cost"]["check"],.1)
