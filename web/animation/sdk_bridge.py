@@ -74,7 +74,32 @@ class Ledger:
             return con.execute('SELECT count(*),COALESCE(sum(amount),0),COALESCE(sum(settled),0) FROM calls').fetchone()
 
 
-def prepare(request, media):
+class PreviewHistory:
+    """Keep references, not image buffers. A new render starts a fresh comparison."""
+    def __init__(self):
+        self.recent={}
+        self.seen=set()
+        self.repeated=False
+        self.loop=False
+
+    def compare(self, results, current):
+        viewing=bool(current) and all(m.get('name') in ('preview','compare_views') for m in results)
+        if not viewing:
+            self.seen.clear()
+            self.repeated=False
+        repeated=viewing and current.keys()<=self.seen
+        self.loop=repeated and self.repeated
+        self.repeated=repeated
+        # Keep the preceding view for a side-by-side comparison. Do not
+        # carry an entire image purchase or a failed preview into a new turn.
+        previous={k:v for k,v in self.recent.items() if k not in current} if viewing else {}
+        self.recent=current if not any(m.get('name') in ('prepare_assets','collect_assets') for m in results) else {}
+        if viewing:
+            self.seen.update(current)
+        return previous
+
+
+def prepare(request, media, history=None):
     """Translate LocalOpenAIAgentConfig to the existing chat transport.
 
     Tool messages are text-only here. Add media after all tool results, never
@@ -97,8 +122,9 @@ def prepare(request, media):
         start -= 1
     # Preserve the order of multiple tool results. Never parse shell stdout
     # as an attachment. The preview tool writes its own first line.
+    current={}
     for msg in messages[start:end]:
-        if msg.get('name') not in ('preview','run_and_preview'):
+        if msg.get('name') not in ('preview','compare_views','run_and_preview','edit_and_preview','prepare_assets','collect_assets'):
             continue
         content = str(msg['content'])
         # Local SDK wraps the tool result in a timestamped JSON block.
@@ -113,10 +139,13 @@ def prepare(request, media):
                 raise Paused('invalid preview metadata') from exc
         if content.startswith('Cannot open preview:'):
             continue
-        match = re.fullmatch(r'preview-sha256=([a-f0-9]{64})', content.split('\n',1)[0])
+        match = re.fullmatch(r'preview-sha256=([a-f0-9]{64}(?:,[a-f0-9]{64})*)', content.split('\n',1)[0])
         if not match:
             raise Paused('preview missing')
-        key = match[1]
+        for n,key in enumerate(match[1].split(','),1):
+            current.setdefault(key,[]).append(f"Preview {n} for "+msg['tool_call_id'])
+    previous=history.compare(messages[start:end],current) if history else {}
+    for key,labels in (current|previous).items():
         path = media / (key + '.png')
         if path.is_symlink() or not path.is_file():
             raise Paused('unregistered preview')
@@ -124,7 +153,12 @@ def prepare(request, media):
         if digest(image) != key:
             raise Paused('stale preview')
         url = 'data:image/png;base64,' + base64.b64encode(image).decode()
+        prefix='Previous view for comparison only: ' if key in previous else ''
         messages.append(dict(role='user', content=[
-            dict(type='text', text='Rendered preview for '+msg['tool_call_id']),
+            dict(type='text', text=prefix+', '.join(labels)),
             dict(type='image_url', image_url=dict(url=url))]))
+    if history and history.repeated:
+        messages.append(dict(role='user',content=(
+            '工作室提示：这些画面已经查看过，内容没有变化。请利用对比结果直接修改、查看新的局部，'
+            '或完成输出。已交付且无具体修改时请结束。')))
     return dict(payload, messages=messages)

@@ -35,7 +35,7 @@ class Writer(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.enterContext(patch.multiple(local, STORE=Path(temp.name), KEY=b"offline", ENABLED=True))
+        self.enterContext(patch.multiple(local, STORE=Path(temp.name), KEY=b"offline", ENABLED=True, ANTIGRAVITY=True))
         self.send = self.enterContext(patch.object(runner.urllib.request, "build_opener")).return_value.open
         self.body = dict(idea="offline", roles=[], roleInstructions="", model=ledger.HELIUM)
         self.owner = local.STORE/hashlib.sha256(b"tester").hexdigest()

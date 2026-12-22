@@ -27,12 +27,16 @@ type Task = {
   pipeline?: number
   workshop?: { turns: number; noWrite: number; failed: number; modelSeconds: number; truncated?: number }
   requestCount?: number
-  resumeMode?: 'local' | 'request' | 'assets' | 'workshop' | 'offline'
+  resumeMode?: 'local' | 'request' | 'assets' | 'workshop' | 'offline' | 'sdk'
+  sdkSeconds?: number
+  sdkRetries?: number
   imageCount?: number
   productionTokens?: number
   estimatedTokens?: boolean
   title: string
   movie?: boolean
+  refining?: boolean
+  playableSeconds?: number
   inspected?: boolean
   inspect?: boolean
   warning?: string
@@ -41,6 +45,7 @@ type Task = {
   budget?: { target: number; limit: number }
   finished?: number
   queue?: number
+  draftIds?: string[]
   draftSeconds?: number
   baseSeconds?: number
   checkSeconds?: number
@@ -62,7 +67,7 @@ type Task = {
 }
 type Draft = { script: string; background: string; roles: unknown; uncertain: unknown; draftId?: string }
 const names = { 'claude-opus-5-5': 'Claude Opus 5.5', 'gemini-helium': 'Gemini Helium' }
-const sdkName = 'Gemini Helium · Antigravity SDK（试用）'
+const sdkName = 'Gemini Helium · Antigravity SDK'
 const draftReasons = {
   reasoning: '模型在推理时用完了输出额度，未返回剧本正文。',
   length: '模型达到输出上限，未返回完整剧本。',
@@ -119,6 +124,7 @@ function FilmStats({ job }: { job: Task }) {
   const c = job.cost
   if (job.elapsed === undefined || !c) return null
   const final = !!job.finished && !c.pending
+  const drafts = job.draftIds?.length ?? 0
   return (
     <>
       <div>
@@ -141,6 +147,11 @@ function FilmStats({ job }: { job: Task }) {
       )}
       <details>
         <summary>耗时与费用明细</summary>
+        {job.engine === 'antigravity' && job.requestCount !== undefined && (
+          <div>
+            大模型共 {drafts + job.requestCount} 次（编剧及改稿 {drafts} 次，制作 {job.requestCount} 次）· 生图另计 {job.imageCount ?? 0} 次
+          </div>
+        )}
         {job.budget && (
           <div>
             制作目标 {yuan(job.budget.target)} · 全片上限 {yuan(job.budget.limit)}
@@ -153,6 +164,7 @@ function FilmStats({ job }: { job: Task }) {
           </div>
         )}
         <div>排队 {elapsed(job.queue ?? 0)}</div>
+        {job.playableSeconds !== undefined && <div>提交后首次可下载 {elapsed(job.playableSeconds)}</div>}
         <div>
           原片{job.imageCount ? '（含生图时间）' : ''} {elapsed(job.baseSeconds ?? Math.max(0, job.elapsed - (job.queue ?? 0)))} · 模型{' '}
           {actual(c.base)}
@@ -161,6 +173,8 @@ function FilmStats({ job }: { job: Task }) {
         {!!job.productionTokens && (
           <div>制作 Token {job.estimatedTokens ? '含估算 ' : ''}{job.productionTokens.toLocaleString()}</div>
         )}
+        {job.sdkSeconds !== undefined && <div>Helium 已完成请求用时 {elapsed(job.sdkSeconds)}</div>}
+        {!!job.sdkRetries && <div>其中空响应自动重试 {job.sdkRetries} 次，已计入制作请求和账单。</div>}
         {job.workshop && job.workshop.turns > 0 && (
           <div>
             自主制作 {job.workshop.turns} 轮 · 已结束的模型请求耗时 {elapsed(job.workshop.modelSeconds)}
@@ -254,6 +268,7 @@ export function AnimationQuote({
         <strong>{sdk ? '成片后额外自检' : '视觉自检'}</strong>　可选 · {imageTools ? '预算内预留 ' + yuan(quote.checkReserve) : '另预留 ¥0.75'}
       </label>
       <p>开启后最多额外请求一次，保留原片。{imageTools && '余额不足时跳过自检。'}</p>
+      {sdk && <small>制作时若只收到心跳，核账后会在预算内自动重试该请求一次，可能产生费用。</small>}
       <details>
         <summary>本地测试 · 接口预算</summary>
         <div aria-live="polite">
@@ -263,7 +278,7 @@ export function AnimationQuote({
         </div>
         <small>
           {sdk
-            ? 'Helium 在制作时可查看画面并修改。编剧、改稿、生图、制作与额外自检共用全片预算。'
+            ? '编剧、改稿、生图、制作、恢复与额外自检共用全片预算。'
             : imageTools
             ? 'Helium 按需分批制作，平均目标 ' + yuan(rates.targetFenPerSecond / 100) + '/秒，上限 ' + yuan(rates.limitFenPerSecond / 100) + '/秒。编剧、生图、制作、恢复和可选自检共用全片预算。单轮输出超长时会在预算内自动分段续写，再次超长且没有新进展时暂停。'
             : '制作累计预算 16 万 Token，包含恢复和自检。失败不自动重试，手动恢复最多一次。'}
@@ -277,8 +292,8 @@ export function AnimationQuote({
 
 export function Animation({ scope, active }: { scope: string; active: boolean }) {
   const lib = useLibrary()
-  const [selection, selectModel] = useState<keyof typeof names | 'antigravity'>('claude-opus-5-5')
-  const [sdkReady, setSdkReady] = useState(false)
+  const [selection, selectModel] = useState<keyof typeof names | 'antigravity'>('antigravity')
+  const [sdkReady, setSdkReady] = useState<boolean | undefined>()
   const sdk = selection === 'antigravity'
   const model = selection === 'antigravity' ? 'gemini-helium' : selection
   const [topic, setTopic] = useState(true)
@@ -344,13 +359,16 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
         if (!r.ok) throw Error()
         const data = await r.json()
         if (!abort.signal.aborted) {
-          available(data.enabled && data.pipeline === 6 && data.imageTools === true)
+          available(data.enabled && [6, 7].includes(data.pipeline) && data.imageTools === true)
           setSdkReady(data.antigravity === true)
           list(data.jobs)
           setFailedDrafts(data.failedDrafts ?? [])
         }
       } catch {
-        if (!abort.signal.aborted) available(false)
+        if (!abort.signal.aborted) {
+          available(false)
+          setSdkReady(false)
+        }
       }
       if (!abort.signal.aborted) timer = setTimeout(update, 6000)
     }
@@ -530,7 +548,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
     }
     await post('film', {
       model,
-      ...(sdk ? { engine: 'antigravity' } : {}),
+      engine: sdk ? 'antigravity' : 'classic',
       imageTools: model === 'gemini-helium',
       script,
       background: bg,
@@ -567,15 +585,12 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
               selectModel(e.target.value as typeof selection)
             }}
           >
-            {Object.entries(names).map(([id, name]) => (
-              <option key={id} value={id}>{name}</option>
-            ))}
-            {(sdkReady || sdk) && <option value="antigravity" disabled={!sdkReady}>{sdkName}</option>}
+            <option value="antigravity" disabled={!sdkReady}>{sdkName}（默认）</option>
+            <option value="gemini-helium">{names['gemini-helium']}（旧版）</option>
+            <option value="claude-opus-5-5">{names['claude-opus-5-5']}</option>
           </select>
         </label>
-        {sdk && <p role="status">{sdkReady
-          ? 'Helium 按确认的剧本制作，可边做边看画面。试用期间中断不会自动重试或切换引擎。'
-          : '试用引擎暂不可用，已保留输入。'}</p>}
+        {sdk && sdkReady === false && <p role="status">Antigravity SDK 暂不可用。已保留输入，不会自动切换模型。</p>}
         {!confirm ? (
           <>
             <div className="st-tabs">
@@ -804,14 +819,16 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
                 </p>
             )}
             <p>{j.stage}</p>
+            {j.refining && !j.finished && <p>已通过音视频校验，可以先下载。检查结束后可查看最新版本。</p>}
             <FilmStats job={j} />
             {j.recoverable && (
               <>
                 <p>
                   {j.resumeMode === 'offline'
                     ? '仅在本机使用已保存的指令或视频，不调用模型、不生图、不增加接口费用。'
-                    : j.resumeMode === 'workshop'
-                    ? '继续使用已保存的文件，按剩余预算分批制作。恢复可能产生费用，之前的花费计入全片上限' +
+                    : j.resumeMode === 'workshop' || j.resumeMode === 'sdk'
+                    ? (j.resumeMode === 'sdk' ? '续接原会话和文件。' : '继续使用已保存的文件，按剩余预算分批制作。') +
+                      '恢复可能产生费用，之前的花费计入全片上限' +
                       (j.duration ? ' ' + yuan(workshopQuote(j.duration).limit) : '') + '。' +
                       (j.duration && j.cost && !j.cost.pending
                         ? '当前剩余 ' + actual(Math.max(0, workshopQuote(j.duration).limit - j.cost.cny)) + '。' : '')
@@ -828,11 +845,12 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
                 </p>
                 <button
                   type="button"
-                  disabled={(!ready && j.resumeMode !== 'offline') || !!busy}
+                  disabled={(!ready && j.resumeMode !== 'offline') || (j.resumeMode === 'sdk' && !sdkReady) || !!busy}
                   onClick={() =>
                     void act('正在恢复…', async () => {
                       await post('resume', { id: j.id, attempt: j.attempt,
                         ...(j.resumeMode === 'offline' ? { offlineOnly: true } : {}),
+                        ...(j.resumeMode === 'sdk' ? { engine: 'antigravity' } : {}),
                         ...(j.resumeMode === 'workshop' && j.pipeline === 5 ? { workshop: true } : {}) })
                       list((old) =>
                         old.map((item) =>

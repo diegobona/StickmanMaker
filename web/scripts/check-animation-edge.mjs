@@ -69,7 +69,7 @@ const reads = {
   '/api/stickman/projects': [],
   '/api/stickman/characters': { version: 1, spec: catalog.defaults },
   '/api/stickman/library': { profiles: [], ai: false },
-  '/api/stickman/animation/jobs': { enabled: true, pipeline: 6, imageTools: true, jobs: [] },
+  '/api/stickman/animation/jobs': { enabled: true, pipeline: 7, defaultEngine:'antigravity', antigravity:true, imageTools: true, jobs: [] },
 }
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 const payloads = [],
@@ -127,6 +127,9 @@ try {
   await button('分步创作').waitFor()
   assert.equal(await button('分步创作').getAttribute('aria-pressed'), 'true')
   for (const name of ['自由创作', '角色库', '我的作品', '分步创作', 'AI 动画']) await button(name).click()
+  const selector=page.getByLabel('制作模型')
+  await page.getByText(/已启用付费接口/).waitFor()
+  assert.equal(await selector.inputValue(),'antigravity')
   await button('文案生成').click()
   const story = '旁白：风停了，街灯刚刚亮起。\n动作：@小明 敲了敲窗户。\n@小明：你听到声音了吗？'
   const length = page.locator('.an-length')
@@ -286,21 +289,29 @@ try {
   assert.equal(await timing('自动').getAttribute('aria-pressed'),'true')
   console.log('Edge: auto detection, custom duration, real-time estimates, overrun and credit preview OK')
   console.log('Edge: lost reply reuses key, confirmed failure + bill, explicit retry OK')
-  const selector=page.getByLabel('制作模型')
-  assert.equal(await selector.locator('[value="antigravity"]').count(),0)
-  assert.ok(payloads.every(body=>!body.engine))
+  assert.ok(payloads.every(body=>body.engine==='classic'))
+  await selector.selectOption('antigravity')
+  await button('角色库').click()
+  reads['/api/stickman/animation/jobs'].antigravity=false
+  await button('AI 动画').click()
+  await page.getByText(/Antigravity SDK 暂不可用/).waitFor()
+  assert.equal(await selector.inputValue(),'antigravity')
+  assert.equal(await selector.locator('option[value="antigravity"]').evaluate(option=>option.disabled),true)
+  await button('主题生成').click()
+  await page.locator('#animation-input').fill('离线检查')
+  assert.equal(await page.getByRole('button',{name:/^生成剧本/}).isDisabled(),true)
   await button('角色库').click()
   reads['/api/stickman/animation/jobs'].antigravity=true
   reads['/api/stickman/animation/jobs'].jobs=[{id:crypto.randomUUID(),title:'已保存的试用任务',
     model:'gemini-helium',engine:'antigravity',pipeline:7,stage:'正在制作'}]
   await button('AI 动画').click()
-  await selector.selectOption('antigravity')
-  await page.getByText(/Antigravity SDK（试用） · 制作模型/).waitFor()
+  await page.getByText(/Antigravity SDK · 制作模型/).waitFor()
   await button('文案生成').click()
   await page.locator('#animation-input').fill(story)
   await timing('60 秒').click()
   await button('确认剧本与角色').click()
   await page.getByText('成片后额外自检',{exact:true}).waitFor()
+  await page.getByText(/自动重试该请求一次/).waitFor()
   assert.equal(await check.isChecked(),false)
   await page.setViewportSize({width:390,height:880})
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
@@ -311,10 +322,34 @@ try {
   assert.equal(payloads.at(-1).seconds,60)
   assert.equal(payloads.at(-1).script,story)
   assert.equal(payloads.at(-1).images[0].id,'xiaoming')
-  console.log('Edge: opt-in Antigravity, legacy default, SDK history, mobile and confirmed script OK')
+  console.log('Edge: SDK default, explicit legacy, unavailable engine, mobile and confirmed script OK')
+  await button('角色库').click()
+  reads['/api/stickman/animation/jobs'].jobs = [{...previous, pipeline:7, duration:60, resumeMode:'sdk',
+    draftIds:[crypto.randomUUID(),crypto.randomUUID()],requestCount:8,imageCount:3,elapsed:228,sdkRetries:1,
+    engine:'antigravity',model:'gemini-helium',draftSeconds:20,cost:{cny:1.12,pending:0,base:.96,draft:.10,images:.06}}]
+  await button('AI 动画').click()
+  await page.getByText(/续接原会话和文件.*1\.8800/).waitFor()
+  await page.getByText('耗时与费用明细',{exact:true}).click()
+  await page.getByText('大模型共 10 次（编剧及改稿 2 次，制作 8 次）· 生图另计 3 次',{exact:true}).waitFor()
+  await page.getByText(/其中空响应自动重试 1 次/).waitFor()
+  await button('恢复生成').click()
+  await button('恢复生成').waitFor({state:'hidden'})
+  assert.deepEqual(resumes.at(-1),{id:previous.id,attempt:1,engine:'antigravity'})
+  await button('角色库').click()
+  reads['/api/stickman/animation/jobs'].jobs = [{
+    ...previous, pipeline:7,engine:'antigravity',movie:true,finished:undefined,
+    duration:60,elapsed:126,cost:{cny:.49,pending:1,base:.45,draft:.04,images:0},
+    refining:true, recoverable:false, playableSeconds:121, stage:'检查中',
+  }]
+  await button('AI 动画').click()
+  await page.getByText(/已通过音视频校验，可以先下载/).waitFor()
+  await button('查看原片').waitFor()
+  assert.equal(await button('恢复生成').count(),0)
+  await page.getByText('耗时与费用明细',{exact:true}).click()
+  await page.getByText(/提交后首次可下载 2 分 1 秒/).waitFor()
   await button('角色库').click()
   reads['/api/stickman/animation/jobs'].enabled=false
-  reads['/api/stickman/animation/jobs'].jobs = [{...previous, pipeline:6, inspect:true, resumeMode:'offline'}]
+  reads['/api/stickman/animation/jobs'].jobs = [{...previous, pipeline:7, engine:'antigravity', inspect:true, resumeMode:'offline'}]
   await button('AI 动画').click()
   await button('本地恢复（免费）').click()
   await button('本地恢复（免费）').waitFor({state:'hidden'})

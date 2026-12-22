@@ -94,20 +94,24 @@ done
 python3 -c "import numpy, scipy, soundfile, PIL, importlib.util as u; assert u.find_spec('kokoro_onnx') and u.find_spec('misaki')"
 ffmpeg -nostdin -loglevel error -f lavfi -i color=s=32x32 -f lavfi -i anullsrc -t 0.1 -c:v libx264 -c:a aac check.mp4
 ffprobe -v error -show_entries stream=codec_name -of csv=p=0 check.mp4
+python3 -c "import zipfile; print('voices='+','.join(n[:-4] for n in zipfile.ZipFile('/tts/voices.bin').namelist() if n.endswith('.npy')))"
 """
     response=execute(work,script)
     if not response.startswith("exit 0\n") or not {"h264","aac"}.issubset(response.splitlines()):
         raise RuntimeError("studio tools failed: "+response[-320:])
+    return next((line[7:] for line in response.splitlines() if line.startswith("voices=")), "")
 
 
 def ensure_runtime(work):
-    global _verified
+    global _verified, _voices
     if not _verified:
-        verify_runtime(work)
+        _voices=verify_runtime(work)
         _verified=True
+    return _voices
 
 
 _verified=False
+_voices=""
 
 
 if __name__=="__main__":

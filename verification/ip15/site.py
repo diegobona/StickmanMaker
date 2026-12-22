@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import hmac
+import io
 from http.client import HTTPConnection
 import json
 import os
@@ -13,15 +14,24 @@ from unittest.mock import patch
 import uuid
 
 from offline import fixture, images, server
+import artwork
 import ledger
 import local
 import sdk_film
+import sdk_state
+import studio_run
 from runner import save
 from test_studio import stream
 from test_artwork import image_reply
 
 
 class Site(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Pillow loads submodules lazily. Resolve its persistent dependency
+        # directory before each temporary HOME is mounted and removed.
+        artwork.pillow()
+
     def setUp(self):
         # Separate HOME and job tree. Mount dependencies only, no website keys or history.
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -41,6 +51,15 @@ class Site(unittest.TestCase):
         self.owner=local.STORE/hashlib.sha256(self.account.encode()).hexdigest()
         self.folder=self.owner/self.ident
         self.requests=[]
+        self.late=0
+        self.cuts=set()
+        self.empty=set()
+        self.heartbeat=b': ping\n\n'
+        self.enterContext(patch('sdk_session.EMPTY_RETRY_DELAY',0))
+        self.combined=False
+        self.actions={}
+        self.call_fee=.03
+        self.enterContext(patch('workshop.SETTLEMENT_WAIT',.1))
         self.body=dict(engine='antigravity',model=ledger.HELIUM,script='旁白：测试。\n动作：甲回头。',
                        seconds=10,ratio='9:16',background='离线背景',style='粉笔黑板火柴人',
                        images=[dict(id=str(n),data=base64.b64encode(fixture(n)).decode()) for n in (1,2)],
@@ -68,22 +87,47 @@ class Site(unittest.TestCase):
         save(self.folder/'charges'/(label+'.json'),dict(state='settled',request_id=label,cny=cost))
 
     def image(self,req):
+        if self.combined:
+            end=time.monotonic()+4
+            while not (self.folder/'work/layout.txt').exists() and time.monotonic()<end:
+                time.sleep(.02)
+            if not (self.folder/'work/layout.txt').exists():
+                raise AssertionError('image request and preparation did not overlap')
         self.bill('image-01',.02)
         return image_reply('image-01')
 
     def connect(self,req,info):
         self.requests.append(json.loads(req.data))
         n=len(self.requests)
-        self.bill(info['label'],.03)
+        if self.late!=n:
+            self.bill(info['label'],self.call_fee)
+        if n in self.empty:
+            result=io.BytesIO(self.heartbeat)
+            result.headers={'content-type':'text/event-stream','x-request-id':info['label']}
+            result.status=200
+            return result
+        n-=sum(i<n for i in self.empty)
+        if n in self.cuts:
+            result=stream([dict(content="unfinished")],"length")
+            result.headers['x-request-id']=info['label']
+            return result
+        n-=sum(i<n for i in self.cuts)
         if n==1:
             tool,args='generate_images',dict(prompts=['test'])
+            if self.combined:
+                tool,args='prepare_assets',dict(prompts=['test','test'],command='echo first > layout.txt')
         if n==2:
             cmd=('set -e; test -s ref-00.png; test -s ref-01.png; test -s image-01.png; '
                  'ffmpeg -loglevel error -f lavfi -i testsrc2=size=180x320:rate=24 '
                  '-f lavfi -i sine=frequency=440 -t 10 -c:v libx264 -c:a aac movie.mp4; '
                  'ffmpeg -loglevel error -i movie.mp4 -frames:v 1 out.png')
             tool,args='run_and_preview',dict(command=cmd,path='/work/out.png')
-        if n<=2:
+            if self.combined:
+                tool='edit_and_preview'
+                args.update(source='layout.txt',before='first',after='updated')
+        if n in self.actions:
+            tool,args=self.actions[n]
+        if n<=2 or n in self.actions:
             cmd=dict(index=0,id='c'+str(n),type='function',function=dict(name=tool,arguments=json.dumps(args)))
             result=stream([dict(tool_calls=[cmd])],'tool_calls')
         else:
@@ -113,12 +157,94 @@ class Site(unittest.TestCase):
         self.assertFalse(self.requests)
 
     def test_legacy_route(self):
-        del self.body['engine']
+        self.body['engine']='classic'
         with patch.object(local.POOL,'submit') as submit:
             self.assertEqual(self.http('film',self.body)[0],202)
             self.assertEqual(submit.call_args.args[-1]['pipeline'],6)
             self.assertEqual(self.http('film',dict(self.body,engine='antigravity'))[0],409)
             self.assertEqual(submit.call_count,1)
+
+    def test_default_route(self):
+        for field in ('model','engine'):
+            del self.body[field]
+        with patch.object(local.POOL,'submit') as submit:
+            self.assertEqual(self.http('film',self.body)[0],202)
+            status=submit.call_args.args[-1]
+            self.assertEqual((status['engine'],status['pipeline'],status['model']),
+                             ('antigravity',7,ledger.HELIUM))
+            self.assertEqual(self.http('jobs')[1]['defaultEngine'],'antigravity')
+            self.ident=str(uuid.uuid4())
+            with patch.object(local,'ANTIGRAVITY',False):
+                self.assertEqual(self.http('film',self.body)[0],400)
+            self.assertEqual(submit.call_count,1)
+
+    def test_empty_after_image_retries_only_current_request(self):
+        self.empty={2}
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertTrue(job.get('movie'),job)
+        self.assertEqual(self.requests[1],self.requests[2])
+        self.assertEqual((job['requestCount'],job['imageCount'],job['sdkRetries']),(4,1,1))
+        self.assertEqual((job['cost']['cny'],job['cost']['pending']),(.14,0))
+        self.assertEqual(job['attempt'],0)
+        self.assertFalse((self.folder/'turn-002.issued').exists())
+        self.assertEqual(ledger.read(self.folder/'calls/turn-003.json')['retryOf'],'turn-002')
+        self.assertEqual(len(list(self.folder.glob('exec-*.json'))),1)
+
+    def test_two_empty_streams_pause_and_keep_assets(self):
+        # Leave room for the final response plus the expanded SDK tool schema.
+        self.call_fee=.025
+        self.empty={2,3}
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertIn('心跳',job['stage'])
+        self.assertIn('重试',job['stage'])
+        self.assertEqual(job['resumeMode'],'sdk')
+        self.assertEqual(job['cost']['cny'],.095)
+        self.assertEqual(len(self.requests),3)
+        self.assertTrue((self.folder/'work/image-01.png').is_file())
+        self.assertEqual(self.http('resume',dict(id=self.ident,attempt=0,engine='antigravity'))[0],202)
+        job=self.finished()
+        self.assertTrue(job.get('movie'),job)
+        self.assertEqual((job['imageCount'],job['sdkRetries'],job['cost']['cny']),(1,1,.145))
+
+    def test_resume_can_deliver_before_final_ack(self):
+        self.empty={2,3}
+        self.http('film',self.body)
+        self.assertEqual(self.finished()['cost']['cny'],.11)
+        self.call_fee=.05
+        self.http('resume',dict(id=self.ident,attempt=0,engine='antigravity'))
+        job=self.finished()
+        self.assertTrue(job.get('movie'),job)
+        self.assertTrue(job.get('sdkBudgetReached'),job)
+        self.assertEqual((job['imageCount'],job['requestCount'],job['cost']['cny']),(1,4,.16))
+
+    def test_heartbeat_waits_for_receipt(self):
+        self.empty={1}
+        self.late=1
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertEqual((len(self.requests),job['cost']['pending']),(1,1))
+        self.assertFalse(job['recoverable'])
+        self.assertIn('账单',job['stage'])
+
+    def test_heartbeat_cannot_borrow_next_turn_budget(self):
+        self.empty={1}
+        with patch('workshop.model_reserve',return_value=.48):
+            self.http('film',self.body)
+            job=self.finished()
+        self.assertEqual(len(self.requests),1)
+        self.assertIn('预算',job['stage'])
+        self.assertEqual(job['cost']['cny'],.03)
+
+    def test_partial_response_is_not_heartbeat_only(self):
+        self.empty={1}
+        self.heartbeat+=b'data: {"choices":[{"delta":{"content":"unfinished"}}]}\n\n'
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertEqual(len(self.requests),1)
+        self.assertFalse(job.get('movie'))
+        self.assertFalse((self.folder/'turn-001.issued').exists())
 
     def test_draft_spend_blocks_work_before_first_charge(self):
         draft=str(uuid.uuid4())
@@ -152,6 +278,8 @@ class Site(unittest.TestCase):
         self.assertEqual(len(self.requests),3)
         first=self.requests[0]
         text=json.dumps(first['messages'],ensure_ascii=False)
+        for hint in ('compare_views','避免对未变化的画面重复检查','及时结束','begin_assets','collect_assets'):
+            self.assertIn(hint,text)
         for value in ('甲回头','离线背景','粉笔黑板火柴人','成片时长 10 秒','9:16','第2行第4字起用图2'):
             self.assertIn(value,text)
         self.assertEqual(images(first),[fixture(1),fixture(2)])
@@ -164,6 +292,333 @@ class Site(unittest.TestCase):
         self.account='different'
         self.assertFalse(self.http()[1]['jobs'])
         self.assertNotEqual(self.http(self.ident+'/original')[0],200)
+
+    def test_delayed_receipt_then_replay(self):
+        self.late=2
+        # Simulate interruption after a complete reply was saved but before
+        # it could be issued to the SDK. Ordinary delayed bills now overlap.
+        import sdk_session
+        encode=sdk_session.stream_result
+        def interrupt(msg,info):
+            if info['label']=='turn-002':
+                raise sdk_session.Paused('pending charge')
+            return encode(msg,info)
+        with patch('sdk_session.stream_result',side_effect=interrupt):
+            self.assertEqual(self.http('film',self.body)[0],202)
+            job=self.finished()
+        self.assertFalse(job['recoverable'])
+        self.assertEqual(job['cost']['pending'],1)
+        self.assertFalse((self.folder/'work/movie.mp4').exists())
+        self.bill('turn-002',.03)
+        job=self.finished()
+        self.assertEqual(job['resumeMode'],'sdk',job)
+        self.assertEqual(len(self.requests),2)
+        data=dict(id=self.ident,attempt=0,engine='antigravity')
+        self.ident=str(uuid.uuid4())
+        self.assertEqual(self.http('resume',dict(data,offlineOnly=True))[0],400)
+        self.assertEqual(self.http('resume',data)[0],202)
+        self.assertEqual(self.http('resume',data)[0],202)
+        job=self.finished()
+        self.assertTrue(job.get('movie'),job)
+        self.assertEqual((job['attempt'],job['requestCount'],job['imageCount']),(1,3,1))
+        self.assertEqual(job['cost']['extra'],.03)
+        self.assertEqual(job['cost']['cny'],.11)
+        self.assertEqual(len(list((self.folder/'sessions').glob('*.db'))),1)
+        self.assertEqual(len(self.requests),3)
+
+    def test_late_bill_allows_local_render_but_not_overcommit(self):
+        self.late=2
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertEqual(job['cost']['pending'],1)
+        self.assertTrue(job['movie'],job)
+        self.assertEqual(len(self.requests),2)
+        self.assertTrue((self.folder/'turn-002.issued').exists())
+        self.assertFalse((self.folder/'turn-003.claimed').exists())
+
+    def test_overlap_billing_with_next_request_within_budget(self):
+        self.late=1
+        self.actions[1]=('shell',dict(command='echo first > layout.txt'))
+        self.actions[2]=('shell',dict(command='echo next >> layout.txt'))
+        def overdue(req,info):
+            if info['label']=='turn-002':
+                self.bill('turn-001',.03)
+            return self.connect(req,info)
+        with patch('studio_api.connect',side_effect=overdue), patch('workshop.SETTLEMENT_WAIT',3):
+            self.http('film',dict(self.body,seconds=60))
+            job=self.finished()
+        self.assertEqual(len(self.requests),3,job)
+        self.assertEqual((job['cost']['pending'],job['cost']['cny']),(0,.09))
+
+    def test_background_assets_overlap_tool_turns(self):
+        self.call_fee=.005
+        self.combined=True # the mock image server waits for layout.txt
+        self.actions[1]=self.actions[2]=('begin_assets',dict(prompts=['test']))
+        self.actions[3]=('shell',dict(command='echo first > layout.txt'))
+        self.actions[4]=('collect_assets',{})
+        self.actions[5]=('shell',dict(command='test -s image-01.png && touch received'))
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertEqual((job['requestCount'],job['imageCount']),(6,1),job)
+        self.assertTrue((self.folder/'work/received').is_file(),job)
+        self.assertEqual(len(images(self.requests[4])),3)
+        self.assertEqual((job['cost']['pending'],job['cost']['cny']),(0,.05))
+        image=ledger.read(self.folder/'calls/image-01.json')
+        command=ledger.read(self.folder/'exec-001.json')
+        self.assertLess(command['started'],image['started']+image['seconds'])
+
+    def test_background_image_reservation_before_post(self):
+        self.actions[1]=('begin_assets',dict(prompts=['one','two','three','four']))
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertEqual(job['imageCount'],0)
+        self.assertIn('Insufficient remaining image budget',str(self.requests[1]['messages']))
+
+    def test_bad_receipt_does_not_buy_next_call(self):
+        def mismatch(req,info):
+            response=self.connect(req,info)
+            save(self.folder/'charges'/(info['label']+'.json'),
+                 dict(state='settled',request_id='other',cny=0))
+            return response
+        with patch('studio_api.connect',side_effect=mismatch):
+            self.http('film',self.body)
+            job=self.finished()
+        self.assertEqual((job['imageCount'],len(self.requests)),(0,1))
+        self.assertFalse(job.get('movie'))
+
+    def test_paid_interruption_preserves_assets(self):
+        self.cuts={2,3}
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertEqual(job['resumeMode'],'sdk',job)
+        self.assertFalse((self.folder/'turn-002.json').exists())
+        self.assertEqual(job['requestCount'],3)
+        self.assertIn('write_part',str(self.requests[2]['messages'][-1]))
+        self.assertNotIn('unfinished',str(self.requests[2]))
+        self.assertEqual(ledger.read(self.folder/'calls/turn-003.json')['splitOf'],'turn-002')
+        data=dict(id=self.ident,attempt=0,engine='antigravity',reuseOnly=True)
+        self.ident=str(uuid.uuid4())
+        self.assertEqual(self.http('resume',data)[0],202)
+        job=self.finished()
+        self.assertTrue(job.get('movie'),job)
+        self.assertEqual((job['attempt'],job['imageCount'],job['requestCount']),(1,1,5))
+        self.assertEqual((job['cost']['cny'],job['cost']['extra']),(.17,.06))
+        self.assertIn('image-01',str(self.requests[3]['messages']))
+        names={t['function']['name'] for t in self.requests[3]['tools']}
+        self.assertIn('write_part',names)
+        self.assertFalse(names & {'generate_images','prepare_assets','begin_assets'})
+
+    def test_split_and_finish(self):
+        self.cuts={2}
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertTrue(job.get('movie'),job)
+        self.assertEqual((job['attempt'],job['imageCount'],job['requestCount']),(0,1,4))
+        self.assertFalse((self.folder/'turn-002.issued').exists())
+        self.assertEqual(job['cost']['cny'],.14)
+
+    def test_split_requires_budget_and_settlement(self):
+        self.cuts={1}
+        self.call_fee=.49
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertEqual((job['requestCount'],job['cost']['cny']),(1,.49))
+        self.assertIn('预算',job['stage'])
+
+    def test_segment_resume_in_nested_file(self):
+        self.actions[1]=('write_part',dict(path='src/note',offset=0,text='甲\n'))
+        self.actions[2]=('write_part',dict(path='src/note',offset=4,text='乙'))
+        self.cuts={2}
+        self.late=2
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertEqual(job['requestCount'],2)
+        self.bill('turn-002',.03)
+        self.assertIn('src/note',sdk_state.continuation(self.folder))
+        self.ident=str(uuid.uuid4())
+        self.assertEqual(self.http('resume',dict(id=job['id'],attempt=0,engine='antigravity'))[0],202)
+        job=self.finished()
+        work=self.folder/'work'
+        path=work/'src/note'
+        self.assertEqual(path.read_text(),'甲\n乙')
+        def part(name,offset,data):
+            return studio_run.execute(work,sdk_state.write_command(name,offset,data))
+        self.assertIn('already saved',part('src/note',4,'乙'))
+        self.assertIn('mismatch',part('src/note',0,'错'))
+        self.assertIn('"next_offset": 7',part('src/note',0,''))
+        (work/'link').symlink_to('src/note')
+        for rel in ('link','src/../src/note','/tmp/test'):
+            self.assertIn('exit 1',part(rel,7,'x'))
+        self.assertEqual(path.read_text(),'甲\n乙')
+
+    def test_local_only_recovery(self):
+        # Simulate an archived task that stopped after a tool call at the cap.
+        self.http('film',self.body)
+        self.assertTrue(self.finished()['movie'])
+        status=self.folder/'status.json'
+        old=ledger.read(status)
+        for key in ('movie','firstPlayable','originalReady'):
+            old.pop(key,None)
+        (self.folder/'movie.mp4').unlink()
+        (self.folder/'calls/turn-003.json').unlink()
+        (self.folder/'turn-003.json').unlink()
+        save(status,dict(old,sdkBudgetReached=True,blocked=True))
+        job=self.finished()
+        self.assertEqual(job['resumeMode'],'offline',job)
+        data=dict(id=self.ident,attempt=0,offlineOnly=True)
+        self.ident=str(uuid.uuid4())
+        with patch.multiple(local,ENABLED=False,ANTIGRAVITY=False):
+            self.assertEqual(self.http('resume',data)[0],202)
+            job=self.finished()
+        self.assertTrue(job.get('movie'),job)
+        self.assertEqual(len(self.requests),3)
+        self.assertEqual(job['cost']['pending'],0)
+
+    def test_download_before_session_ends_and_delayed_bill(self):
+        self.late=3
+        def inspect(request,info):
+            if info['label']=='turn-003':
+                self.ready_at_check=self.http(self.ident+'/original')[0]
+            return self.connect(request,info)
+        with patch('studio_api.connect',side_effect=inspect):
+            self.http('film',self.body)
+            job=self.finished()
+        self.assertEqual(self.ready_at_check,200)
+        self.assertTrue(job['movie'])
+        self.assertFalse(job.get('refining'))
+        self.assertEqual(job['cost']['pending'],1)
+        self.assertLessEqual(job['playableSeconds'],job['elapsed'])
+
+    def test_failed_refinement_keeps_validated_download(self):
+        self.actions[3]=('shell',dict(command='printf damaged > movie.mp4'))
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertTrue(job['movie'])
+        self.assertIn('未通过',job['warning'])
+        self.assertEqual((self.folder/'work/movie.mp4').read_bytes(),b'damaged')
+        self.assertEqual(self.http(self.ident+'/original')[1][4:8],b'ftyp')
+
+    def test_new_valid_render_replaces_earlier_download(self):
+        self.call_fee=.005
+        self.actions[3]=('shell',dict(command=(
+            'mv movie.mp4 first.mp4 && ffmpeg -loglevel error -i first.mp4 '
+            '-metadata title=refined -c copy movie.mp4')))
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertTrue(job['movie'])
+        self.assertNotIn('warning',job)
+        received=self.http(self.ident+'/original')[1]
+        self.assertNotEqual(received,(self.folder/'work/first.mp4').read_bytes())
+        self.assertEqual(received,(self.folder/'work/movie.mp4').read_bytes())
+
+    def test_interruption_after_render_never_loses_movie(self):
+        self.call_fee=.005
+        self.empty={3,4}
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertTrue(job['movie'])
+        self.assertIn('心跳',job['warning'])
+        self.assertEqual(self.http(self.ident+'/original')[0],200)
+        self.assertEqual((job['sdkRetries'],job['imageCount']),(1,1))
+
+    def test_invalid_snapshot_not_delivered(self):
+        self.actions[2]=('shell',dict(command='printf damaged > movie.mp4'))
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertFalse(job.get('movie'))
+        self.assertEqual(self.http(self.ident+'/original')[0],404)
+        self.assertNotEqual(job.get('resumeMode'),'offline')
+
+    def test_compare_views_and_crop(self):
+        self.call_fee=.005
+        self.actions[3]=('compare_views',dict(paths=['out.png','out.png','image-01.png'],box=[],grid=False))
+        self.actions[4]=('compare_views',dict(paths=['out.png'],box=[0,0,100,160],grid=True))
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertTrue(job['movie'])
+        self.assertEqual(len(self.requests),5,job)
+        original=images(self.requests[2])[-1]
+        shown=images(self.requests[3])
+        self.assertEqual(shown.count(original),1)
+        self.assertEqual(len(shown),4) # two portraits and two distinct views
+        from PIL import Image
+        detail=images(self.requests[4])
+        self.assertIn(original,detail)
+        self.assertEqual(Image.open(io.BytesIO(detail[2])).size,(100,160))
+        with Image.open(self.folder/'work/out.png') as src:
+            self.assertEqual(src.size,(180,320))
+
+    def test_stop_only_after_guided_repeat(self):
+        self.call_fee=.005
+        for i in range(3,9):
+            self.actions[i]=('preview',dict(path='out.png' if i%2 else 'image-01.png'))
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertTrue(job['movie'])
+        # 3 requests A, 4 requests B, 5 requests A. Request 6 sees both
+        # together and the guidance. Asking for B again must not buy 7.
+        self.assertEqual(len(self.requests),6,job)
+        self.assertIn('内容没有变化',str(self.requests[-1]['messages']))
+        self.assertEqual(len(images(self.requests[-1])),4)
+        self.assertIn('重复检查',job['stage'])
+        self.assertFalse((self.folder/'turn-007.claimed').exists())
+        self.assertEqual(job['cost']['cny'],.05)
+
+    def test_review_allows_real_edit_and_new_view(self):
+        self.call_fee=.005
+        for i in (3,4,6,7):
+            self.actions[i]=('preview',dict(path='out.png'))
+        self.actions[5]=('shell',dict(command='cp image-01.png out.png'))
+        self.actions[8]=('compare_views',dict(paths=['out.png'],box=[0,0,120,150],grid=False))
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertEqual(len(self.requests),9,job)
+        self.assertTrue(job['movie'])
+        self.assertNotIn('重复检查',job['stage'])
+
+    def test_no_early_exit_without_movie(self):
+        self.call_fee=.005
+        for i in range(2,6):
+            self.actions[i]=('preview',dict(path='image-01.png'))
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertEqual(len(self.requests),6,job)
+        self.assertFalse(job.get('movie'))
+
+    def test_budget_stop_still_delivers(self):
+        self.call_fee=.065
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertTrue(job['movie'],job)
+        self.assertTrue(job['sdkBudgetReached'])
+        self.assertEqual(len(self.requests),2)
+        self.assertEqual(self.http(self.ident+'/original')[0],200)
+
+    def test_parallel_preparation_and_edit(self):
+        self.combined=True
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertTrue(job.get('movie'),job)
+        self.assertEqual((job['imageCount'],job['requestCount']),(1,3))
+        self.assertIn('zm_yunxi',str(self.requests[0]['messages']))
+        self.assertIn('prepare_assets',[t['function']['name'] for t in self.requests[0]['tools']])
+        self.assertEqual(len(images(self.requests[1])),3)
+        self.assertEqual(len(images(self.requests[2])),3)
+        self.assertNotEqual(images(self.requests[1])[-1],images(self.requests[2])[-1])
+        for i,request in enumerate(self.requests[1:],1):
+            c=ledger.read(self.folder/f'calls/turn-{i+1:03}.json')
+            self.assertEqual(c['previews'][-1],hashlib.sha256(images(request)[-1]).hexdigest())
+        cmd=ledger.read(self.folder/'exec-001.json')
+        img=ledger.read(self.folder/'calls/image-01.json')
+        overlap=min(a['started']+a['seconds'] for a in [cmd,img])-max(a['started'] for a in [cmd,img])
+        self.assertGreater(overlap,0)
+        work=self.folder/'work'
+        self.assertEqual((work/'layout.txt').read_text(),'updated\n')
+        for old in ('missing','d'):
+            log=studio_run.execute(work,sdk_state.edit_command('layout.txt',old,'bad','touch accidental'))
+            self.assertIn('unique context',log)
+            self.assertEqual((work/'layout.txt').read_text(),'updated\n')
+            self.assertFalse((work/'accidental').exists())
 
 
 if __name__=='__main__':

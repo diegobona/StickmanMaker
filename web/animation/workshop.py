@@ -43,9 +43,10 @@ def allowance(story):
     return budget(story["seconds"],story.get("inspect",False))
 
 
-def settled(folder, wait=False, *, held=()):
-    # Only a live group's own reserved images may lack receipts. A restart
-    # has no such reservations, and must reconcile every existing claim.
+def settled(folder, wait=False, *, held=(), pending_models=None):
+    # Only in-memory reservations from this process may overlap billing.
+    # Restarts must reconcile every claim before any new paid action.
+    pending_models=pending_models or {}
     for marker in folder.glob("*.claimed"):
         if marker.stem not in held and not (folder/"calls"/(marker.stem+".json")).exists():
             raise Stop("上次请求状态不明，未重复提交")
@@ -70,6 +71,13 @@ def settled(folder, wait=False, *, held=()):
         if not rid or rid in seen:
             raise Stop("请求编号缺失或重复，暂停核账")
         seen.add(rid)
+        if path.stem in pending_models and not bill.exists():
+            amount=pending_models[path.stem]
+            if not (amount>0 and math.isfinite(amount) and call.get("reservedCny")==amount
+                    and call.get("requested")==HELIUM and call.get("done")):
+                raise Stop("模型预留费用与请求不一致")
+            used+=amount
+            continue
         if reserved and not bill.exists():
             continue
         if wait and not bill.exists():
@@ -144,6 +152,7 @@ def metrics(folder):
     return dict(turns=len(calls),noWrite=sum(not r["progress"] and not r["error"] for r in results),
                 failed=sum(bool(r["error"]) for r in results),
                 truncated=sum(r.get("finish")=="length" for r in receipts),
+                heartbeatRetries=sum(bool(r.get("retryOf")) for r in receipts),
                 modelSeconds=round(sum(r.get("seconds",0) for r in receipts),1))
 
 

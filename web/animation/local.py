@@ -36,13 +36,16 @@ def send_film(folder, body, status):
     status["started"] = time.time()
     def notify(stage, **flags):
         if flags.get("movie"):
-            status.setdefault("originalReady",time.time())
+            if status.get("pipeline")==7:
+                status.setdefault("firstPlayable",time.time())
+            if not flags.get("refining"):
+                status.setdefault("originalReady",time.time())
         status.update(stage=stage, **flags)
         save(folder/"status.json", status)
     try:
         if status.get("pipeline")==7:
-            if not ANTIGRAVITY or not ENABLED:
-                raise workshop.Stop("Antigravity 试用引擎未开启")
+            if not status.get("offlineOnly") and (not ANTIGRAVITY or not ENABLED):
+                raise workshop.Stop("Antigravity SDK 未开启")
             import sdk_film
             return sdk_film.make_film(folder,body,KEY,status,notify)
         if status.get("pipeline")==6:
@@ -56,7 +59,8 @@ def send_film(folder, body, status):
                 status["blocked"]=True
             detail = str(error) if isinstance(error,batch.Pause) else "未收到完整制作结果或执行中断"
             save(folder/"failure.json", {"type":type(error).__name__})
-            notify(detail+("。未再发起请求。" if status.get("pipeline")==6 else "。已停止，未自动重试。"))
+            suffix={6:"。未再发起请求。",7:"。任务已暂停。"}.get(status["pipeline"],"。已停止，未自动重试。")
+            notify(detail+suffix)
             return
         modules = error.modules if isinstance(error,ModuleError) else []
         save(folder/"failure.json", {"type":type(error).__name__, "modules":modules})
@@ -70,7 +74,8 @@ def send_film(folder, body, status):
 
 def recovery_mode(folder,job):
     if job.get("pipeline")==7:
-        return None
+        import sdk_state
+        return sdk_state.recovery(folder,job)
     if job.get("pipeline")==6:
         return workshop.next_mode(folder,job)
     if job.get("attempt",0) or (folder/"calls/repair.json").exists():
@@ -107,18 +112,19 @@ def resume(owner,body,token,*,allow_limit_upgrade=False,allow_finish=False):
         attempt=current.get("attempt",0)
         if token==current.get("resumeToken"):
             return {"id":ident}
-        if current.get("pipeline")==7:
-            raise ValueError("SDK jobs cannot be replayed through legacy recovery")
         if current.get("movie") or not current.get("finished") or body.get("attempt")!=attempt:
             raise ValueError("not resumable")
         migrate=body.get("workshop") is True and can_upgrade(folder,current)
         if body.get("workshop") and not migrate:
             raise ValueError("not eligible")
         offline=False
-        if current.get("pipeline")==6:
+        if current.get("pipeline") in (6,7):
             mode=recovery_mode(folder,current)
             if not mode or (body.get("offlineOnly") and mode!="offline"):
                 raise ValueError("workspace paused")
+            if current["pipeline"]==7 and mode!="offline" and (
+                    not ANTIGRAVITY or not ENABLED or body.get("engine")!="antigravity"):
+                raise ValueError("SDK continuation not enabled")
             offline=mode=="offline"
         elif body.get("offlineOnly"):
             raise ValueError("local recovery unavailable")
@@ -144,7 +150,7 @@ def resume(owner,body,token,*,allow_limit_upgrade=False,allow_finish=False):
                 shutil.copyfile(folder/name,archive/f"{attempt}-{name}")
         updated={k:v for k,v in current.items() if k not in ("started","finished","originalReady","warning","failedModules")}
         updated.update(submitted=time.time(), stage="恢复排队中", attempt=attempt+1,resumeToken=token)
-        if updated.get("pipeline")==6 and not offline:
+        if updated.get("pipeline") in (6,7) and not offline:
             updated.pop("blocked",None)
         updated["offlineOnly"]=offline
         if body.get("reuseOnly") is True:
@@ -167,6 +173,10 @@ def report(path):
         job.update(usage(path.parent))
         if job["pipeline"]==6:
             job["workshop"]=workshop.metrics(path.parent)
+        if job["pipeline"]==7:
+            metrics=workshop.metrics(path.parent)
+            job["sdkSeconds"]=metrics["modelSeconds"]
+            job["sdkRetries"]=metrics["heartbeatRetries"]
         if job["recoverable"]:
             job["resumeMode"]=recovery_mode(path.parent,job) or can_upgrade(path.parent,job) or None
             job["recoverable"]=bool(job["resumeMode"])
@@ -190,6 +200,8 @@ def report(path):
     if "submitted" in job:
         end=job.get("finished", time.time())
         job["elapsed"]=round(end-job["submitted"],1)
+        if job.get("firstPlayable"):
+            job["playableSeconds"]=round(job["firstPlayable"]-job["submitted"],1)
         job["queue"]=round(job.get("started",end)-job["submitted"],1)
         if job.get("originalReady"):
             job["baseSeconds"]=round(job["originalReady"]-job["started"],1)
@@ -199,6 +211,8 @@ def report(path):
         if job["attempt"]:
             history=[json.loads((path.parent/"attempts"/f"{i}.json").read_text()) for i in range(job["attempt"])]
             previous=sum(t["finished"]-t["submitted"] for t in history)
+            if "playableSeconds" in job:
+                job["playableSeconds"]+=previous
             job["extraSeconds"]=round(job["elapsed"]+previous-(history[0]["finished"]-history[0]["submitted"]),1)
             job["elapsed"]+=previous
             job["queue"]+=sum(t["started"]-t["submitted"] for t in history)
@@ -207,10 +221,11 @@ def report(path):
 
 
 def validate(body):
-    engine=body.get("engine","classic")
+    engine=body.get("engine","antigravity" if body.get("model")==HELIUM else "classic")
     if engine not in ("classic","antigravity") or (engine=="antigravity" and
             (not ANTIGRAVITY or body.get("model")!=HELIUM)):
         raise ValueError("engine")
+    body["engine"]=engine
     if type(body.get("inspect",False)) is not bool or type(body["seconds"]) is not int or not 10 <= body["seconds"] <= 180:
         raise ValueError("options")
     if body["ratio"] not in SIZES or body["style"] not in ("彩色手绘火柴人","极简黑白火柴人","粉笔黑板火柴人"):
@@ -228,16 +243,21 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self,status,data):
         media = isinstance(data, Path)
         raw = None if media else encode(data).encode()
-        self.send_response(status)
-        self.send_header("Content-Type","video/mp4" if media else "application/json")
-        self.send_header("Content-Length",str(data.stat().st_size if media else len(raw)))
-        self.send_header("Cache-Control","private,no-store")
-        self.end_headers()
-        if media:
-            with data.open("rb") as f:
+        # A refinement may replace the public path during a download.
+        f=data.open("rb") if media else None
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type","video/mp4" if media else "application/json")
+            self.send_header("Content-Length",str(os.fstat(f.fileno()).st_size if media else len(raw)))
+            self.send_header("Cache-Control","private,no-store")
+            self.end_headers()
+            if media:
                 shutil.copyfileobj(f,self.wfile)
-        else:
-            self.wfile.write(raw)
+            else:
+                self.wfile.write(raw)
+        finally:
+            if f:
+                f.close()
 
     def handle_task(self):
         self.connection.settimeout(30)
@@ -259,7 +279,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.command=="GET":
             if path=="jobs":
                 statuses=sorted(owner.glob("*/status.json"),key=lambda p:p.stat().st_mtime,reverse=True)
-                return self.reply(200,dict(enabled=ENABLED,pipeline=6,imageTools=True,antigravity=ANTIGRAVITY,
+                return self.reply(200,dict(enabled=ENABLED,pipeline=7,defaultEngine="antigravity",
+                                           imageTools=True,antigravity=ANTIGRAVITY,
                                            failedDrafts=draft_records.recent(owner),
                                            jobs=[report(p) for p in statuses]))
             match=re.fullmatch(f"({ID})/(original|checked)",path)
@@ -278,11 +299,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403,{})
         if path=="resume":
             return self.reply(202,resume(owner,body,ident))
-        model=body.get("model",MODEL)
+        model=body.get("model",HELIUM)
         if model not in MODELS:
             return self.reply(400,{})
         body["model"]=model
         if path=="film":
+            if model==HELIUM and body.get("engine","antigravity")=="antigravity":
+                body.setdefault("imageTools",True)
             if type(body.get("imageTools",False)) is not bool or (body.get("imageTools") and model!=HELIUM):
                 return self.reply(400,{})
             validate(body)
@@ -337,10 +360,14 @@ class Handler(BaseHTTPRequestHandler):
             result.update(draftId=ident, draftSeconds=round(time.time()-start,1))
             save(folder/"draft.json",result)
             return self.reply(200,result)
-        engine=body.get("engine","classic")
+        engine=body["engine"]
         pipeline=7 if engine=="antigravity" else (6 if model==HELIUM else 5)
         status=dict(id=ident,model=model,pipeline=pipeline,engine=engine,title=body["script"].strip().splitlines()[0][:36],stage="排队中",
                     submitted=time.time(), duration=body["seconds"], inspect=body.get("inspect",False))
+        if pipeline==7:
+            # Persist the confirmed inputs before acknowledging a queued job.
+            batch.provision(folder,body,pipeline=7)
+            status["budget"]=workshop.budget(body["seconds"],status["inspect"])
         for draft_id in dict.fromkeys(draft_ids):
             try:
                 with (owner/draft_id/"attributed").open("x") as link:
@@ -365,7 +392,8 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=="__main__":
     args=argparse.ArgumentParser()
     args.add_argument("--allow-paid",action="store_true")
-    args.add_argument("--antigravity",action="store_true",help="Offer optional SDK engine in AI animation")
+    args.add_argument("--antigravity",action=argparse.BooleanOptionalAction,default=True,
+                      help="Enable the default SDK engine (use --no-antigravity for legacy only)")
     options=args.parse_args()
     ENABLED=options.allow_paid
     if options.antigravity:
@@ -387,7 +415,11 @@ if __name__=="__main__":
         job=json.loads(status.read_text())
         if not job.get("finished") and "submitted" in job:
             job.setdefault("started",job["submitted"])
-            save(status,dict(job,stage="本地服务已中断，未自动重试",finished=status.stat().st_mtime))
+            if job.get("pipeline")==7 and job.get("movie"):
+                job.update(refining=False,stage="服务中断，已保留最近通过校验的版本")
+            else:
+                job.update(stage="本地服务已中断，未自动重试")
+            save(status,dict(job,finished=status.stat().st_mtime))
     if ENABLED:
         Thread(target=reconcile,args=(STORE,KEY),daemon=True).start()
     server.serve_forever()
