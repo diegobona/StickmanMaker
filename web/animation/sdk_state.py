@@ -6,6 +6,7 @@ from pathlib import Path
 import stat
 from hashlib import sha256
 import batch
+import sdk_export
 from ledger import HELIUM, read
 from runner import save
 import workshop
@@ -57,18 +58,33 @@ class Checkpoint:
         self.stamp=None
         self.pending_sheet=None
         self.dirty=False
+        self.export=None
 
     def workspace(self):
         """Detect post-delivery work without interpreting the creator's commands."""
         if not self.stamp:
             return None
+        if self.export:
+            try:
+                return sdk_export.version(self.folder/'work',self.export['inputs'])
+            except (ValueError,OSError):
+                return None
         work=self.folder/'work'
         return {f:f.lstat().st_ctime_ns for base,_,names in os.walk(work,followlinks=False)
                 for name in names for f in [Path(base)/name]}
 
-    def capture(self,before):
+    def capture(self,before,plan=None,success=True):
         stamp=movie_stamp(self.folder)
         if not stamp or self.stamp==stamp:
+            if self.export:
+                self.dirty=self.workspace()!=self.export['version']
+                if plan:
+                    return '没有新的 movie.mp4，未登记导出入口。'
+                if self.dirty and before==self.export['version']:
+                    return '已记录创作变化。请核实实际效果，结束时会本地导出最新修改。'
+                return ''
+            if plan:
+                return '没有新的 movie.mp4，未登记导出入口。'
             if self.stamp and not self.dirty and before!=self.workspace():
                 self.dirty=True
                 return '工作区已变化。若改动影响成片，需重新输出后才会更新下载版本。'
@@ -79,6 +95,9 @@ class Checkpoint:
         sheet=self.folder/'candidate-sheet.png'
         self.pending_sheet=None
         sheet.unlink(missing_ok=True)
+        if not success:
+            save(error,dict(detail='导出命令执行失败'))
+            return '命令未成功，未更新下载版本。'
         try:
             # accept_movie validates a separate snapshot, then atomically replaces
             # the public file. A partial rerender cannot destroy the last good one.
@@ -88,7 +107,15 @@ class Checkpoint:
             return '视频校验未通过，请修正后重新输出。'+read(error)['detail'][-400:]
         error.unlink(missing_ok=True)
         self.dirty=False
-        self.notify('视频已可下载，正在完成检查',movie=True,refining=True)
+        entry=self.folder/'export.json'
+        self.export=plan
+        if plan and self.workspace()==plan['version']:
+            save(entry,plan)
+        else:
+            self.export=None
+            entry.unlink(missing_ok=True)
+        self.notify('视频已可下载，正在完成检查',movie=True,refining=True,
+                    exportRegistered=bool(self.export),reviewFramesSent=False)
         if sheet.is_file() and sheet.stat().st_size:
             key=sha256(sheet.read_bytes()).hexdigest()
             sheet.replace(self.folder/'media'/(key+'.png'))
@@ -96,7 +123,8 @@ class Checkpoint:
         save(self.folder/'sdk-report.json',report)
         spans=report['silence']
         quiet='、'.join(f'{a:g}–{b:g}秒' for a,b in spans) or '未检测到'
-        return ('已保存通过音视频校验的可下载版本。'
+        registration='已登记导出入口。' if self.export else '尚未登记可重复导出入口，后续修改请用 export_movie 输出。'
+        return (registration+'已保存通过音视频校验的可下载版本。'
                 f"画面 {report['width']}×{report['height']} {report['video']} {report['fps']}fps "
                 f"{report['videoSeconds']:g}秒，音轨 {report['audio']} {report['sampleRate']}Hz "
                 f"{report['channels']}声道 {report['audioSeconds']:g}秒。解码、比例、时长和主体长时间冻结抽检通过。"
@@ -151,6 +179,15 @@ def continuation(folder):
         if len(files)>200:
             break
     note='沿用原剧本、会话和已保存成果，继续未完成的工作。不要重复购买已有素材。'
+    if (folder/'images.json').is_file():
+        assets=[]
+        for i in read(folder/'images.json').values():
+            path=folder/'calls'/f'image-{i:02d}.json'
+            info=read(path) if path.is_file() else {}
+            assets.append(info.get('asset') or 'unavailable')
+        if 'unavailable' in assets:
+            note+=' 之前登记的素材按原申请顺序为 '+json.dumps(assets)+'。'
+            note+='可用 collect_assets 免费查看已保存素材。已完成的配音及素材直接复用，缺失部分自主决定如何补足，相同描述不会再次购买。'
     last=last_turn(folder)
     if last and read(last).get('finish')=='length':
         note+=split_notice()

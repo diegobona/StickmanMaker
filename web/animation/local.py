@@ -174,9 +174,12 @@ def report(path):
         if job["pipeline"]==6:
             job["workshop"]=workshop.metrics(path.parent)
         if job["pipeline"]==7:
+            import sdk_cache
             metrics=workshop.metrics(path.parent)
             job["sdkSeconds"]=metrics["modelSeconds"]
             job["sdkRetries"]=metrics["heartbeatRetries"]
+            job["sdkCache"]=sdk_cache.report(path.parent)
+            job["previous"]=job.get("movie",False) and (path.parent/"previous.mp4").is_file()
         if job["recoverable"]:
             job["resumeMode"]=recovery_mode(path.parent,job) or can_upgrade(path.parent,job) or None
             job["recoverable"]=bool(job["resumeMode"])
@@ -283,7 +286,7 @@ class Handler(BaseHTTPRequestHandler):
                                            imageTools=True,antigravity=ANTIGRAVITY,
                                            failedDrafts=draft_records.recent(owner),
                                            jobs=[report(p) for p in statuses]))
-            match=re.fullmatch(f"({ID})/(original|checked)",path)
+            match=re.fullmatch(f"({ID})/(original|checked|previous)",path)
             if not match:
                 return self.reply(404,{})
             folder=owner/match[1]
@@ -291,6 +294,11 @@ class Handler(BaseHTTPRequestHandler):
             revised=match[2]=="checked"
             if not result.get("inspected" if revised else "movie"):
                 return self.reply(404,{})
+            if match[2]=="previous":
+                previous=folder/"previous.mp4"
+                if result.get("pipeline")!=7 or not previous.is_file() or previous.is_symlink():
+                    return self.reply(404,{})
+                return self.reply(200,previous)
             return self.reply(200,folder/("revised" if revised else ".")/"movie.mp4")
         if path not in ("film","draft","resume") or not re.fullmatch(ID,ident):
             return self.reply(403,{})

@@ -36,6 +36,39 @@ def image_reply(label,raw=FIXTURE):
 
 
 class ImageFlow(unittest.TestCase):
+    def test_response_framing_and_validation(self):
+        import gzip
+        payload=image_reply('id').read()
+        for data in (payload,b'\xef\xbb\xbf'+payload,gzip.compress(payload),FIXTURE,
+                     b': ping\n\ndata: '+payload+b'\n\ndata: [DONE]\n\n',
+                     b': ping\n\n'+payload):
+            self.assertEqual(artwork.decode_reply(data,{}),FIXTURE)
+        for data in (payload[:-1],b': ping\n',b'data: {"error":"failed"}',b'<html>error</html>'):
+            with self.assertRaises(ValueError):
+                artwork.decode_reply(data,{})
+
+    def test_saved_result_download_recovery_never_reposts(self):
+        from urllib.error import URLError
+        (self.folder/'calls').mkdir(exist_ok=True)
+        (self.folder/'art').mkdir(exist_ok=True)
+        provider=io.BytesIO(b'{"data":[{"url":"https://apioss31.sydney-ai.com/path"}]}')
+        provider.status=200
+        provider.headers={'x-request-id':'saved'}
+        receipt=self.folder/'calls/image-01.json'
+        with patch('artwork.open_request',side_effect=[provider,URLError('offline'),URLError('offline'),
+                                                       io.BytesIO(FIXTURE)]) as send:
+            with self.assertRaises(URLError):
+                artwork.generate(self.folder,b'test',1,'one','9:16',0)
+            self.assertEqual(ledger.read(receipt)['phase'],'download')
+            self.assertNotIn('sydney-ai',receipt.read_text())
+            info=artwork.recover_result(self.folder,receipt,'9:16')
+            self.assertTrue(info['recovered'])
+            self.assertEqual((self.folder/'art'/info['asset']).read_bytes(),FIXTURE)
+            self.assertFalse((self.folder/'art/image-01.response').exists())
+            artwork.recover_result(self.folder,receipt,'9:16')
+            self.assertEqual([c.args[0].get_method() for c in send.call_args_list],['POST','GET','GET','GET'])
+            self.assertTrue(all(not c.args[0].headers for c in send.call_args_list[1:]))
+
     def setUp(self):
         self.folder=Path(self.enterContext(TemporaryDirectory()))
         self.body=dict(model=ledger.HELIUM,script="旁白：离线测试",style="彩色手绘火柴人",

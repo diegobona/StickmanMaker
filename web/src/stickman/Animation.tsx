@@ -30,6 +30,15 @@ type Task = {
   resumeMode?: 'local' | 'request' | 'assets' | 'workshop' | 'offline' | 'sdk'
   sdkSeconds?: number
   sdkRetries?: number
+  sdkCache?: {
+    measured: number; prompt: number; cached: number; estimated: number; estimates: number; paid: number; pending: number
+    rows: { turn: number; common?: number; change?: string; messages?: number; image?: number; text?: number
+      cached?: number; prompt?: number; output?: number; estimate?: number; paid?: number; textHit?: number; imageHit?: number }[]
+  }
+  exportStatus?: 'updated' | 'failed'
+  exportSeconds?: number
+  previous?: boolean
+  reviewFramesSent?: boolean
   imageCount?: number
   productionTokens?: number
   estimatedTokens?: boolean
@@ -120,6 +129,28 @@ function elapsed(seconds: number) {
   const n = Math.round(seconds)
   return (n >= 60 ? Math.floor(n / 60) + ' 分 ' : '') + (n % 60) + ' 秒'
 }
+function CacheStats({ data }: { data: NonNullable<Task['sdkCache']> }) {
+  const rate = (hits?: number, total?: number) =>
+    hits == null || !total ? '未报告' : (hits * 100 / total).toFixed(1) + '%'
+  if (!data.rows.length) return null
+  return (
+    <details>
+      <summary>制作模型缓存命中 {rate(data.cached, data.prompt)} · 逐轮明细</summary>
+      <div>制作模型已结算 {actual(data.paid)}{data.pending > 0 && '，另有 ' + data.pending + ' 笔待核对'}</div>
+      {!!data.estimates && <div>按 Token 估算 {actual(data.estimated)}（有用量记录的 {data.estimates} 轮）</div>}
+      <small>按输入 Token 加权，未报告的轮次不计。前缀表示与上轮相同的连续消息，实际命中由服务商报告。估算按历史单价计算，不另收费。</small>
+      {data.rows.map((row) => (
+        <div className="an-quote" key={row.turn}>
+          <strong>第 {row.turn} 轮 · 命中 {rate(row.cached, row.prompt)}</strong>
+          <div>输入 {row.prompt ?? '—'}（文字 {row.text ?? '—'}，图片 {row.image ?? '—'}） · 命中 {row.cached ?? '—'} · 输出 {row.output ?? '—'}</div>
+          {(row.textHit != null || row.imageHit != null) && <div>文字命中 {rate(row.textHit, row.text)} · 图片命中 {rate(row.imageHit, row.image)}</div>}
+          {row.change && <div>{row.change} · 相同前缀 {row.common}/{row.messages} 条</div>}
+          <div>实付 {row.paid == null ? '待核对' : actual(row.paid)} · 估算 {row.estimate == null ? '—' : actual(row.estimate)}</div>
+        </div>
+      ))}
+    </details>
+  )
+}
 function FilmStats({ job }: { job: Task }) {
   const c = job.cost
   if (job.elapsed === undefined || !c) return null
@@ -174,6 +205,8 @@ function FilmStats({ job }: { job: Task }) {
           <div>制作 Token {job.estimatedTokens ? '含估算 ' : ''}{job.productionTokens.toLocaleString()}</div>
         )}
         {job.sdkSeconds !== undefined && <div>Helium 已完成请求用时 {elapsed(job.sdkSeconds)}</div>}
+        {job.sdkCache && <CacheStats data={job.sdkCache} />}
+        {job.exportSeconds !== undefined && <div>其中本地收尾 {elapsed(job.exportSeconds)} · 无额外接口费</div>}
         {!!job.sdkRetries && <div>其中空响应自动重试 {job.sdkRetries} 次，已计入制作请求和账单。</div>}
         {job.workshop && job.workshop.turns > 0 && (
           <div>
@@ -865,10 +898,20 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
               </>
             )}
             {j.warning && <p role="alert">{j.warning}</p>}
+            {j.exportStatus === 'updated' && <p>最新修改已在本地导出，音视频校验通过。Helium 尚未复核这次导出的画面。</p>}
+            {j.exportStatus === 'failed' && <p role="alert">最新修改未能通过导出或校验。当前可下载的是上次合格版。</p>}
+            {j.movie && j.finished && !j.exportStatus && j.reviewFramesSent != null && (
+              <p>{j.reviewFramesSent ? '已将成片抽帧交给 Helium 检查。' : '音视频校验通过，尚未将成片抽帧交给 Helium 检查。'}</p>
+            )}
             <div className="st-tools">
               {j.movie && (
                 <button type="button" onClick={() => void act('加载中…', () => view(j, 'original'))}>
-                  查看原片
+                  {j.previous || j.exportStatus === 'updated' ? '查看最新版' : '查看原片'}
+                </button>
+              )}
+              {j.previous && (
+                <button type="button" onClick={() => void act('加载中…', () => view(j, 'previous'))}>
+                  查看上一版
                 </button>
               )}
               {j.inspected && (

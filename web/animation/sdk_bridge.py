@@ -137,11 +137,19 @@ def prepare(request, media, history=None):
         if msg.get('name') not in ('preview','compare_views','review_versions','run_and_preview','edit_and_preview','batch_edit_and_preview','prepare_assets','collect_assets'):
             continue
         content = str(msg['content'])
+        # Earlier SDK sessions can end on a failed asset collection with only
+        # error metadata. Preserve the tool message, never attach error text.
+        asset_tool=msg['name'] in ('collect_assets','prepare_assets')
+        if asset_tool and 'preview-sha256=' not in content and not content.startswith('Cannot open preview:'):
+            continue
         # Local SDK wraps the tool result in a timestamped JSON block.
         if content.startswith('Created At:'):
             try:
                 block = content.split('```json\n',1)[1].lstrip()
-                value = json.JSONDecoder().raw_decode(block)[0]['result']
+                result = json.JSONDecoder().raw_decode(block)[0]
+                if isinstance(result,dict) and result.get('error'):
+                    continue
+                value = result['result']
                 content = value[0] if isinstance(value,list) else value
                 if not isinstance(content,str):
                     raise Paused('invalid preview metadata')
@@ -154,8 +162,10 @@ def prepare(request, media, history=None):
         match = re.fullmatch(r'preview-sha256=([a-f0-9]{64}(?:,[a-f0-9]{64})*)', content.split('\n',1)[0])
         if not match:
             raise Paused('preview missing')
+        kind='生成素材' if asset_tool else '画面预览'
         for n,key in enumerate(match[1].split(','),1):
-            current.setdefault(key,[]).append(f"Preview {n} for "+msg['tool_call_id'])
+            label=f"Preview {n} for "+msg['tool_call_id']
+            current.setdefault(key,[]).append(f'{kind} · {label}' if history else label)
     selected=history.select(messages[start:end],current,skipped) if history else current
     for key,labels in selected.items():
         path = media / (key + '.png')

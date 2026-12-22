@@ -1,5 +1,6 @@
 """Bounded film production. Optional image batch, then one program, no agent loop."""
 import base64
+import filecmp
 import json
 import math
 import os
@@ -396,8 +397,8 @@ def produce(folder, story, key, phase, attempt, notify, *, reserve_check=None):
     return accept_movie(folder,story,phase,result,revised)
 
 
-def accept_movie(folder,story,phase,result,revised=False,*,require_exit=True,sheet=None):
-    work = folder/"work"
+def accept_movie(folder,story,phase,result,revised=False,*,require_exit=True,sheet=None,source_work=None):
+    work = source_work or folder/"work"
     target = folder/"revised" if revised else folder
     target.mkdir(exist_ok=True)
     tmp = target/"candidate.mp4"
@@ -409,13 +410,26 @@ def accept_movie(folder,story,phase,result,revised=False,*,require_exit=True,she
             raise ValueError("无效的 MP4 文件")
         tmp.write_bytes(data)
         report=validate_movie(tmp,story,sheet=sheet) if sheet else validate_movie(tmp,story)
+        public=target/"movie.mp4"
+        if phase=="sdk" and source_work is not None:
+            prior=read(folder/"sdk-report.json")
+            for key in ("width","height","fps","sampleRate","channels"):
+                if float(report.get(key) or 0)<float(prior.get(key) or 0):
+                    raise ValueError("自动导出的音视频规格下降 "+key)
+            if filecmp.cmp(tmp,public,shallow=False):
+                raise ValueError("导出没有产生新版本")
+        if phase=="sdk" and public.is_file() and not filecmp.cmp(tmp,public,shallow=False):
+            previous=target/"previous.tmp"
+            previous.unlink(missing_ok=True)
+            os.link(public,previous)
+            previous.replace(target/"previous.mp4")
         tmp.replace(target/"movie.mp4")
     except (ValueError, OSError, subprocess.SubprocessError) as err:
         save(folder/(phase+"-error.json"),dict(detail=str(err)[-2400:]))
         raise Pause("本地执行或音视频校验失败") from err
     finally:
         tmp.unlink(missing_ok=True)
-    return report if sheet else True
+    return report if sheet or source_work is not None else True
 
 
 def make_film(folder, body, key, status, notify):

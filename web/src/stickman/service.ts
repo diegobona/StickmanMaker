@@ -93,7 +93,7 @@ export async function stickmanHttp(request: Request, env: Env) {
       const path = route.slice('animation/'.length)
       const post = request.method === 'POST'
       if (post ? !['draft','film','resume'].includes(path) : request.method !== 'GET' ||
-        (path !== 'jobs' && !/^[0-9a-f-]{36}\/(original|checked)$/.test(path))) return missing()
+        (path !== 'jobs' && !/^[0-9a-f-]{36}\/(original|checked|previous)$/.test(path))) return missing()
       const key = env.STICKMAN_ANIMATION_LOCAL
       const id = post ? request.headers.get('idempotency-key') : '-'
       if (!key || !id || (post && !idPattern.test(id))) return missing()

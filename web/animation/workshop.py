@@ -44,8 +44,8 @@ def allowance(story):
 
 
 def settled(folder, wait=False, *, held=(), pending_models=None):
-    # Only in-memory reservations from this process may overlap billing.
-    # Restarts must reconcile every claim before any new paid action.
+    # Only completed SDK image requests with a known per-image ceiling can
+    # carry a durable hold. An ambiguous model request must still stop.
     pending_models=pending_models or {}
     for marker in folder.glob("*.claimed"):
         if marker.stem not in held and not (folder/"calls"/(marker.stem+".json")).exists():
@@ -54,7 +54,8 @@ def settled(folder, wait=False, *, held=(), pending_models=None):
     used, seen = len(held)*artwork.PER_IMAGE, set()
     paths = sorted(folder.glob("calls/*.json"))
     status = folder/"status.json"
-    for draft_id in writer_ids(read(status)) if status.exists() else []:
+    job=read(status) if status.exists() else {}
+    for draft_id in writer_ids(job):
         if not re.fullmatch(r"[0-9a-f-]{36}",draft_id):
             raise Stop("编剧编号无效")
         writer=folder.parent/draft_id/"calls/writer.json"
@@ -67,6 +68,18 @@ def settled(folder, wait=False, *, held=(), pending_models=None):
         bill = path.parent.parent/"charges"/path.name
         reserved=path.stem in held
         if reserved and not rid and "seconds" not in call:
+            continue
+        if (job.get('pipeline')==7 and job.get('engine')=='antigravity'
+                and path.parent.parent==folder and re.fullmatch(r'image-\d{2,}',path.stem)
+                and call.get('label')==path.stem and call.get('kind')=='image'
+                and call.get('requested')==artwork.IMAGE_MODEL and call.get('reservedCny')==artwork.PER_IMAGE
+                and 'seconds' in call and (call.get('issue') or call.get('asset')) and not bill.exists()):
+            if rid:
+                if rid in seen:
+                    raise Stop("生图请求编号重复，暂停核账")
+                seen.add(rid)
+            if not reserved:
+                used+=artwork.PER_IMAGE
             continue
         if not rid or rid in seen:
             raise Stop("请求编号缺失或重复，暂停核账")

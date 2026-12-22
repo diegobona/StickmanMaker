@@ -1,5 +1,6 @@
 """Host-side image tool. Only model-written text crosses the image API boundary."""
 import base64
+import gzip
 from io import BytesIO
 import json
 import os
@@ -7,7 +8,7 @@ from pathlib import Path
 import re
 import sys
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 
@@ -75,18 +76,99 @@ def open_request(req):
 
 
 def result_bytes(reply):
-    if reply.get("error") or reply.get("success") is False or len(reply.get("data") or [])!=1:
+    if (not isinstance(reply,dict) or reply.get("error") or reply.get("success") is False
+            or not isinstance(reply.get("data"),list) or len(reply["data"])!=1
+            or not isinstance(reply["data"][0],dict)):
         raise ValueError("invalid image result")
     item = reply["data"][0]
     if item.get("b64_json"):
-        return base64.b64decode(item["b64_json"],validate=True)
+        encoded=re.sub(r'^data:image/(?:png|jpeg);base64,','',item["b64_json"])
+        return base64.b64decode(''.join(encoded.split()),validate=True)
     url = item["url"]
     parts = urlsplit(url)
     if parts.scheme!="https" or parts.netloc not in HOSTS or parts.fragment:
         raise ValueError("unexpected image host")
     # No API headers on asset downloads. No arbitrary URLs from the model.
-    with open_request(Request(url)) as response:
-        return limited(response, MAX_BYTES)
+    for attempt in range(2):
+        try:
+            with open_request(Request(url)) as response:
+                return limited(response, MAX_BYTES)
+        except HTTPError as exc:
+            if attempt or exc.code not in (408,429,500,502,503,504) or exc.headers.get('Retry-After'):
+                raise
+        except (URLError,TimeoutError):
+            if attempt:
+                raise
+        time.sleep(.5)
+
+
+def decode_reply(body,info):
+    """Accept complete images only, including responses framed by SSE keepalives."""
+    if body.startswith(b'\x1f\x8b'):
+        with gzip.GzipFile(fileobj=BytesIO(body)) as f:
+            body=limited(f,12*1024*1024)
+    if body.startswith((b'\x89PNG\r\n\x1a\n',b'\xff\xd8\xff')):
+        info['format']='binary'
+        return body
+    text=body.decode('utf-8-sig').strip()
+    if text.startswith((':','data:','event:','id:')):
+        info['format']='events'
+        result=None
+        for line in text.splitlines():
+            line=line.strip()
+            if not line or line.startswith((':','event:','id:','retry:')):
+                continue
+            line=line.removeprefix('data:').strip()
+            if line in ('[DONE]','ping',''):
+                continue
+            item=json.loads(line)
+            if not isinstance(item,dict) or item.get('error') or item.get('success') is False:
+                raise ValueError('image event error')
+            if item.get('data') or item.get('type')=='image_generation.completed':
+                result=item if item.get('data') else {'data':[item]}
+        if result is None:
+            raise ValueError('no complete image event')
+    else:
+        info['format']='json' if text.startswith('{') else 'empty' if not text else 'other'
+        result=json.loads(text)
+    if isinstance(result,dict) and isinstance(result.get('data'),list) and result['data']:
+        item=result['data'][0]
+        if isinstance(item,dict) and item.get('url') and not item.get('b64_json'):
+            info['phase']='download'
+    return result_bytes(result)
+
+
+def import_result(folder,info,ratio):
+    label=info['label']
+    if not re.fullmatch(r'image-\d{2,}',label):
+        raise ValueError('unexpected image label')
+    source=folder/'art'/(label+'.response')
+    info['phase']='parse'
+    raw=decode_reply(source.read_bytes(),info)
+    info['phase']='validate'
+    image,ext=image_data(raw,ratio)
+    name=f"{label}.{ext}"
+    dest=folder/'art'/name
+    tmp=dest.with_suffix('.tmp')
+    tmp.write_bytes(raw)
+    tmp.replace(dest)
+    info.update(asset=name,width=image.width,height=image.height,phase='ready')
+    source.unlink(missing_ok=True)
+
+
+def recover_result(folder,receipt,ratio):
+    """Recover captured provider output, never POST or substitute another image."""
+    info=read(receipt)
+    source=folder/'art'/(receipt.stem+'.response')
+    if info.get('asset') or info.get('label')!=receipt.stem or not source.is_file():
+        return info
+    try:
+        import_result(folder,info,ratio)
+        info['recovered']=True
+    except (ValueError,OSError,KeyError,TypeError,EOFError) as exc:
+        info['issue']=type(exc).__name__
+    save(receipt,info)
+    return info
 
 
 def image_data(raw, ratio):
@@ -120,21 +202,24 @@ def generate(folder,key,index,prompt,ratio,attempt):
     request=Request(ENDPOINT,data,headers={"Authorization":"Bearer "+key.decode(),
                                          "Content-Type":"application/json"})
     info=dict(started=time.time(),label=label,attempt=attempt,requested=IMAGE_MODEL,
-              reservedCny=PER_IMAGE,kind="image")
+              reservedCny=PER_IMAGE,kind="image",phase="request")
     claim.touch(exist_ok=False)
     save(receipt,info)
     try:
         with open_request(request) as response:
             info.update(request_id=identify(response.headers),http_status=response.status)
             save(receipt,info)
-            raw=result_bytes(json.loads(limited(response,12*1024*1024)))
-        image,ext=image_data(raw,ratio)
-        name=f"{label}.{ext}"
-        dest=folder/"art"/name
-        tmp=dest.with_suffix(".tmp")
-        tmp.write_bytes(raw)
-        tmp.replace(dest)
-        info.update(asset=name,width=image.width,height=image.height)
+            info['phase']='read'
+            body=limited(response,12*1024*1024)
+            info['responseBytes']=len(body)
+            info['mime']=response.headers.get('Content-Type','').split(';')[0][:80]
+        # Keep undelivered bytes private, outside the model workspace and logs.
+        source=folder/'art'/(label+'.response')
+        tmp=source.with_suffix('.receiving')
+        with os.fdopen(os.open(tmp,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),'wb') as f:
+            f.write(body)
+        tmp.replace(source)
+        import_result(folder,info,ratio)
     except Exception as error:
         if isinstance(error,HTTPError) and "http_status" not in info:
             info.update(http_status=error.code,request_id=identify(error.headers))

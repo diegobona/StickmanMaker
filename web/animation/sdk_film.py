@@ -6,6 +6,7 @@ import batch
 from ledger import HELIUM
 import sdk_session
 import sdk_state
+import sdk_export
 from sdk_bridge import Paused
 from reply import ReplyError
 import workshop
@@ -26,7 +27,8 @@ def make_film(folder, body, key, status, notify):
             if not status.get('movie') or not (folder/'movie.mp4').is_file():
                 raise
             reason=str(exc) if isinstance(exc,batch.Pause) else '后续处理已中断'
-            notify("已完成，保留最近通过校验的版本",movie=True,refining=False,
+            stage="已完成，本地已导出最新修改" if status.get("exportStatus")=="updated" else "已完成，保留最近通过校验的版本"
+            notify(stage,movie=True,refining=False,
                    warning=reason+"。已保存的成片可以下载。")
 
 
@@ -83,9 +85,17 @@ def produce(folder, body, key, status, notify):
             "duplicate request":"检测到重复请求，已保留工作区",
         }.get(str(exc), "Antigravity 会话暂停，已保留制作文件")
         raise workshop.Stop(reason) from exc
+    finally:
+        if status.get("movie"):
+            sdk_export.finalize(folder,story,notify)
     if not status.get("movie"):
+        if (folder/"sdk-error.json").exists() and not sdk_state.offline_candidate(folder):
+            raise batch.Pause("最新导出未成功，已保留制作文件")
         notify("校验成片画面、音轨与时长")
         batch.accept_movie(folder,story,"sdk","",require_exit=False)
+    elif status.get("exportStatus")=="failed":
+        notify("已完成，保留最近通过校验的版本",movie=True,refining=False)
+        return
     elif (folder/"sdk-error.json").exists():
         notify("已完成，保留最近通过校验的版本",movie=True,refining=False,
                warning="后续版本未通过校验，已保留之前的成片。")
