@@ -98,13 +98,10 @@ export function animationTiming(estimate: number, target?: number) {
 }
 
 export function revisionGoals(estimate: number, target?: number) {
-  if (!estimate || (target !== undefined && !validDuration(target))) return {}
-  const shorter = target ?? (estimate > maxSeconds ? maxSeconds : Math.max(minSeconds, Math.round(estimate * .75)))
-  const longer = target ?? Math.min(maxSeconds, Math.round(estimate * 1.25))
-  return {
-    shorten: shorter < estimate ? shorter : undefined,
-    expand: longer > estimate ? longer : undefined,
-  }
+  if (!estimate || !validDuration(target)) return {}
+  // Skip small pacing differences unless the script exceeds the submission limit.
+  if (estimate <= maxSeconds && Math.abs(estimate - target) <= target * .05) return {}
+  return estimate > target ? { shorten: target } : { expand: target }
 }
 
 // A rewrite changes offsets. Carry global selections by identity, and local

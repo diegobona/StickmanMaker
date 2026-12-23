@@ -91,7 +91,7 @@ function FilmLength({
   action?: ReactNode
   writing: boolean
 }) {
-  const { seconds, invalid, tooLong, overrun } = animationTiming(estimate, target)
+  const { seconds, invalid, tooLong } = animationTiming(estimate, target)
   const mode = custom !== undefined ? 'custom' : target ?? 'auto'
   const options = ['auto', ...presets, 'custom'] as const
   const label = (value: typeof options[number]) => value === 'auto' ? '自动' : value === 'custom' ? '自定义' : value + ' 秒'
@@ -125,25 +125,19 @@ function FilmLength({
           <small className="an-duration-limit">最长 {maxSeconds} 秒</small>
         </label>
       )}
-      <div className="an-summary">
-      <div aria-live="polite" className="an-length-info">
-        {invalid ? <span role="alert">请输入 {minSeconds}～{maxSeconds} 之间的整数秒数。</span>
-          : tooLong ? <span role="alert">当前剧本约 {estimate} 秒，超过 {maxSeconds} 秒上限，请先精简或拆分。</span>
-          : !seconds ? (writing ? '按内容自动安排，剧本完成后显示时长和积分。' : '输入文案后自动估算。')
-          : <>
-              {action && <><strong><Icon name="coin" />{target ? '目标' : '预计成片'} {seconds} 秒 · 预计 {points(seconds)} 积分</strong>
-              <small><Icon name="timer" />预计制作约 {Math.ceil(predicted(seconds, jobs) / 60)} 分钟</small></>}
-              {detected && writing && <small>已从主题识别片长，可以直接调整。</small>}
-              {!!target && !!estimate && estimate !== target &&
-                <small>按当前剧本自然表演约 {estimate} 秒{overrun > 0 ? '，超出目标 ' + overrun + ' 秒' : ''}。</small>}
-            </>}
-      </div>
-      {action}
-      </div>
-      {!invalid && !tooLong && !!target && !!estimate && (overrun > Math.max(2, target * .1) || estimate < target * .65) && (
-        <div className="an-length-hint">
-          {overrun ? '节奏可能偏快，建议精简剧本。' : '可补充表演细节，避免过多留白。'}
-          <button type="button" onClick={() => choose(estimate)}>改用 {estimate} 秒</button>
+      {(action || invalid || tooLong) && (
+        <div className="an-summary">
+          <div aria-live="polite" className="an-length-info">
+            {invalid ? <span role="alert">请输入 {minSeconds}～{maxSeconds} 之间的整数秒数。</span>
+              : tooLong ? <span role="alert">剧本超过 {maxSeconds} 秒上限，请先精简或拆分。</span>
+              : !seconds ? (writing ? '按内容自动安排，剧本完成后显示时长和积分。' : '输入文案后自动估算。')
+              : <>
+                  <strong><Icon name="coin" />{target ? '目标' : '预计成片'} {seconds} 秒 · 预计 {points(seconds)} 积分</strong>
+                  <small><Icon name="timer" />预计制作约 {Math.ceil(predicted(seconds, jobs) / 60)} 分钟</small>
+                  {detected && writing && <small>已从主题识别片长，可以直接调整。</small>}
+                </>}
+          </div>
+          {action}
         </div>
       )}
     </fieldset>
@@ -209,7 +203,6 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const [who, pick] = useState<number>()
   const [style, choose] = useState(animationStyles[0])
   const [ratio, aspect] = useState(ratios[0])
-  const [inspect, toggle] = useState(false)
   const [ready, available] = useState(false)
   const [jobs, list] = useState<Task[]>([])
   const [failure, setFailure] = useState<boolean>()
@@ -253,6 +246,8 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       choose={(v, input) => {
         if (v === 'custom') setCustomSeconds(input ?? String(target || estimate || ''))
         setChoice(v)
+        setNotice('')
+        setFailure(undefined)
         warn('')
       }} />
   )
@@ -355,7 +350,6 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     background('')
     cast({ groups: [], hits: [] })
     pick(undefined)
-    toggle(false)
     show(false)
     warn('')
   }
@@ -413,8 +407,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       setUndo({ script, map, revision: result.draftId })
       write(text)
       cast(roles)
-      setNotice('剧本估时从 ' + estimate + ' 秒调整到约 ' + next + ' 秒。' +
-        (checkLooks ? '部分原句已改写，请核对这些位置的角色造型。' : ''))
+      setNotice(checkLooks ? '部分原句已改写，请核对这些位置的角色造型。' : '')
     })
   }
   function next() {
@@ -469,7 +462,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       style,
       ratio,
       seconds,
-      inspect,
+      inspect: false,
       draftId: draftId.current,
       revisionIds: revisionIds.current,
     })
@@ -594,10 +587,14 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 placeholder="只供画面参考，不配音"
               />
             </label>
-            <h2>剧本正文</h2>
+            <div className="an-script-heading">
+              <h2>剧本正文</h2>
+              <small aria-live="polite">{estimate > 0 && <>当前剧本预计时长约 {estimate} 秒</>}</small>
+            </div>
             <RoleScript
               key={undo?.revision ?? 'original'}
               editorId="animation-story"
+              hasCastPanel
               text={script}
               map={map}
               disabled={!!busy}
@@ -609,37 +606,11 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 setFailure(undefined)
               }}
             />
-            <p>在「本片角色」更换默认形象，在正文点角色只换这一次。未选形象由 AI 设计。</p>
-            <div className="an-rewrite">
-              {goals.shorten && (
-                <button type="button" disabled={!enabled} onClick={() => revise('shorten')}>
-                  AI 精简至约 {goals.shorten} 秒
-                </button>
-              )}
-              {goals.expand && (
-                <button type="button" disabled={!enabled} onClick={() => revise('expand')}>
-                  AI 扩充至约 {goals.expand} 秒
-                </button>
-              )}
-              {undo && (
-                <button type="button" onClick={() => {
-                  write(undo.script)
-                  cast(undo.map)
-                  pick(undefined)
-                  setUndo(undefined)
-                  setFailure(undefined)
-                  warn('')
-                  setNotice('已恢复改写前的剧本和角色。')
-                }}>撤销改写</button>
-              )}
-              {!!estimate && target === estimate && <small>剧本已符合目标时长。切换到「自动」可精简或扩充。</small>}
-              {(notice || busy.includes('剧本')) && <div role="status">{notice || busy}</div>}
-              {failure && <p role="alert">未能改写，已保留当前剧本。</p>}
-            </div>
             </div>
             <div className="an-config">
             <div className="an-role-heading">
               <h2>本片角色</h2>
+              <small>可更换默认形象</small>
               <button type="button" onClick={() => pick(who === -1 ? undefined : -1)}>
                 <Icon name="plus" /> 添加角色
               </button>
@@ -648,11 +619,20 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
               {map.groups.map((g, i) => {
                 const person = g.pick ? profileFor(g.pick, lib.active) : undefined
                 return (
-                  <button type="button" key={i} onClick={() => pick(who === i ? undefined : i)}>
-                    {person ? <PortraitImage role={person} /> : <span className="an-initial">{Array.from(g.name)[0]}</span>}
-                    <strong>{g.name}</strong>
-                    <small>{!person ? 'AI 设计 · ' : person.name !== g.name ? person.name + ' · ' : ''}更换形象</small>
-                  </button>
+                  <div className="an-character" key={i}>
+                    {person ? <PortraitImage role={person} /> : <span aria-hidden="true" className="an-initial">{Array.from(g.name)[0]}</span>}
+                    <div>
+                      <strong>{g.name}</strong>
+                      {person && person.name !== g.name && <small>{person.name}</small>}
+                    </div>
+                    <div className="an-character-actions">
+                      {!person && <span className="an-ai-tag">AI 设计</span>}
+                      <button type="button" aria-label={g.name + '，更换形象'} aria-expanded={who === i}
+                        onClick={() => pick(who === i ? undefined : i)}>
+                        更换形象
+                      </button>
+                    </div>
+                  </div>
                 )
               })}
             </div>
@@ -699,9 +679,31 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
               </label>
             </div>
             {lengthPicker()}
-            {seconds > 0 && !tooLong && estimate > 0 && (
-              <label><input type="checkbox" checked={inspect} onChange={e => toggle(e.target.checked)} /> 成片后额外检查画面（不另扣积分）</label>
-            )}
+            <div className="an-rewrite">
+              {goals.shorten && (
+                <button type="button" disabled={!enabled} onClick={() => revise('shorten')}>
+                  AI 精简至约 {goals.shorten} 秒
+                </button>
+              )}
+              {goals.expand && (
+                <button type="button" disabled={!enabled} onClick={() => revise('expand')}>
+                  AI 扩充至约 {goals.expand} 秒
+                </button>
+              )}
+              {undo && (
+                <button type="button" onClick={() => {
+                  write(undo.script)
+                  cast(undo.map)
+                  pick(undefined)
+                  setUndo(undefined)
+                  setFailure(undefined)
+                  warn('')
+                  setNotice('已恢复改写前的剧本和角色。')
+                }}>撤销改写</button>
+              )}
+              {(notice || busy.includes('剧本')) && <div role="status">{notice || busy}</div>}
+              {failure && <p role="alert">未能改写，已保留当前剧本。</p>}
+            </div>
             </div>
             </div>
             {unknownMention(script, lib.active) && <p role="alert">请检查未绑定的 @ 角色。</p>}
@@ -713,7 +715,6 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                   reviewed.current = script
                   setFailure(undefined)
                   show(false)
-                  toggle(false)
                 }}
               >
                 <Icon name="back" />上一步
@@ -727,7 +728,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 disabled={!enabled || balance === undefined || balance < points(seconds) || !seconds || !estimate || tooLong || unknownMention(script, lib.active)}
                 onClick={() => void act('提交中…', submit)}
               >
-                <Icon name="make" />生成动画{inspect ? '并自检' : ''}<span className="an-accessible">{!!seconds && !!estimate && !tooLong && ' · ' + points(seconds) + ' 积分'}</span>
+                <Icon name="make" />生成动画<span className="an-accessible">{!!seconds && !!estimate && !tooLong && ' · ' + points(seconds) + ' 积分'}</span>
               </button>
             </div>
             {balance !== undefined && balance < points(seconds) && <p role="alert">积分不足，请先补充积分。</p>}

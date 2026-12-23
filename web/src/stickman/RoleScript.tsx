@@ -8,6 +8,7 @@ import './role-script.css'
 
 type Props = {
   editorId?: string
+  hasCastPanel?: boolean
   text: string
   map: StoryRoles
   disabled: boolean
@@ -238,6 +239,7 @@ export function RoleScript(props: Props) {
     <>
       <InlineStory
         editorId={props.editorId}
+        hasCastPanel={props.hasCastPanel}
         text={text}
         roles={map}
         disabled={disabled}

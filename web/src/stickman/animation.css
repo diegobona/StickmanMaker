@@ -52,7 +52,7 @@
   padding: 8px 4px;
   font-size: 15px;
 }
-.sm .an-length [aria-pressed=true], .sm .an-length-hint button {
+.sm .an-length [aria-pressed=true] {
   background: var(--a7s-seal-soft);
   color: var(--a7s-seal);
   border-color: currentColor;
@@ -66,7 +66,7 @@
   border: 1px solid var(--a7s-hairline);
   border-radius: 6px;
 }
-.sm .an-length-info, .sm .an-length-hint {
+.sm .an-length-info {
   margin-top: 10px;
   line-height: 1.6;
 }
@@ -76,10 +76,6 @@
 .sm .an-length-info small {
   display: block;
   color: var(--a7s-ink-muted);
-}
-.sm .an-length-hint button {
-  margin-left: 6px;
-  padding: 4px 10px;
 }
 .sm .an-rewrite {
   display: flex;
@@ -92,12 +88,9 @@
   color: var(--a7s-seal);
   padding: 8px 12px;
 }
-.sm .an-rewrite > :is(small, div) {
+.sm .an-rewrite > div {
   flex-basis: 100%;
   line-height: 1.5;
-}
-.sm .an-rewrite small {
-  color: var(--a7s-ink-muted);
 }
 .sm .an-picks {
   display: flex;

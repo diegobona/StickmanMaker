@@ -9,6 +9,7 @@ import type { StoryRoles } from './storyRoles.ts'
 
 type Props = {
   editorId?: string
+  hasCastPanel?: boolean
   text: string
   roles: StoryRoles
   disabled: boolean
@@ -213,18 +214,27 @@ export function InlineStory(props: Props) {
     <>
       <div className="sr-story" ref={host} />
       <div className="sr-bar sr-actions">
-        <button
-          type="button"
-          disabled={disabled}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            const { from, to } = box.current!.state.selection.main
-            props.onPick(from, to)
-          }}
-        >
-          {selected ? '@ 标记选中文字' : '@ 添加角色'}
-        </button>
-        <span>可直接改稿，选中文字或输入 @ 补角色。</span>
+        {(selected || !props.hasCastPanel) && (
+          <button
+            type="button"
+            disabled={disabled}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const { from, to } = box.current!.state.selection.main
+              props.onPick(from, to)
+            }}
+          >
+            {props.hasCastPanel ? '替换为角色' : selected ? '@ 标记选中文字' : '@ 添加角色'}
+          </button>
+        )}
+        {props.hasCastPanel
+          ? !selected && (
+              <ul className="sr-edit-tips">
+                <li>可直接改稿</li>
+                <li>输入 @ 添加角色，或选中人名、代词替换为角色</li>
+              </ul>
+            )
+          : <span>可直接改稿，选中文字或输入 @ 补角色。</span>}
       </div>
       {tooLong && <p role="alert">正文最多 {fastScriptLimit} 个字符，请缩短后再输入。</p>}
     </>
