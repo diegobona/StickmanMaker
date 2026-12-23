@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import artwork
 import visual_guard
-from ledger import MODEL, HELIUM, read, input_allowance, usage
+from ledger import MODEL, HELIUM, HELIUM_RATES, read, input_allowance, usage
 from runner import prepare, save
 from studio_api import complete
 from studio_begin import initial
@@ -26,7 +26,7 @@ CHECK_CNY = 0.75
 LIMITS = {"make": 32768, "compose": 32768, "repair": 24576, "qc": 16384}
 TOKEN_BUDGET = 160000
 # Default-group CNY per million, with headroom for cache writes and context.
-RATES = {MODEL: (3.50, 14), HELIUM: (1.32, 5.25)}
+RATES = {MODEL: (3.50, 14), HELIUM: HELIUM_RATES}
 
 
 class Pause(Exception):

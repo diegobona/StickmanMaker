@@ -12,7 +12,7 @@ import time
 import artwork
 import batch
 from batch import Pause
-from ledger import HELIUM, bill_ready, input_allowance, read, usage, writer_ids
+from ledger import HELIUM, HELIUM_OUTPUT, bill_ready, input_allowance, interrupted_hold, read, usage, writer_ids
 from runner import save
 import studio_api
 from visual_guard import StalledPicture
@@ -20,7 +20,7 @@ from studio_begin import initial
 from studio_run import execute, ensure_runtime, verify_runtime
 from workspace_notes import clipped, failure_context, manifest
 
-MAX_IDLE, OUTPUT = 3, 32768
+MAX_IDLE, OUTPUT = 3, HELIUM_OUTPUT
 RATES = read(Path(__file__).with_name("workshop-rates.json"))
 SETTLEMENT_WAIT = 30
 
@@ -44,8 +44,7 @@ def allowance(story):
 
 
 def settled(folder, wait=False, *, held=(), pending_models=None):
-    # Only completed SDK image requests with a known per-image ceiling can
-    # carry a durable hold. An ambiguous model request must still stop.
+    # Carry missing receipts at full reservation, never as a zero-cost call.
     pending_models=pending_models or {}
     for marker in folder.glob("*.claimed"):
         if marker.stem not in held and not (folder/"calls"/(marker.stem+".json")).exists():
@@ -69,6 +68,11 @@ def settled(folder, wait=False, *, held=(), pending_models=None):
         reserved=path.stem in held
         if reserved and not rid and "seconds" not in call:
             continue
+        if not rid:
+            hold=interrupted_hold(folder,job,path,call)
+            if hold and hold>=model_reserve([]):
+                used+=hold
+                continue
         if (job.get('pipeline')==7 and job.get('engine')=='antigravity'
                 and path.parent.parent==folder and re.fullmatch(r'image-\d{2,}',path.stem)
                 and call.get('label')==path.stem and call.get('kind')=='image'

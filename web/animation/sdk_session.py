@@ -23,6 +23,7 @@ import studio_api
 import studio_run
 import sdk_state
 import sdk_cache
+import sdk_previews
 import sdk_export
 from runner import save
 from studio_begin import credential, initial
@@ -222,7 +223,7 @@ class Job:
         payload=sdk_cache.stable(payload)
         if self.portraits:
             payload=sdk_cache.with_portraits(payload,self.portraits,history)
-        body=sdk_cache.wire(payload)
+        payload,body,transfer=sdk_previews.transport(payload,history if self.notify else None,self.portraits)
         step=digest(body)
         # Charge image tile allowance, not one token per base64 byte.
         estimate=[dict(m,content=m.get('content') or '') for m in payload['messages']]
@@ -236,13 +237,18 @@ class Job:
         last=sdk_state.last_turn(self.root)
         if self.notify and last and ledger.read(last).get('step')==step:
             raise Paused('duplicate request')
-        return self._request(body,step,reserve,payload,last,split_of=split_of,history=history)
+        return self._request(body,step,reserve,payload,last,split_of=split_of,history=history,transfer=transfer)
 
-    def _request(self,body,step,reserve,payload,last,*,retry_of=None,split_of=None,history=None):
+    def _request(self,body,step,reserve,payload,last,*,retry_of=None,split_of=None,history=None,transfer=None):
         label='turn-%03d'%(int(last.stem[5:])+1 if last else 1)
+        raw_reserve=reserve
         if self.notify:
+            prefix=sdk_cache.trace(payload,ledger.read(last).get('prefix',{}) if last else None,
+                                   history,portraits=bool(self.portraits))
             if not self.available(reserve):
-                raise workshop.Stop('剩余预算不足以预留下一步费用')
+                reserve=ledger.metered_reserve(self.root,label,prefix,raw_reserve)
+                if reserve>=raw_reserve or not self.available(reserve):
+                    raise workshop.Stop('剩余预算不足以预留下一步费用')
             (self.root/(label+'.claimed')).touch(exist_ok=False)
         else:
             cached=self.db.claim(step,units(reserve))
@@ -254,13 +260,16 @@ class Job:
                   previews=[digest(base64.b64decode(p['image_url']['url'].split(',')[1]))
                             for m in payload['messages'] if isinstance(m.get('content'),list)
                             for p in m['content'] if p.get('type')=='image_url'])
+        if transfer:
+            info['previewTransfer']=transfer
         if retry_of:
             info['retryOf']=retry_of
         if split_of:
             info['splitOf']=split_of
         if self.notify:
-            info['prefix']=sdk_cache.trace(payload,ledger.read(last).get('prefix',{}) if last else None,
-                                           history,portraits=bool(self.portraits))
+            info['prefix']=prefix
+            if reserve!=raw_reserve:
+                info['rawReserveCny']=raw_reserve
         save(receipt,info)
         if self.notify:
             self.notify("上次只收到心跳，正在重试当前请求" if retry_of else
@@ -284,6 +293,7 @@ class Job:
                 defer=bool(self.notify and info.get('request_id') and msg.get('tool_calls')
                            and not (self.root/'charges'/receipt.name).exists())
         except (ReplyError,http.client.IncompleteRead) as exc:
+            info['transportError']=type(exc).__name__
             if (self.notify and isinstance(exc,ReplyError) and str(exc)=='output_limit'
                     and info.get('finish')=='length' and info.get('done')
                     and not split_of and not retry_of and not (self.root/'movie.mp4').exists()):
@@ -294,6 +304,10 @@ class Job:
                 self.notify("服务商只返回心跳，正在核对本次费用")
             else:
                 raise
+        except (OSError,http.client.HTTPException) as exc:
+            # Do not store request headers, credentials or provider bodies.
+            info['transportError']=type(getattr(exc,'reason',exc)).__name__
+            raise
         finally:
             info.update(seconds=round(time.time()-info['started'],2))
             save(receipt,info)
@@ -319,7 +333,7 @@ class Job:
                 raise workshop.Stop('剩余预算不足以预留下一步费用')
             self.notify("仅收到心跳，已核账，将在剩余预算内重试一次")
             time.sleep(EMPTY_RETRY_DELAY)
-            return self._request(body,step,reserve,payload,receipt,retry_of=label,split_of=split_of,history=history)
+            return self._request(body,step,raw_reserve,payload,receipt,retry_of=label,split_of=split_of,history=history,transfer=transfer)
         reply=stream_result(msg,info)
         if self.notify:
             workshop.settled(self.root,held=self.inflight,

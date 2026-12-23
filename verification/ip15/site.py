@@ -237,6 +237,64 @@ class Site(unittest.TestCase):
         self.assertFalse(job['recoverable'])
         self.assertIn('账单',job['stage'])
 
+    def test_unanswered_turn_resume_holds_cost_and_preserves_views(self):
+        from urllib.error import URLError
+        import workshop
+        self.body['seconds']=20
+        self.call_fee=.005
+        self.actions[1]=('prepare_assets',dict(prompts=['test'],command='echo saved > saved.txt'))
+        self.actions[3]=('shell',dict(command='test -s image-01.png && test -s saved.txt && touch resumed'))
+        def lost(req,info):
+            if info['label']=='turn-002':
+                self.requests.append(json.loads(req.data))
+                raise URLError(TimeoutError())
+            return self.connect(req,info)
+        with patch('studio_api.connect',side_effect=lost):
+            self.http('film',self.body)
+            job=self.finished()
+            self.assertTrue(job['recoverable'],job)
+            self.assertEqual(job['requestCount'],2)
+            path=self.folder/'calls/turn-002.json'
+            info=ledger.read(path)
+            self.assertEqual(info['transportError'],'TimeoutError')
+            self.assertEqual(info['reservedCny'],job['cost']['modelHold'])
+            self.assertAlmostEqual(workshop.settled(self.folder),.025+info['reservedCny'])
+            data=dict(id=self.ident,attempt=0,engine='antigravity',reuseOnly=True)
+            self.ident=str(uuid.uuid4())
+            self.assertEqual(self.http('resume',data)[0],202)
+            job=self.finished()
+        self.assertTrue((self.folder/'work/resumed').exists(),job)
+        self.assertEqual(job['imageCount'],1)
+        self.assertEqual(job['requestCount'],4)
+        self.assertEqual(images(self.requests[1]),images(self.requests[2]))
+        self.assertEqual(len(images(self.requests[2])),3)
+        self.assertEqual(job['cost']['missing'],1)
+        self.assertAlmostEqual(workshop.settled(self.folder),job['cost']['cny']+info['reservedCny'])
+        save(path,dict(info,request_id='turn-002'))
+        self.bill('turn-002',.016)
+        self.assertAlmostEqual(workshop.settled(self.folder),job['cost']['cny']+.016)
+
+    def test_unanswered_turn_respects_cap_and_blocks_ambiguous_output(self):
+        import workshop
+        with patch('studio_api.connect',side_effect=ConnectionResetError()) as send:
+            self.http('film',self.body)
+            job=self.finished()
+        self.assertEqual(send.call_count,1)
+        self.assertFalse(job['recoverable'])
+        self.assertGreater(job['cost']['modelHold']+workshop.model_reserve([]),job['budget']['limit'])
+        path=self.folder/'calls/turn-001.json'
+        before=ledger.read(path)
+        for suffix in ('.issued','.json','.partial.json'):
+            extra=self.folder/('turn-001'+suffix)
+            extra.touch()
+            with self.assertRaises(workshop.Stop):
+                workshop.settled(self.folder)
+            extra.unlink()
+        for change in (dict(events=1),dict(characters=1),dict(done=True),dict(reservedCny=0)):
+            save(path,dict(before,**change))
+            with self.assertRaises(workshop.Stop):
+                workshop.settled(self.folder)
+
     def test_heartbeat_cannot_borrow_next_turn_budget(self):
         self.empty={1}
         with patch('workshop.model_reserve',return_value=.48):

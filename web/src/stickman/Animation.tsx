@@ -67,6 +67,7 @@ type Task = {
     cny: number
     pending: number
     missing: number
+    modelHold?: number
     refunded: number
     draft: number
     base: number
@@ -169,6 +170,7 @@ function FilmStats({ job }: { job: Task }) {
         {final ? '实际接口费用' : '已结算'} {actual(c.cny)}
         {c.pending > 0 && ' · ' + c.pending + ' 笔待核对'}
         {c.missing > 0 && '（其中 ' + c.missing + ' 笔缺少请求编号）'}
+        {!!c.modelHold && <div>未确认的制作请求已预留 {actual(c.modelHold)}，不计入已结算费用。</div>}
       </div>
       {job.extraSeconds !== undefined && (
         <div>

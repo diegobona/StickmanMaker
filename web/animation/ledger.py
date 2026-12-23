@@ -1,5 +1,7 @@
 """Reconcile individual Tuzi call IDs asynchronously. Never retry generation."""
 import json
+import math
+import re
 import time
 from threading import Condition, Event
 from urllib.parse import urlencode
@@ -9,6 +11,8 @@ from runner import NoRedirect, save
 
 MODEL = "claude-opus-5-5"
 HELIUM = "gemini-helium"
+HELIUM_RATES = (1.32, 5.25)
+HELIUM_OUTPUT = 32768
 MODELS = (MODEL, HELIUM)
 IMAGE_MODEL = "gpt-image-2.6-1k"
 receipt_ready = Event()
@@ -97,6 +101,64 @@ def writer_ids(job):
     return job.get("draftIds") or ([job["draftId"]] if job.get("draftId") else [])
 
 
+def metered_reserve(folder,label,prefix,raw):
+    """Price a verified shared prefix at full uncached rates, never at cache prices."""
+    parts=(prefix or {}).get('parts',[])
+    if not isinstance(parts,list) or len(parts)<3 or not re.fullmatch(r'turn-\d{3,}',label):
+        return raw
+    # Compare exact parameters, schema, history and (if present) portrait tail.
+    # Only additive input is allowed. Raw price differences then include every
+    # new text byte and image tile allowance, plus a rounding unit below.
+    tail=int(bool(prefix.get('portraits')))
+    paths=[p for p in (folder/'calls').glob('turn-*.json') if re.fullmatch(r'turn-\d{3,}',p.stem)]
+    for path in sorted(paths,key=lambda p:int(p.stem[5:]),reverse=True):
+        bill=folder/'charges'/path.name
+        if int(path.stem[5:])>=int(label[5:]) or not bill.is_file():
+            continue
+        prev=read(path)
+        prior=prev.get('prefix') or {}
+        old=prior.get('parts',[])
+        if (not isinstance(old,list) or len(old)<3+tail or len(old)>len(parts)
+                or bool(prior.get('portraits'))!=bool(tail)
+                or old!=parts[:len(old)-tail]+(parts[-1:] if tail else [])
+                or prev.get('requested')!=HELIUM or not prev.get('request_id') or not prev.get('done')):
+            continue
+        entry=read(bill)
+        measured=(prev.get('usage') or {}).get('prompt_tokens')
+        baseline=prev.get('rawReserveCny',prev.get('reservedCny'))
+        if (entry.get('state')!='settled' or entry.get('request_id')!=prev['request_id']
+                or type(measured) is not int or measured<=0
+                or type(baseline) not in (float,int) or not 0<baseline<=raw):
+            continue
+        # The prior prompt already includes the SDK envelope and tools. Keep
+        # another full turn of input margin plus the full output allowance.
+        incoming,outgoing=HELIUM_RATES
+        full=((measured+HELIUM_OUTPUT)*incoming+HELIUM_OUTPUT*outgoing)/1e6
+        floor=((100000+2048)*incoming+HELIUM_OUTPUT*outgoing)/1e6
+        return min(raw,math.ceil(1000*max(floor,full+raw-baseline+.001))/1000)
+    return raw
+
+
+def interrupted_hold(folder,job,path,call):
+    """Only an ended, unissued SDK turn with zero output can carry a missing-ID hold."""
+    amount=call.get('reservedCny')
+    if (job.get('pipeline')!=7 or job.get('engine')!='antigravity' or job.get('model')!=HELIUM
+            or path.parent!=folder/'calls' or call.get('requested')!=HELIUM or call.get('request_id')
+            or not re.fullmatch(r'turn-\d{3,}',path.stem) or call.get('label')!=path.stem
+            or not re.fullmatch('[a-f0-9]{64}',call.get('step') or '')
+            or type(amount) not in (int,float) or not math.isfinite(amount) or amount<=0
+            or type(call.get('seconds')) not in (int,float) or not 0<=call['seconds']<math.inf
+            or call.get('events')!=0 or call.get('characters')!=0
+            or any(call.get(k) for k in ('done','finish','usage','first_output','tool_calls'))
+            or not (folder/(path.stem+'.claimed')).is_file()
+            or any((folder/(path.stem+suffix)).exists() for suffix in ('.issued','.json','.partial.json'))
+            or (folder/'charges'/path.name).exists()):
+        return 0
+    if 'rawReserveCny' in call:
+        return amount
+    return metered_reserve(folder,path.stem,call.get('prefix'),amount)
+
+
 def summary(folder, job):
     # Each writer request may be attributed to at most one submitted film.
     places = [folder]
@@ -104,6 +166,7 @@ def summary(folder, job):
     amounts = dict(draft=0, base=0, check=0, images=0)
     pending = missing = refunded = 0
     extra = 0
+    unconfirmed=0
     seen = set()
     for place in places:
         for path in place.glob("calls/*.json"):
@@ -117,14 +180,18 @@ def summary(folder, job):
                 pending += 1
                 if not rid and "seconds" in call:
                     missing += 1
+                    unconfirmed+=interrupted_hold(folder,job,path,call)
                 continue
             entry = read(bill)
             amounts[group(call["label"])] += entry["cny"]
             if call.get("attempt",0)>0:
                 extra += entry["cny"]
             refunded += int(entry["state"] == "refunded")
-    return dict(cny=round(sum(amounts.values()), 9), extra=round(extra,9),pending=pending, missing=missing,
+    result=dict(cny=round(sum(amounts.values()), 9), extra=round(extra,9),pending=pending, missing=missing,
                 refunded=refunded, **amounts)
+    if unconfirmed:
+        result['modelHold']=round(unconfirmed,9)
+    return result
 
 
 def reconcile(store, key):

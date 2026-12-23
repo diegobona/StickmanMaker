@@ -6,10 +6,67 @@ from unittest.mock import patch
 
 import sdk_cache
 import sdk_export
+import sdk_previews
 from runner import save
 
 
 class Diagnostics(unittest.TestCase):
+    def test_measured_history_keeps_full_output_and_extra_input(self):
+        import ledger
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for name in ('calls','charges'):
+                (root/name).mkdir()
+            base=['params','tools','history','portrait']
+            current=dict(parts=base[:-1]+['new',base[-1]],portraits=True)
+            call=dict(requested=ledger.HELIUM,done=True,request_id='ok',reservedCny=.65,
+                      prefix=dict(parts=base,portraits=True),usage=dict(prompt_tokens=105000))
+            save(root/'calls/turn-001.json',call)
+            def price(p=current):
+                return ledger.metered_reserve(root,'turn-002',p,.72)
+            self.assertEqual(price(),.72)
+            save(root/'charges/turn-001.json',dict(request_id='ok',state='settled'))
+            self.assertLess(price(),.72)
+            self.assertGreater(price(),.07+(105000*1.32+32768*5.25)/1e6)
+            for i in (0,1,2,4):
+                parts=current['parts'].copy()
+                parts[i]='changed'
+                self.assertEqual(price(dict(current,parts=parts)),.72)
+            save(root/'charges/turn-001.json',dict(request_id='unknown',state='settled'))
+            self.assertEqual(price(),.72)
+
+    def test_large_previews_retain_order_originals_and_detail(self):
+        import base64,io
+        import artwork
+        Image=artwork.pillow()
+        def view(index):
+            out=io.BytesIO()
+            im=Image.effect_noise((400+index,512),40).convert('RGB')
+            im.save(out,format='PNG')
+            url='data:image/png;base64,'+base64.b64encode(out.getvalue()).decode()
+            return dict(role='user',content=[dict(type='text',text=str(index)),
+                        dict(type='image_url',image_url=dict(url=url))])
+        history=view(0)
+        tail=view(5)
+        data=dict(messages=[history,view(1),view(2),view(3),tail])
+        original=sdk_cache.wire(data)
+        self.assertEqual(sdk_previews.transport(data,1,tail),(data,original,{}))
+        payload,wire,stats=sdk_previews.transport(data,1,tail,target=1)
+        self.assertEqual(sdk_cache.wire(data),original)
+        self.assertLess(len(wire),len(original))
+        self.assertEqual(wire,sdk_cache.wire(payload))
+        self.assertEqual(stats['encodedViews'],3)
+        self.assertEqual(payload['messages'][0],history)
+        self.assertEqual(payload['messages'][-1],tail)
+        for n,m in enumerate(payload['messages'][1:-1],1):
+            self.assertEqual(m['content'][0]['text'],str(n))
+            mime,body=m['content'][1]['image_url']['url'].split(',')
+            self.assertEqual(mime,'data:image/jpeg;base64')
+            with Image.open(io.BytesIO(base64.b64decode(body))) as im:
+                self.assertEqual(im.size,(400+n,512))
+                im.load()
+        self.assertEqual(sdk_previews.transport(payload,1,tail,target=1)[1],wire)
+
     def test_legacy_portraits_move_without_touching_same_image_preview(self):
         def image(url):
             return dict(type='image_url',image_url=dict(url='data:image/png;base64,'+url))

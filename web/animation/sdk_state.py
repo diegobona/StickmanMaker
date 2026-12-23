@@ -189,6 +189,8 @@ def continuation(folder):
             note+=' 之前登记的素材按原申请顺序为 '+json.dumps(assets)+'。'
             note+='可用 collect_assets 免费查看已保存素材。已完成的配音及素材直接复用，缺失部分自主决定如何补足，相同描述不会再次购买。'
     last=last_turn(folder)
+    if last and not read(last).get('request_id'):
+        note+='上次请求未收到输出。已执行的工具和文件均已保留。请直接从已有进度续作，优先复用已完成的音轨、画面程序和素材。'
     if last and read(last).get('finish')=='length':
         note+=split_notice()
     note+='已保存的文件可用 write_part 传空 text 查询续写位置和末尾，不要重做已完成的部分。'
