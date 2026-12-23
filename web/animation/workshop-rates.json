@@ -1,4 +1,8 @@
 {
+  "sdkBaseFen": 10,
+  "sdkFenPerSecond": 2,
+  "sdkBaseSeconds": 120,
+  "sdkSecondsPerSecond": 13,
   "targetFenPerSecond": 3,
   "limitFenPerSecond": 5,
   "checkReservePercent": 25,

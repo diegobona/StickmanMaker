@@ -1,6 +1,7 @@
 """Website adapter for the local Antigravity worker."""
 import asyncio
 import fcntl
+import time
 from importlib.metadata import version
 import batch
 from ledger import HELIUM
@@ -24,8 +25,10 @@ def make_film(folder, body, key, status, notify):
         try:
             return produce(folder,body,key,status,notify)
         except Exception as exc:
+            if time.time()>=status.get('deadline',float('inf')):
+                exc=workshop.Stop('已达到制作时间上限')
             if not status.get('movie') or not (folder/'movie.mp4').is_file():
-                raise
+                raise exc
             reason=str(exc) if isinstance(exc,batch.Pause) else '后续处理已中断'
             stage="已完成，本地已导出最新修改" if status.get("exportStatus")=="updated" else "已完成，保留最近通过校验的版本"
             notify(stage,movie=True,refining=False,
@@ -40,7 +43,7 @@ def produce(folder, body, key, status, notify):
     notify("准备 Antigravity 个人工作区")
     story = batch.provision(folder, body, pipeline=7)
     story["inspect"] = status["inspect"]
-    plan=workshop.allowance(story)
+    plan=workshop.sdk_plan(status)
     if (story["pipeline"]!=7 or story["model"]!=HELIUM or story["seconds"]!=status["duration"]
             or status.setdefault("budget",plan)!=plan):
         raise workshop.Stop("已保存的任务与预算不匹配")
@@ -86,8 +89,8 @@ def produce(folder, body, key, status, notify):
         }.get(str(exc), "Antigravity 会话暂停，已保留制作文件")
         raise workshop.Stop(reason) from exc
     finally:
-        if status.get("movie"):
-            sdk_export.finalize(folder,story,notify)
+        if status.get("movie") and time.time()<status.get("deadline",float('inf')):
+            sdk_export.finalize(folder,story,notify,deadline=status.get("deadline"))
     if not status.get("movie"):
         if (folder/"sdk-error.json").exists() and not sdk_state.offline_candidate(folder):
             raise batch.Pause("最新导出未成功，已保留制作文件")

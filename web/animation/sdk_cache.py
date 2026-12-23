@@ -1,10 +1,11 @@
 """Stable SDK request layout and receipt-only diagnostics. Never save prompt bodies here."""
 import hashlib
 import json
+import math
 import re
 
-from ledger import read
-from workshop import turns
+from ledger import read, HELIUM, HELIUM_OUTPUT, HELIUM_RATES
+from workshop import turns, model_reserve
 
 _TIME = r'\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)'
 _TOOL_CLOCK = re.compile(r'\ACreated At: '+_TIME+r'\nCompleted At: '+_TIME+
@@ -85,6 +86,51 @@ def trace(payload, previous, history=None, *, portraits=False):
         reason = '第%d条消息变化' % (common-1)
     return dict(parts=parts, common=max(0, common-2), count=len(parts)-2, change=reason, portraits=portraits,
                 history=len(parts)-2 if history is None else history)
+
+
+def request_reserve(folder, payload, prefix):
+    """Price the full output and uncached input. Only match persistent SDK history.
+
+    Measured prompt tokens also include the old transient views, so using them
+    for the shared part errs high. Charge the new views and portraits in full.
+    """
+    messages=payload['messages']
+    sizes=[]
+    for i,msg in enumerate(messages):
+        parts=msg.get('content')
+        if not isinstance(parts,list):
+            sizes.append(len(wire(msg)))
+            continue
+        # The workspace bounds generated previews to 1536px. Keep the larger
+        # allowance for original portraits and any image in persisted history.
+        preview=prefix['history']<=i<len(messages)-int(prefix['portraits'])
+        sizes.append(len(wire(dict(msg,content=[])))+sum(
+            (2048 if preview else 8192) if p['type']=='image_url' else len(wire(p))
+            for p in parts))
+    total=len(wire(payload.get('tools',[])))+sum(sizes)
+    for path in reversed(turns(folder)):
+        bill=folder/'charges'/path.name
+        if not bill.is_file():
+            continue
+        prev=read(path)
+        prior=prev.get('prefix',{})
+        n=prior.get('history',0)
+        measured=(prev.get('usage') or {}).get('prompt_tokens')
+        if (not prev.get('done') or prev.get('requested')!=HELIUM or not prev.get('request_id')
+                or type(measured) is not int or measured<=0 or not 0<n<=prefix['history']
+                or prior.get('parts',[])[:2+n]!=prefix['parts'][:2+n]):
+            continue
+        charge=read(bill)
+        if charge.get('state')=='settled' and charge.get('request_id')==prev['request_id']:
+            total=min(total,measured+sum(sizes[n:]))
+            break
+    return model_reserve([],extra_input=total,sdk=True)
+
+
+def affordable_output(reserve,balance,limit):
+    # reserve already includes all 32,768 output tokens, rounded up.
+    shortfall=math.ceil((reserve-balance)*1_000_000/HELIUM_RATES[1])
+    return max(0,min(limit,HELIUM_OUTPUT-shortfall))
 
 
 def report(folder):

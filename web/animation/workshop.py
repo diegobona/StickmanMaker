@@ -39,6 +39,21 @@ def budget(seconds, inspect=False):
                 checkReserve=check/100, production=(limit-check)/100)
 
 
+def sdk_budget(seconds):
+    if type(seconds) is not int or not 10 <= seconds <= 180:
+        raise Stop("成片时长无效，无法核算预算")
+    limit=(RATES["sdkBaseFen"]+seconds*RATES["sdkFenPerSecond"])/100
+    return dict(target=limit,limit=limit,production=limit,checkReserve=0,
+                timeLimit=RATES["sdkBaseSeconds"]+seconds*RATES["sdkSecondsPerSecond"])
+
+
+def sdk_plan(job):
+    # Archived jobs keep the budget under which they were submitted.
+    if 'timeLimit' in job.get('budget',{}):
+        return sdk_budget(job['duration'])
+    return budget(job['duration'],job.get('inspect',False))
+
+
 def allowance(story):
     return budget(story["seconds"],story.get("inspect",False))
 
@@ -54,7 +69,10 @@ def settled(folder, wait=False, *, held=(), pending_models=None):
     paths = sorted(folder.glob("calls/*.json"))
     status = folder/"status.json"
     job=read(status) if status.exists() else {}
-    for draft_id in writer_ids(job):
+    timed=job.get('pipeline')==7 and 'timeLimit' in job.get('budget',{})
+    if timed:
+        deadline=min(deadline,time.monotonic()+max(0,job['deadline']-time.time()))
+    for draft_id in ([] if timed else writer_ids(job)):
         if not re.fullmatch(r"[0-9a-f-]{36}",draft_id):
             raise Stop("编剧编号无效")
         writer=folder.parent/draft_id/"calls/writer.json"
@@ -70,7 +88,7 @@ def settled(folder, wait=False, *, held=(), pending_models=None):
             continue
         if not rid:
             hold=interrupted_hold(folder,job,path,call)
-            if hold and hold>=model_reserve([]):
+            if hold and (timed or hold>=model_reserve([])):
                 used+=hold
                 continue
         if (job.get('pipeline')==7 and job.get('engine')=='antigravity'
@@ -110,20 +128,29 @@ def settled(folder, wait=False, *, held=(), pending_models=None):
     return round(used,9)  # same precision as ledger.summary
 
 
-def model_reserve(messages,check=False,extra_input=0):
+def model_reserve(messages,check=False,extra_input=0,*,sdk=False):
     output = batch.LIMITS["qc"] if check else OUTPUT
     text = input_allowance(messages)+extra_input
     incoming,outgoing = batch.RATES[HELIUM]
-    return math.ceil(((100000+text)*incoming+output*outgoing)/1000)/1000
+    # SDK callers already price the tool schema and all serialized arguments.
+    if not sdk:
+        text+=100000
+    return math.ceil((text*incoming+output*outgoing)/1000)/1000
 
 
 def reserve(folder, story, messages, images=0, check=False, extra_input=0, *, used=None):
     if used is None:
         used = settled(folder,wait=True)
-    amount = model_reserve(messages,check,extra_input)
-    plan=allowance(story)
+    status=read(folder/'status.json') if story.get('pipeline')==7 else {}
+    plan=sdk_plan(status) if status else allowance(story)
+    timed='timeLimit' in plan
+    if timed:
+        if time.time()>=status['deadline']:
+            raise Stop('已达到制作时间上限')
+        extra_input+=len(json.dumps(studio_api.TOOLS,ensure_ascii=False).encode())
+    amount = model_reserve(messages,check,extra_input,sdk=timed)
     ceiling=plan["limit" if check else "production"]
-    if round(used+amount+images*artwork.PER_IMAGE,9)>ceiling or (check and amount>RATES["checkMaxFen"]/100):
+    if round(used+amount+images*artwork.PER_IMAGE,9)>ceiling or (check and not timed and amount>RATES["checkMaxFen"]/100):
         raise Stop(f"剩余预算不足以预留下一步费用（已结算 ¥{used:.4f}，全片上限 ¥{plan['limit']:.2f}）")
     return amount
 

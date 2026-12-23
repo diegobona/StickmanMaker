@@ -79,7 +79,7 @@ def snapshot(folder):
         shutil.rmtree(temp,ignore_errors=True)
 
 
-def finalize(folder, story, notify):
+def finalize(folder, story, notify, *, deadline=None):
     """One local replay at session end, even on a budget stop or transport error."""
     entry = folder/'export.json'
     if not entry.is_file() or not (folder/'movie.mp4').is_file():
@@ -96,7 +96,7 @@ def finalize(folder, story, notify):
         with snapshot(folder) as copy:
             if version(copy,plan['inputs']) != current['version']:
                 raise ValueError('创作版本有变化')
-            log = studio_run.execute(copy, shlex.join(plan['argv']))
+            log = studio_run.execute(copy, shlex.join(plan['argv']),deadline=deadline)
             if version(copy,plan['inputs']) != current['version']:
                 raise ValueError('导出过程中改写了创作文件')
             # A successful exit and fresh validated bytes are both necessary.

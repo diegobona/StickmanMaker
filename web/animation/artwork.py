@@ -12,7 +12,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 
-from ledger import IMAGE_MODEL, read, receipt_ready
+from ledger import IMAGE_MODEL, bounded_timeout, read, receipt_ready
 from runner import NoRedirect, save
 
 MAX_IMAGES = 6
@@ -72,7 +72,7 @@ def limited(stream,limit):
 
 
 def open_request(req):
-    return build_opener(NoRedirect()).open(req,timeout=120)
+    return build_opener(NoRedirect()).open(req,timeout=bounded_timeout(getattr(req,'deadline',None),120))
 
 
 def result_bytes(reply):
@@ -201,6 +201,9 @@ def generate(folder,key,index,prompt,ratio,attempt):
                          response_format="b64_json"),ensure_ascii=False).encode()
     request=Request(ENDPOINT,data,headers={"Authorization":"Bearer "+key.decode(),
                                          "Content-Type":"application/json"})
+    if (folder/'status.json').is_file():
+        request.deadline=read(folder/'status.json').get('deadline')
+        bounded_timeout(request.deadline,120)
     info=dict(started=time.time(),label=label,attempt=attempt,requested=IMAGE_MODEL,
               reservedCny=PER_IMAGE,kind="image",phase="request")
     claim.touch(exist_ok=False)

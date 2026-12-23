@@ -150,6 +150,9 @@ def resume(owner,body,token,*,allow_limit_upgrade=False,allow_finish=False):
                 shutil.copyfile(folder/name,archive/f"{attempt}-{name}")
         updated={k:v for k,v in current.items() if k not in ("started","finished","originalReady","warning","failedModules")}
         updated.update(submitted=time.time(), stage="恢复排队中", attempt=attempt+1,resumeToken=token)
+        if "deadline" in current and not offline:
+            # Only the idle interval between user clicks is free on resume.
+            updated["deadline"]=updated["submitted"]+max(0,current["deadline"]-current["finished"])
         if updated.get("pipeline") in (6,7) and not offline:
             updated.pop("blocked",None)
         updated["offlineOnly"]=offline
@@ -375,7 +378,8 @@ class Handler(BaseHTTPRequestHandler):
         if pipeline==7:
             # Persist the confirmed inputs before acknowledging a queued job.
             batch.provision(folder,body,pipeline=7)
-            status["budget"]=workshop.budget(body["seconds"],status["inspect"])
+            status["budget"]=workshop.sdk_budget(body["seconds"])
+            status["deadline"]=status["submitted"]+status["budget"]["timeLimit"]
         for draft_id in dict.fromkeys(draft_ids):
             try:
                 with (owner/draft_id/"attributed").open("x") as link:

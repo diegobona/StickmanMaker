@@ -51,7 +51,7 @@ type Task = {
   warning?: string
   elapsed?: number
   duration?: number
-  budget?: { target: number; limit: number }
+  budget?: { target: number; limit: number; timeLimit?: number }
   finished?: number
   queue?: number
   draftIds?: string[]
@@ -130,6 +130,21 @@ function elapsed(seconds: number) {
   const n = Math.round(seconds)
   return (n >= 60 ? Math.floor(n / 60) + ' 分 ' : '') + (n % 60) + ' 秒'
 }
+function sdkLimits(timeLimit: number, limit: number) {
+  return '制作上限 ' + elapsed(timeLimit) + ' · ' + yuan(limit) + '（编剧及改稿另计）'
+}
+function resumeBudget(job: Task) {
+  const { budget, cost } = job
+  if (budget?.timeLimit != null) {
+    return '续接原会话和文件，沿用剩余制作预算。' +
+      (cost && !cost.pending ? '剩余费用额度 ' + actual(Math.max(0, budget.limit - (cost.cny - cost.draft))) + '。' : '') +
+      '恢复可能产生费用。'
+  }
+  const limit = budget?.limit ?? (job.duration ? workshopQuote(job.duration).limit : undefined)
+  return (job.resumeMode === 'sdk' ? '续接原会话和文件。' : '继续使用已保存的文件，按剩余预算分批制作。') +
+    '恢复可能产生费用，之前的花费计入全片上限' + (limit != null ? ' ' + yuan(limit) : '') + '。' +
+    (limit != null && cost && !cost.pending ? '当前剩余 ' + actual(Math.max(0, limit - cost.cny)) + '。' : '')
+}
 function CacheStats({ data }: { data: NonNullable<Task['sdkCache']> }) {
   const rate = (hits?: number, total?: number) =>
     hits == null || !total ? '未报告' : (hits * 100 / total).toFixed(1) + '%'
@@ -185,7 +200,12 @@ function FilmStats({ job }: { job: Task }) {
             大模型共 {drafts + job.requestCount} 次（编剧及改稿 {drafts} 次，制作 {job.requestCount} 次）· 生图另计 {job.imageCount ?? 0} 次
           </div>
         )}
-        {job.budget && (
+        {job.budget?.timeLimit != null ? (
+          <div>
+            {sdkLimits(job.budget.timeLimit, job.budget.limit)} · 制作已结算 {actual(c.cny - c.draft)}
+            {final && job.movie && !!job.duration && ' · 制作 ' + actual((c.cny - c.draft) / job.duration) + '/秒'}
+          </div>
+        ) : job.budget && (
           <div>
             制作目标 {yuan(job.budget.target)} · 全片上限 {yuan(job.budget.limit)}
             {final && job.movie && !!job.duration && ' · 实际 ' + actual(c.cny / job.duration) + '/秒'}
@@ -300,20 +320,22 @@ export function AnimationQuote({
     <div className="an-quote">
       <label>
         <input type="checkbox" checked={inspect} onChange={(e) => change(e.target.checked)} />
-        <strong>{sdk ? '成片后额外自检' : '视觉自检'}</strong>　可选 · {imageTools ? '预算内预留 ' + yuan(quote.checkReserve) : '另预留 ¥0.75'}
+        <strong>{sdk ? '成片后额外自检' : '视觉自检'}</strong>　可选 · {sdk ? '使用剩余制作预算' : imageTools ? '预算内预留 ' + yuan(quote.checkReserve) : '另预留 ¥0.75'}
       </label>
       <p>开启后最多额外请求一次，保留原片。{imageTools && '余额不足时跳过自检。'}</p>
       {sdk && <small>制作时若只收到心跳，核账后会在预算内自动重试该请求一次，可能产生费用。</small>}
       <details>
         <summary>本地测试 · 接口预算</summary>
         <div aria-live="polite">
-          成片 {seconds} 秒 · {imageTools
+          成片 {seconds} 秒 · {sdk
+            ? sdkLimits(rates.sdkBaseSeconds + rates.sdkSecondsPerSecond * seconds, (rates.sdkBaseFen + rates.sdkFenPerSecond * seconds) / 100)
+            : imageTools
             ? '自主制作 · 目标 ' + yuan(quote.target) + '，上限 ' + yuan(quote.limit) + (inspect ? '（含自检）' : '')
             : '原片 1 次模型请求 · 制作预算 ' + (inspect ? '¥2.75' : '¥2.00')}
         </div>
         <small>
           {sdk
-            ? '编剧、改稿、生图、制作、恢复与额外自检共用全片预算。'
+            ? '生图、制作、恢复与额外自检共用制作预算。'
             : imageTools
             ? 'Helium 按需分批制作，平均目标 ' + yuan(rates.targetFenPerSecond / 100) + '/秒，上限 ' + yuan(rates.limitFenPerSecond / 100) + '/秒。编剧、生图、制作、恢复和可选自检共用全片预算。单轮输出超长时会在预算内自动分段续写，再次超长且没有新进展时暂停。'
             : '制作累计预算 16 万 Token，包含恢复和自检。失败不自动重试，手动恢复最多一次。'}
@@ -862,11 +884,7 @@ export function Animation({ scope, active }: { scope: string; active: boolean })
                   {j.resumeMode === 'offline'
                     ? '仅在本机使用已保存的指令或视频，不调用模型、不生图、不增加接口费用。'
                     : j.resumeMode === 'workshop' || j.resumeMode === 'sdk'
-                    ? (j.resumeMode === 'sdk' ? '续接原会话和文件。' : '继续使用已保存的文件，按剩余预算分批制作。') +
-                      '恢复可能产生费用，之前的花费计入全片上限' +
-                      (j.duration ? ' ' + yuan(workshopQuote(j.duration).limit) : '') + '。' +
-                      (j.duration && j.cost && !j.cost.pending
-                        ? '当前剩余 ' + actual(Math.max(0, workshopQuote(j.duration).limit - j.cost.cny)) + '。' : '')
+                    ? resumeBudget(j)
                     : j.resumeMode === 'assets'
                     ? '复用已生成的图片，未提交的图片和后续制作可能产生费用。'
                     : j.resumeMode === 'request'

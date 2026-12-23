@@ -411,18 +411,19 @@ def accept_movie(folder,story,phase,result,revised=False,*,require_exit=True,she
         tmp.write_bytes(data)
         report=validate_movie(tmp,story,sheet=sheet) if sheet else validate_movie(tmp,story)
         public=target/"movie.mp4"
-        if phase=="sdk" and source_work is not None:
+        if phase=="sdk" and public.is_file():
             prior=read(folder/"sdk-report.json")
             for key in ("width","height","fps","sampleRate","channels"):
                 if float(report.get(key) or 0)<float(prior.get(key) or 0):
-                    raise ValueError("自动导出的音视频规格下降 "+key)
+                    raise ValueError("新版本音视频规格下降 "+key)
             if filecmp.cmp(tmp,public,shallow=False):
-                raise ValueError("导出没有产生新版本")
-        if phase=="sdk" and public.is_file() and not filecmp.cmp(tmp,public,shallow=False):
-            previous=target/"previous.tmp"
-            previous.unlink(missing_ok=True)
-            os.link(public,previous)
-            previous.replace(target/"previous.mp4")
+                if source_work is not None:
+                    raise ValueError("导出没有产生新版本")
+            else:
+                previous=target/"previous.tmp"
+                previous.unlink(missing_ok=True)
+                os.link(public,previous)
+                previous.replace(target/"previous.mp4")
         tmp.replace(target/"movie.mp4")
     except (ValueError, OSError, subprocess.SubprocessError) as err:
         save(folder/(phase+"-error.json"),dict(detail=str(err)[-2400:]))

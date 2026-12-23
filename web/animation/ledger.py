@@ -13,10 +13,20 @@ MODEL = "claude-opus-5-5"
 HELIUM = "gemini-helium"
 HELIUM_RATES = (1.32, 5.25)
 HELIUM_OUTPUT = 32768
+HELIUM_OUTPUT_CNY = HELIUM_OUTPUT*HELIUM_RATES[1]/1e6
 MODELS = (MODEL, HELIUM)
 IMAGE_MODEL = "gpt-image-2.6-1k"
 receipt_ready = Event()
 bill_ready = Condition()
+
+
+def bounded_timeout(deadline, maximum):
+    if deadline is None:
+        return maximum
+    left=deadline-time.time()
+    if left<=0:
+        raise TimeoutError("已达到制作时间上限")
+    return min(left,maximum)
 
 
 def provider(key, path):

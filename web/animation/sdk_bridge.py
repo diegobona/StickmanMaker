@@ -77,16 +77,37 @@ class Ledger:
 NO_EDIT='Cannot open preview: identical edits skipped. No command executed.'
 
 
+def tool_text(msg):
+    """Unwrap the SDK envelope. Only preview tools can register image hashes."""
+    content=str(msg['content'])
+    if not content.startswith('Created At:'):
+        return content
+    try:
+        block=content.split('```json\n',1)[1].lstrip()
+        result=json.JSONDecoder().raw_decode(block)[0]
+        if isinstance(result,dict) and result.get('error'):
+            return None
+        value=result['result']
+        content=value[0] if isinstance(value,list) else value
+        if not isinstance(content,str):
+            raise Paused('invalid preview metadata')
+        return content
+    except (KeyError,ValueError,IndexError,TypeError) as exc:
+        raise Paused('invalid preview metadata') from exc
+
+
 class PreviewHistory:
     """Only repeated reads or proven no-ops can end a review. Keep hash references only."""
-    def __init__(self):
+    def __init__(self,source=None):
+        self.source=source
+        self.recent=None
         self.seen=set()
         self.presented=set()
         self.explicit=set()
         self.repeated=False
         self.loop=False
 
-    def select(self, results, current, skipped):
+    def select(self, results, current, skipped, together, explicit):
         viewing=bool(results) and all(
             m.get('name') in ('preview','compare_views','review_versions')
             or m.get('tool_call_id') in skipped for m in results)
@@ -96,16 +117,52 @@ class PreviewHistory:
             self.explicit.clear()
             self.loop=self.repeated=False
             return current
-        explicit=any(m.get('name')=='review_versions' for m in results)
         repeated=current.keys()<=(self.explicit if explicit else self.seen)
         self.loop=repeated and self.repeated
         self.repeated=repeated
-        selected={k:v for k,v in current.items() if explicit or k not in self.presented}
+        selected={k:v for k,v in current.items() if explicit or k in together or k not in self.presented}
         if explicit:
             self.explicit.update(current)
         self.seen.update(current)
         self.presented.update(current)
         return selected
+
+    def context(self,results,selected,latest):
+        """Carry a focused reference for one step. Groups stay available by path."""
+        prior,self.recent=self.recent,None
+        if not self.source:
+            return selected
+        if len(latest)==1:
+            path,key,label=latest[0]
+            if key in selected:
+                self.recent=(path,key,self.source(path),label)
+        elif prior and results and all(m.get('name') in ('shell','write_part') for m in results):
+            # Never parse command output as an image. Only restore registered,
+            # unchanged files and explicitly distinguish them from a new render.
+            try:
+                if not all((tool_text(m) or '').startswith('exit 0\n') for m in results):
+                    return selected
+            except Paused:
+                return selected
+            path,key,stamp,label=prior
+            if stamp and stamp==self.source(path):
+                selected={key:['上次预览（非本次渲染） · '+label]}
+        return selected
+
+
+def view_order(content,asset,review):
+    """Decode only our tool header, including old two-field version records."""
+    lines=content.split('\n',3)
+    pos,marker=(2,'Preview order: ') if asset else (1,'Review order: ' if review else 'View order: ')
+    if len(lines)<=pos or not lines[pos].startswith(marker):
+        return []
+    try:
+        rows=json.loads(lines[pos][len(marker):])
+        if asset:
+            return [(p,'current',[],False) for p in rows]
+        return [(p,version,*(details or [[],False])) for p,version,*details in rows]
+    except (TypeError,ValueError) as exc:
+        raise Paused('invalid preview metadata') from exc
 
 
 def prepare(request, media, history=None):
@@ -133,6 +190,9 @@ def prepare(request, media, history=None):
     # as an attachment. The preview tool writes its own first line.
     current={}
     skipped=set()
+    latest=[]
+    together=set()
+    explicit=False
     for msg in messages[start:end]:
         if msg.get('name') not in ('preview','compare_views','review_versions','run_and_preview','edit_and_preview','batch_edit_and_preview','prepare_assets','collect_assets'):
             continue
@@ -142,19 +202,9 @@ def prepare(request, media, history=None):
         asset_tool=msg['name'] in ('collect_assets','prepare_assets')
         if asset_tool and 'preview-sha256=' not in content and not content.startswith('Cannot open preview:'):
             continue
-        # Local SDK wraps the tool result in a timestamped JSON block.
-        if content.startswith('Created At:'):
-            try:
-                block = content.split('```json\n',1)[1].lstrip()
-                result = json.JSONDecoder().raw_decode(block)[0]
-                if isinstance(result,dict) and result.get('error'):
-                    continue
-                value = result['result']
-                content = value[0] if isinstance(value,list) else value
-                if not isinstance(content,str):
-                    raise Paused('invalid preview metadata')
-            except (KeyError,ValueError,IndexError,TypeError) as exc:
-                raise Paused('invalid preview metadata') from exc
+        content=tool_text(msg)
+        if content is None:
+            continue
         if content.startswith('Cannot open preview:'):
             if content==NO_EDIT:
                 skipped.add(msg['tool_call_id'])
@@ -163,10 +213,31 @@ def prepare(request, media, history=None):
         if not match:
             raise Paused('preview missing')
         kind='生成素材' if asset_tool else '画面预览'
-        for n,key in enumerate(match[1].split(','),1):
+        review=content.partition('\n')[2].startswith('Review order: ')
+        explicit|=review or msg['name']=='review_versions'
+        order=view_order(content,asset_tool,review) if history else []
+        keys=match[1].split(',')
+        for n,key in enumerate(keys,1):
             label=f"Preview {n} for "+msg['tool_call_id']
+            if n<=len(order):
+                path,version,box,grid=order[n-1]
+                label+=' · '+json.dumps(path,ensure_ascii=False)+' '+version
+                if box:
+                    label+=' box='+json.dumps(box,separators=(',',':'))
+                if grid:
+                    label+=' grid'
+                if version=='current':
+                    latest.append((path,key,label))
+                if version=='previous':
+                    together.update(keys[n-1:n+1])  # Previous immediately precedes its current view.
+                elif box or grid:
+                    together.add(key)
             current.setdefault(key,[]).append(f'{kind} · {label}' if history else label)
-    selected=history.select(messages[start:end],current,skipped) if history else current
+    selected=current
+    if history:
+        results=messages[start:end]
+        selected=history.select(results,current,skipped,together,explicit)
+        selected=history.context(results,selected,latest)
     for key,labels in selected.items():
         path = media / (key + '.png')
         if path.is_symlink() or not path.is_file():
@@ -181,7 +252,7 @@ def prepare(request, media, history=None):
     omitted=[label for k in current if k not in selected for label in current[k]]
     if omitted:
         messages.append(dict(role='user',content='已看过，画面未变，未重传：'+', '.join(omitted)
-                             +'。需重新查看原图或比较版本请用 review_versions。'))
+                             +'。需重新查看或比较版本请用 compare_views 的 review=true。'))
     if history and history.repeated:
         messages.append(dict(role='user',content=(
             '工作室提示：刚才重复查看或提交相同修改，内容没有变化。请利用对比结果直接修改、查看新的局部，'

@@ -1,12 +1,13 @@
 """Isolated local execution and read-only reconciliation for archived IP11 workspaces."""
 import fcntl
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import stat
 import subprocess
 import sys
 
-from ledger import charge, provider, read, summary
+from ledger import bounded_timeout, charge, provider, read, summary
 from runner import save
 from studio_begin import HERE, credential, folder_for
 
@@ -28,15 +29,17 @@ def bill(folder,key):
             save(target,dict(line,request_id=info["request_id"],label=info["label"]))
 
 
-def execute(work,command):
+def execute(work,command,*,deadline=None):
     # Large programs do not fit Linux's per-argument limit. Mount read-only
     # from outside the model-writable directory, always with a fixed name.
     script=work.parent/"execute.sh"
     script.write_text(command,encoding="utf8")
     args=["unshare","-mnfp","--kill-child","--","bash",str(HERE/"studio.sh"),str(work),"bash /run-film.sh"]
     status=work.parent/"status.json"
-    if status.is_file() and read(status).get("pipeline")==6:
+    job=read(status) if status.is_file() else {}
+    if job.get("pipeline")==6:
         args.append("check-scenes")
+    timeout=bounded_timeout(job.get("deadline",deadline),910)
     with subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL) as proc:
         # Drain all output, only return a limited tail. No untrusted process on the host.
         import threading
@@ -48,7 +51,7 @@ def execute(work,command):
         worker=threading.Thread(target=drain,daemon=True)
         worker.start()
         try:
-            code=proc.wait(timeout=910)
+            code=proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
@@ -57,22 +60,31 @@ def execute(work,command):
         return f"exit {code}\n"+tail.decode("utf8","replace")[-7000:]
 
 
-def media(work,name,limit,*,prefix=None):
-    p=Path(name)
+@contextmanager
+def media_directory(work,directory):
+    p=Path(directory)
     if p.is_absolute():
         p=p.relative_to("/work")
-    if not p.name or ".." in p.parts:
-        raise ValueError("use a file under /work")
+    if ".." in p.parts:
+        raise ValueError("use a directory under /work")
     flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_DIRECTORY
     fd=os.open(work,flags)
     try:
-        for part in p.parts[:-1]:
+        for part in p.parts:
             child=os.open(part,flags,dir_fd=fd)
             os.close(fd)
             fd=child
-        result=os.open(p.name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
+        yield fd
     finally:
         os.close(fd)
+
+
+def media(work,name,limit,*,prefix=None):
+    p=Path(name)
+    if not p.name or p.name=="..":
+        raise ValueError("use a file under /work")
+    with media_directory(work,p.parent) as fd:
+        result=os.open(p.name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
     with os.fdopen(result,"rb") as f:
         s=os.fstat(f.fileno())
         if not stat.S_ISREG(s.st_mode) or not 0<s.st_size<=limit:

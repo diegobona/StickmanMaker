@@ -1,14 +1,16 @@
 """Single-response transport shared by both local animation models."""
 import http.client
+import io
 import json
 import re
 import socket
+import ssl
 import time
 import urllib.error
 import urllib.request
 from runner import NoRedirect, save
 from reply import events, content, tag, ReplyError
-from ledger import MODELS, HELIUM, input_allowance, receipt_ready
+from ledger import MODELS, HELIUM, bounded_timeout, input_allowance, receipt_ready
 import artwork
 
 
@@ -38,18 +40,50 @@ class StudioHTTPS(urllib.request.HTTPSHandler):
         return self.do_open(StudioConnection,req)
 
 
+class Upload(io.BytesIO):
+    """Let http.client send one fixed-length POST in bounded writes."""
+    def __init__(self,body,deadline):
+        super().__init__(body)
+        self.deadline=deadline
+
+    def read(self,size=-1):
+        if self.deadline is not None:
+            bounded_timeout(self.deadline,1200)
+        return super().read(size)
+
+
 def connect(request, info):
-    for delay in [1, 3, None]:
+    # A failed sendall(bytes) cannot tell us how much reached the peer. With
+    # a file body, bytes not yet read cannot possibly have been sent. Never
+    # replay even the last block if its delivery is uncertain.
+    body=getattr(request,'data',None)
+    tracked=isinstance(body,bytes) and len(body)>0 and request.get_method()=='POST'
+    deadline=info.get('deadline')
+    for retries,delay in enumerate((1,3,None)):
+        timeout=bounded_timeout(deadline,1200)
+        if retries:
+            info["connect_retries"]=retries
+        attempt=request
+        if tracked:
+            upload=Upload(body,deadline)
+            attempt=urllib.request.Request(request.full_url,upload,headers=request.headers,method='POST')
+            attempt.add_header('Content-Length',str(len(body)))
         try:
-            return urllib.request.build_opener(NoRedirect(),StudioHTTPS()).open(request, timeout=1200)
+            return urllib.request.build_opener(NoRedirect(),StudioHTTPS()).open(attempt,timeout=timeout)
         except urllib.error.HTTPError as e:
             info.update(http_status=e.code,request_id=e.headers.get("x-oneapi-request-id"))
             raise
-        except urllib.error.URLError as e:
-            if delay is None or not isinstance(e.reason,(socket.gaierror,ConnectionRefusedError)):
+        except OSError as exc:
+            error=getattr(exc,'reason',exc)
+            retry=isinstance(error,(socket.gaierror,ConnectionRefusedError))
+            if tracked:
+                read=upload.tell()
+                info.setdefault('uploadFailures',[]).append(dict(error=type(error).__name__,bodyBytesRead=read))
+                retry=read<len(body) and isinstance(error,(
+                    socket.gaierror,ConnectionError,ssl.SSLEOFError,TimeoutError))
+            if delay is None or not retry or info.get('request_id') or info.get('http_status'):
                 raise
-            info["connect_retries"]=info.get("connect_retries",0)+1
-            time.sleep(delay)
+            time.sleep(bounded_timeout(deadline,delay))
 
 
 def collect(stream, info, checkpoint):
@@ -177,6 +211,10 @@ def complete(folder, key, messages, model, stem, limit, reserve, attempt, allow_
     info=dict(label=stem,started=time.time(),requested=model,events=0,characters=0,
               attempt=attempt,reservedCny=reserve,max_tokens=limit,stream=True,
               reservedTokens=input_allowance(messages)+limit)
+    if stem=="qc" and (folder/"status.json").is_file():
+        from ledger import read
+        info["deadline"]=read(folder/"status.json").get("deadline")
+        bounded_timeout(info["deadline"],1200)
     # The durable claim survives a crash. Never send again for the same phase.
     claim=folder/(stem+".claimed")
     claim.touch(exist_ok=False)

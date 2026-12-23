@@ -7,7 +7,7 @@ import stat
 from hashlib import sha256
 import batch
 import sdk_export
-from ledger import HELIUM, read
+from ledger import HELIUM, HELIUM_OUTPUT_CNY, read
 from runner import save
 import workshop
 
@@ -140,15 +140,24 @@ def recovery(folder,job):
     try:
         if offline_candidate(folder):
             return 'offline'
-        plan=workshop.budget(job['duration'],job.get('inspect',False))
+        plan=workshop.sdk_plan(job)
+        if 'timeLimit' in plan and job['finished']>=job['deadline']:
+            return None
         if job.get('budget',plan)!=plan or job.get('sdkBudgetReached'):
             return None
         spent=workshop.settled(folder)
         if spent>=plan['production']:
             return None
-        if last_turn(folder) and len(list((folder/'sessions').glob('*.db')))!=1:
+        last=last_turn(folder)
+        if last and len(list((folder/'sessions').glob('*.db')))!=1:
             return None
-        if pending_reply(folder) or round(spent+workshop.model_reserve([]),9)<=plan['production']:
+        # A funded continuation can use the affordable part of the output
+        # allowance. For lost IDs keep the original conservative safety test.
+        timed='timeLimit' in plan
+        minimum=workshop.model_reserve([],sdk=timed)
+        if timed and last and read(last).get('request_id'):
+            minimum-=HELIUM_OUTPUT_CNY
+        if pending_reply(folder) or round(spent+minimum,9)<=plan['production']:
             return 'sdk'
     except (workshop.Pause,KeyError,OSError,ValueError,TypeError):
         return None

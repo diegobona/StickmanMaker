@@ -101,7 +101,7 @@ class Writer(unittest.TestCase):
             job=ledger.read(self.owner/film/"status.json")
             self.assertEqual(job["draftIds"],ids)
             self.assertAlmostEqual(ledger.summary(self.owner/film,job)["draft"],.024)
-            self.assertAlmostEqual(workshop.settled(self.owner/film),.024)
+            self.assertEqual(workshop.settled(self.owner/film),0)  # Drafts are billed separately.
             other=str(uuid.uuid4())
             self.assertEqual(self.request(other,"film")[0],202)
             self.assertEqual(workshop.settled(self.owner/other),0)

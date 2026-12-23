@@ -21,6 +21,8 @@ def events(stream, info):
     # Some relays omit blank separators, others wrap JSON over multiple data lines.
     pending = ""
     for raw in stream:
+        if info.get("deadline") and time.time()>=info["deadline"]:
+            raise ReplyError("deadline")
         line = raw.decode("utf-8-sig").strip()
         if line.startswith(":"):
             info["heartbeats"] = info.get("heartbeats",0)+1
