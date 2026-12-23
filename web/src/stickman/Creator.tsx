@@ -1,3 +1,5 @@
+import { Icon } from './StudioArt.tsx'
+import { GoogleOneTap, disableGoogleAutoSelect } from '../commerce/google-one-tap.tsx'
 import { imageMessages } from './imageMessages.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Studio } from './Studio.tsx'
@@ -9,8 +11,9 @@ import type { Writing } from './script.ts'
 import type { CastVersion } from './cast.ts'
 import { LibraryProvider, LibraryPage } from './RoleLibrary.tsx'
 import './creator.css'
+import './mint.css'
 
-type Scope = { accountId: string; scopeVersion: number }
+type Scope = { accountId: string; scopeVersion: number; profile?: {name?: string; email?: string; picture?: string} }
 type Item = { id: string; title: string; state: string; stage: string }
 type Job = Item & {
   engine?: 'fast' | 'studio' | null
@@ -320,11 +323,42 @@ function Result({ job, scope }: { job: Job; scope: Scope }) {
   )
 }
 
+const menu = [
+  ['animation', '#home', '首页'],
+  ['library', '#library', '角色库'],
+  ['works', '#works', '我的作品'],
+] as const
+
 export function Creator() {
+  const [running, setRunning] = useState(0)
+  const [clientId, setClientId] = useState<string>()
+  const prompted = useRef(false)
   const [scope, setScope] = useState<Scope>()
+  const [avatarFailed, setAvatarFailed] = useState(false)
+  const profile = scope?.profile
+  const accountName = profile?.name || profile?.email?.split('@')[0] || '我的账户'
+  const accountMenu = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    function dismiss(event: PointerEvent) {
+      const menu = accountMenu.current
+      if (menu?.open && !menu.contains(event.target as Node)) menu.open = false
+    }
+    document.addEventListener('pointerdown', dismiss)
+    return () => document.removeEventListener('pointerdown', dismiss)
+  }, [])
+  const [credits, setCredits] = useState<number>()
+  useEffect(() => {
+    function navigate() {
+      setWorkspace(menu.find(([, href]) => href === window.location.hash)?.[0] ?? 'animation')
+      setError('')
+    }
+    navigate()
+    window.addEventListener('hashchange', navigate)
+    return () => window.removeEventListener('hashchange', navigate)
+  }, [])
   const [status, setStatus] = useState('loading')
   const [balance, setBalance] = useState<Balance>()
-  const [workspace, setWorkspace] = useState<'studio' | 'auto' | 'library' | 'works' | 'animation'>('auto')
+  const [workspace, setWorkspace] = useState<'studio' | 'auto' | 'library' | 'works' | 'animation'>('animation')
   const [useFast, setFast] = useState(true)
   const [items, setItems] = useState<Item[]>([])
   const [selected, select] = useState('')
@@ -355,12 +389,14 @@ export function Creator() {
   }, [scope, status, adopt])
   useEffect(() => {
     let active = true
-    api<{ status: string }>('commerce/status')
+    api<{ status: string; googleOneTapClientId?: string }>('commerce/status')
       .then(async (service) => {
         if (!active) return
-        setStatus(service.status)
         const account = await api<Scope>('commerce/account').catch(() => undefined)
-        if (active && account) setScope(account)
+        if (!active) return
+        setClientId(service.googleOneTapClientId)
+        setScope(account)
+        setStatus(service.status)
       })
       .catch(() => setStatus('setup'))
     return () => {
@@ -435,14 +471,103 @@ export function Creator() {
   }
   return (
     <main lang="zh-CN" className="sm">
-      <header>
-        <strong>Stickman Studio</strong>
-        <span>{status === 'local' ? '本地预览 · 测试秒数' : ''}</span>
+      <header className="sm-top">
+        <strong className="sm-brand">
+          <svg viewBox="0 0 32 32" width="39" height="39" aria-hidden="true">
+            <rect width="32" height="32" rx="9" fill="var(--a7s-seal)" />
+            <g fill="none" stroke="var(--a7s-on-ink)" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="19" cy="7" r="2" fill="var(--a7s-on-ink)" />
+              <path d="m8 15 5-4 5 1-4 7 6 2 1 6m-7-8-3 5-6 1m12-13 4 4 5-4" />
+            </g>
+          </svg>
+          Stickman Studio
+        </strong>
+        {scope && <>
+          <nav aria-label="主菜单">
+            {menu.map(([key, href, title]) => (
+              <a key={key} href={href} aria-current={workspace === key ? 'page' : undefined}
+                onClick={() => { setWorkspace(key); setError('') }}>
+                <Icon name={key === 'animation' ? 'house' : key === 'library' ? 'user' : 'film'} />{title}
+                {key === 'works' && running > 0 && <small className="an-count" aria-hidden="true">{running}</small>}</a>
+            ))}
+          </nav>
+          <div className="sm-account">
+            <span className="sm-credits" title="可用积分" aria-label={'可用积分 ' + (credits ?? '加载中')}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <circle cx="8.5" cy="8.5" r="6.5" />
+                <path d="M8 6h1v5m8.6-2A6.5 6.5 0 1 1 9 17.6m8-4-2 2 2 2" />
+              </svg>
+              <b>{credits?.toLocaleString('zh-CN') ?? '…'}</b>
+            </span>
+            <details className="sm-profile" ref={accountMenu}
+              onKeyDown={event => {
+                if (event.key === 'Escape') {
+                  event.currentTarget.open = false
+                  event.currentTarget.querySelector('summary')?.focus()
+                }
+              }}>
+              <summary aria-label="账户菜单" title="账户菜单">
+                {profile?.picture && !avatarFailed
+                  ? <img src={profile.picture} referrerPolicy="no-referrer" alt="" onError={() => setAvatarFailed(true)} />
+                  : profile?.name || profile?.email ? Array.from(accountName)[0]?.toUpperCase() :
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <circle cx="12" cy="8" r="4" /><path d="M4 21a8 7 0 0 1 16 0" strokeLinecap="round" />
+                    </svg>}
+              </summary>
+              <div>
+                <div className="sm-profile-info">
+                  <b>{accountName}</b>
+                  {profile?.email && <span>{profile.email}</span>}
+                </div>
+                <a href="/account?lang=zh#orders">
+                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <rect x="2" y="5" width="20" height="14" rx="3" /><path d="M2 10h20" />
+                  </svg>
+                  账单
+                </a>
+                <button type="button" disabled={busy} onClick={() => void run(async () => {
+                  await api('commerce/logout', scope, {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'})
+                  disableGoogleAutoSelect()
+                  location.replace(location.pathname)
+                })}>
+                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M11 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6M10 12h11m-4-4 4 4-4 4" />
+                  </svg>
+                  退出登录
+                </button>
+              </div>
+            </details>
+            <Icon name="chev" />
+          </div>
+        </>}
       </header>
       {error && <p role="alert">{error}</p>}
       {!scope ? (
-        <section>
+        <section className="sm-login">
           <h1>创作火柴人短视频</h1>
+          {clientId && <div className="sm-google">
+            <GoogleOneTap clientId={clientId} prompted={prompted} showButton busy={busy} retry="重新加载 Google 登录"
+              start={signal => api('commerce/google/one-tap/start', undefined, {
+                signal, method:'POST', headers:{'Content-Type':'application/json'}, body:'{}',
+              })}
+              signIn={async form => {
+                setBusy(true)
+                setError('')
+                try {
+                  await api('commerce/google/one-tap', undefined, {
+                    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(form),
+                  })
+                  setScope(await api<Scope>('commerce/account'))
+                  return true
+                } catch {
+                  setError('Google 登录未完成，请重试。')
+                  return false
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            />
+          </div>}
           {status === 'local' ? (
             <button
               type="button"
@@ -462,7 +587,7 @@ export function Creator() {
             </button>
           ) : status === 'loading' ? (
             <p>正在连接…</p>
-          ) : status === 'ready' ? (
+          ) : clientId ? null : status === 'ready' ? (
             <a href="/account">使用 Google 登录</a>
           ) : (
             <p>尚未配置登录，请启动本地预览。</p>
@@ -473,27 +598,11 @@ export function Creator() {
           key={scope.accountId + ':' + scope.scopeVersion}
           scope={scope.accountId + ':' + scope.scopeVersion}
         >
-          <div className={'sm-grid' + (workspace === 'library' || workspace === 'animation' ? ' rl-wide' : '')}>
+          <div className={'sm-grid' + (workspace === 'animation' ? ' sm-create' : '') + (['library','animation','works'].includes(workspace) ? ' rl-wide' : '')}>
             <section>
-              <fieldset className="st-entry" aria-label="创作入口">
-                {(['auto', 'studio', 'animation', 'library', 'works'] as const).map((k, i) => (
-                  <button
-                    type="button"
-                    key={k}
-                    disabled={busy}
-                    aria-pressed={workspace === k}
-                    onClick={() => {
-                      setWorkspace(k)
-                      setError('')
-                    }}
-                  >
-                    {['分步创作', '自由创作', 'AI 动画', '角色库', '我的作品'][i]}
-                  </button>
-                ))}
-              </fieldset>
               {workspace === 'library' && <LibraryPage />}
-              <div hidden={workspace !== 'animation'}>
-                <Animation active={workspace === 'animation'} scope={scope.accountId + ':' + scope.scopeVersion} />
+              <div hidden={workspace !== 'animation' && workspace !== 'works'}>
+                <Animation works={workspace === 'works'} setRunning={setRunning} balance={credits} setBalance={setCredits} active={workspace === 'animation'} scope={scope.accountId + ':' + scope.scopeVersion} />
               </div>
               <div hidden={workspace !== 'studio'}>
                 <Studio
@@ -555,9 +664,8 @@ export function Creator() {
                   }
                 />
               </div>
-              <div hidden={workspace !== 'works'}>
-                <h2>我的作品</h2>
-                {!items.length && <p>生成后可以关闭页面，稍后回来查看。</p>}
+              <div hidden={workspace !== 'works' || !items.length}>
+                <h2>其他创作项目</h2>
                 {items.map((i) => (
                   <button
                     type="button"
@@ -577,7 +685,7 @@ export function Creator() {
                 ))}
               </div>
             </section>
-            <section hidden={workspace === 'library' || workspace === 'animation'} aria-label="成片预览">
+            <section hidden={workspace === 'library' || workspace === 'animation' || (workspace === 'works' && !items.length)} aria-label="成片预览">
               <h2>{job ? '项目详情' : '成片预览'}</h2>
               {job && job.id === selected ? (
                 <>

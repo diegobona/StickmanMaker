@@ -89,11 +89,11 @@ export async function stickmanHttp(request: Request, env: Env) {
     }
     if (request.method === 'POST' && request.headers.get('origin') !== url.origin) return missing()
     if (route.startsWith('animation/') && localPreview(request, env) && scope.role === 'owner') {
-      // Separate local Opus sandbox. No legacy queue, VGenV or seconds debit.
+      // Only the customer projection is available through the account API.
       const path = route.slice('animation/'.length)
       const post = request.method === 'POST'
       if (post ? !['draft','film','resume'].includes(path) : request.method !== 'GET' ||
-        (path !== 'jobs' && !/^[0-9a-f-]{36}\/(original|checked|previous)$/.test(path))) return missing()
+        (path !== 'jobs' && !/^[0-9a-f-]{36}\/(original|checked|previous|cover|story)$/.test(path))) return missing()
       const key = env.STICKMAN_ANIMATION_LOCAL
       const id = post ? request.headers.get('idempotency-key') : '-'
       if (!key || !id || (post && !idPattern.test(id))) return missing()
@@ -102,21 +102,26 @@ export async function stickmanHttp(request: Request, env: Env) {
       const body = post ? await request.text() : ''
       if (body.length > 24*1024*1024) return missing()
       const stamp = String(Date.now())
-      const signed = ['animation-v1',stamp,owner,path,id,body].join('\n')
+      const signed = ['animation-v1',stamp,owner,'customer/'+path,id,body].join('\n')
       const signature = hex(await mac(bytes(key),signed))
       try {
-        const result = await fetch('http://127.0.0.1:19350/'+path,{
+        const result = await fetch('http://127.0.0.1:19350/customer/'+path,{
           method:request.method, body:post?body:undefined, redirect:'error',
           headers:{'x-owner':owner,'x-stamp':stamp,'x-signature':signature,'idempotency-key':id},
         })
-        if (!result.ok && !(path==='draft' && [409,422].includes(result.status)))
-          return json({error:'animation_unavailable'},503)
+        if (result.status===402) return json({error:'insufficient_points'},402)
+        if (path==='draft' && result.status===422) return json({error:'draft_failed'},422)
+        if (!result.ok) return json({error:'unavailable'},503)
+        if (post) {
+          const {id,script,background,roles,uncertain,draftId}=await result.json() as Record<string, unknown>
+          return json(path==='draft'?{script,background,roles,uncertain,draftId}:{id},result.status)
+        }
         return new Response(result.body,{status:result.status,headers:{
           'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
-          'Content-Type':path.includes('/')?'video/mp4':'application/json',
+          'Content-Type':path.endsWith('/cover')?'image/jpeg':path.endsWith('/story')||path==='jobs'?'application/json':'video/mp4',
         }})
       } catch {
-        return json({error:'animation_offline'},503)
+        return json({error:'unavailable'},503)
       }
     }
     if((route==='library'||route.startsWith('library/'))&&localPreview(request,env)&&scope.role==='owner'){

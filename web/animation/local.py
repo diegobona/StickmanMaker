@@ -19,6 +19,7 @@ import workshop
 import artwork
 from runner import ROOT, SIZES, FILES, Opus, encode, make_film, save
 import draft_records
+import animation_account as account_view
 import production
 import whole
 
@@ -30,6 +31,7 @@ ENABLED = False
 ANTIGRAVITY = False
 KEY = b""
 RECOVER = Lock()
+SUBMIT = Lock()
 
 
 def send_film(folder, body, status):
@@ -140,6 +142,8 @@ def resume(owner,body,token,*,allow_limit_upgrade=False,allow_finish=False):
             if not ((upgrade or finish) and current.get("model")==HELIUM and not summary(folder,{})["pending"]):
                 raise ValueError("recovery blocked")
         snapshot=json.loads((folder/"script.json").read_text())
+        if current.get("points",0)>account_view.balance(account_view.statuses(owner)):
+            raise InsufficientPoints()
         snapshot["inspect"]=current.get("inspect",False)
         # Archive each completed interval. Never include the time between user clicks.
         archive=folder/"attempts"
@@ -242,18 +246,22 @@ def validate(body):
         raise ValueError("roles")
 
 
+class InsufficientPoints(Exception):
+    pass
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):
         pass
 
     def reply(self,status,data):
         media = isinstance(data, Path)
-        raw = None if media else encode(data).encode()
+        raw = None if media else data if isinstance(data,bytes) else encode(data).encode()
         # A refinement may replace the public path during a download.
         f=data.open("rb") if media else None
         try:
             self.send_response(status)
-            self.send_header("Content-Type","video/mp4" if media else "application/json")
+            self.send_header("Content-Type","video/mp4" if media else "image/jpeg" if isinstance(data,bytes) else "application/json")
             self.send_header("Content-Length",str(os.fstat(f.fileno()).st_size if media else len(raw)))
             self.send_header("Cache-Control","private,no-store")
             self.end_headers()
@@ -282,13 +290,43 @@ class Handler(BaseHTTPRequestHandler):
             signature,self.headers.get("x-signature","")):
             return self.reply(403,{})
         owner=STORE/hashlib.sha256(account.encode()).hexdigest()
+        public=path.startswith("customer/")
+        if public:
+            path=path[len("customer/"):]
         if self.command=="GET":
+            if path.startswith("operations/") and not public:
+                if account != "operations":
+                    return self.reply(403,{})
+                if path=="operations/jobs":
+                    paths=sorted(STORE.glob("*/*/status.json"),key=lambda p:p.stat().st_mtime,reverse=True)
+                    return self.reply(200,dict(jobs=[dict(report(p),owner=p.parent.parent.name) for p in paths]))
+                m=re.fullmatch(f"operations/([a-f0-9]{{64}})/({ID})/(details|original|checked|previous)",path)
+                if not m:
+                    return self.reply(404,{})
+                owner=STORE/m[1]
+                if m[3]=="details":
+                    folder=owner/m[2]
+                    return self.reply(200,account_view.details(folder,json.loads((folder/'status.json').read_text())))
+                path=m[2]+"/"+m[3]
             if path=="jobs":
+                if public:
+                    return self.reply(200,account_view.public_jobs(owner,ENABLED and ANTIGRAVITY,recovery_mode))
                 statuses=sorted(owner.glob("*/status.json"),key=lambda p:p.stat().st_mtime,reverse=True)
                 return self.reply(200,dict(enabled=ENABLED,pipeline=7,defaultEngine="antigravity",
                                            imageTools=True,antigravity=ANTIGRAVITY,
                                            failedDrafts=draft_records.recent(owner),
                                            jobs=[report(p) for p in statuses]))
+            if public and (extra:=re.fullmatch(f"({ID})/(cover|story)",path)):
+                folder=owner/extra[1]
+                job=json.loads((folder/"status.json").read_text())
+                if extra[2]=="story":
+                    source=json.loads((folder/"script.json").read_text())
+                    return self.reply(200,{k:source.get(k) for k in
+                        ("script","background","characters","seconds","style","ratio")})
+                movie=folder/"movie.mp4"
+                if not job.get("movie") or movie.is_symlink():
+                    return self.reply(404,{})
+                return self.reply(200,account_view.cover(HOME/"c09/venv/bin/ffmpeg",movie,movie.stat().st_mtime_ns))
             match=re.fullmatch(f"({ID})/(original|checked|previous)",path)
             if not match:
                 return self.reply(404,{})
@@ -306,10 +344,19 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("film","draft","resume") or not re.fullmatch(ID,ident):
             return self.reply(403,{})
         body=json.loads(raw)
+        if public:
+            body.update(model=HELIUM,engine="antigravity",imageTools=True)
         if not ENABLED and not (path=="resume" and body.get("offlineOnly") is True):
             return self.reply(403,{})
         if path=="resume":
-            return self.reply(202,resume(owner,body,ident))
+            with SUBMIT:
+                if public:
+                    if not re.fullmatch(ID,body["id"]):
+                        return self.reply(400,{})
+                    current=json.loads((owner/body["id"]/"status.json").read_text())
+                    body=dict(id=current['id'],attempt=body['attempt'],engine='antigravity',
+                              offlineOnly=recovery_mode(owner/current['id'],current)=='offline')
+                return self.reply(202,resume(owner,body,ident))
         model=body.get("model",HELIUM)
         if model not in MODELS:
             return self.reply(400,{})
@@ -347,7 +394,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(400,{})
             elif not isinstance(body.get("idea"),str) or not 0<len(body["idea"].strip())<=500:
                 return self.reply(400,{})
+        if path=="film":
+            with SUBMIT:
+                return self.create(owner,ident,body,path,raw,public,draft_ids)
+        return self.create(owner,ident,body,path,raw,public,[])
+
+    def create(self,owner,ident,body,path,raw,public,draft_ids):
+        model=body["model"]
         folder=owner/ident
+        if public and path=="film" and not folder.exists():
+            if body["seconds"]*account_view.RATE>account_view.balance(account_view.statuses(owner)):
+                raise InsufficientPoints()
         fingerprint=hashlib.sha256(path.encode()+raw).hexdigest()
         try:
             folder.mkdir(parents=True)
@@ -355,6 +412,8 @@ class Handler(BaseHTTPRequestHandler):
             if (folder/"hash").read_text()!=fingerprint:
                 return self.reply(409,{})
             if path=="film":
+                if not (folder/"status.json").exists():
+                    return self.reply(409,{})
                 return self.reply(200,{"id":ident})
             if not (folder/"draft.json").is_file():
                 failed = draft_records.failure(folder)
@@ -375,6 +434,8 @@ class Handler(BaseHTTPRequestHandler):
         pipeline=7 if engine=="antigravity" else (6 if model==HELIUM else 5)
         status=dict(id=ident,model=model,pipeline=pipeline,engine=engine,title=body["script"].strip().splitlines()[0][:36],stage="排队中",
                     submitted=time.time(), duration=body["seconds"], inspect=body.get("inspect",False))
+        if public:
+            status["points"]=body["seconds"]*account_view.RATE
         if pipeline==7:
             # Persist the confirmed inputs before acknowledging a queued job.
             batch.provision(folder,body,pipeline=7)
@@ -396,6 +457,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             self.handle_task()
+        except InsufficientPoints:
+            self.reply(402,{"error":"insufficient_points"})
         except Exception:
             self.reply(400,{})
     do_POST=do_GET

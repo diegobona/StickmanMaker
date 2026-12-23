@@ -1,4 +1,4 @@
-/* A7s Analytics Cockpit · Editorial Rice-Paper & Crimson Seal (--a7s-* tokens) */
+/* Stickman Studio analytics */
 :root {
   color-scheme: light;
   --a7s-paper: #FAF8F3;
@@ -58,6 +58,23 @@
   --a7s-on-ink: #141311;
 }
 :root[data-theme="light"] { color-scheme: light; }
+
+:root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --a7s-paper: #0f171b;
+  --a7s-vellum: #111a1f;
+  --a7s-surface: #19252b;
+  --a7s-ink: #e1ebec;
+  --a7s-ink-muted: #9fb0b7;
+  --a7s-hairline: #2b3a41;
+  --a7s-hairline-strong: #3a4a51;
+  --a7s-wash: #202f36;
+  --a7s-seal: #69dcc3;
+  --a7s-seal-text: #69dcc3;
+  --a7s-seal-soft: #1d3c3b;
+  --a7s-on-ink: #0d302c;
+  --a7s-ink-hover: #b0f2df;
+}
 
 * { box-sizing: border-box; scroll-margin-top: 78px; }
 body, h1, h2, p { margin: 0; }

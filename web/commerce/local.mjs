@@ -355,6 +355,10 @@ async function main() {
       } catch (e) {
         if (e.code !== 'ENOENT') throw Error('Cannot read local storyboard settings')
       }
+      if (vars.COMMERCE_GOOGLE_ID?.trim()) {
+        env.COMMERCE_GOOGLE_ID = vars.COMMERCE_GOOGLE_ID.trim()
+        env.STARTER_LOCAL_GOOGLE_BUTTON = 'true'
+      }
       // Loopback service signature only. Do not enable image generation for Opus.
       if (vars.STICKMAN_IMAGE_API_KEY) env.STICKMAN_ANIMATION_LOCAL = createHmac('sha256',vars.STICKMAN_IMAGE_API_KEY.trim()).update('animation-local-v1').digest('hex')
       for (const provider of ['LLM','IMAGE','VIDEO']) {

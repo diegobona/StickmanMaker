@@ -63,6 +63,8 @@ async function main() {
   const sign = (secret, value) => createHmac('sha256', secret).update(value).digest('hex')
   const local = sign(key, 'animation-local-v1')
   const [ai, running] = await Promise.all([listening(19350), listening(5251)])
+  if (ai) console.log('检测到已有编剧服务，将复用现有进程，不会重新加载代码。')
+  if (running) console.log('本地网站已在运行，正在检查连接…')
   if (!ai) launch('AI 动画服务', 'wsl.exe', ['-d', 'waoowaoo-ubuntu', '-e', 'bash', '-lc',
     'exec ~/.local/share/stickman-local-5194/ip15/env/bin/python -Bu local.py --allow-paid --antigravity'],
     join(web, 'animation'))
@@ -78,7 +80,7 @@ async function main() {
       if (!res.ok) throw new Error('动画服务验证失败，请检查 19350 端口和密钥配置。')
       const data = await res.json()
       if (!data.enabled || !data.antigravity) throw new Error('已有动画服务未启用付费接口或 SDK。请在任务完成后关闭旧服务再双击。')
-      console.log('AI 动画服务就绪，已开启付费接口。')
+      console.log('AI 动画服务已连接。')
       return true
     }),
     ready(5251, async () => {
@@ -96,7 +98,8 @@ async function main() {
   console.log('网站就绪 ' + site)
   if (!ai || !running) console.log('使用期间请保持窗口开启。任务完成后按 Ctrl+C 停止本窗口启动的服务。')
   if (!process.argv.includes('--no-open')) {
-    const browser = spawn(edge, [site], { detached: true, stdio: 'ignore' })
+    console.log('正在新窗口中打开 Microsoft Edge。如果没有看到页面，请访问 ' + site)
+    const browser = spawn(edge, ['--new-window', site], { detached: true, stdio: 'ignore' })
     await new Promise((resolve, reject) => browser.once('spawn', resolve).once('error', reject))
     browser.unref()
   }
@@ -104,7 +107,7 @@ async function main() {
 
 // A named pipe prevents simultaneous double-clicks from starting duplicate services.
 lock.on('error', err => {
-  if (err.code === 'EADDRINUSE') console.log('正在启动，请稍候。')
+  if (err.code === 'EADDRINUSE') console.log('已有启动窗口正在检查服务，请稍候。网站地址 ' + site)
   else throw err
 })
 lock.listen('\\\\.\\pipe\\stickman-studio-launch-5251', async () => {

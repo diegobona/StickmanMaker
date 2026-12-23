@@ -125,6 +125,25 @@ test('One Tap and redirect OAuth bind Google credentials independently on HTTPS 
   }
 })
 
+test('Stickman Google button requires explicit loopback preview and no redirect secret', async () => {
+  const { commerceBindings } = await import('../bindings.ts')
+  const saved = process.env
+  try {
+    process.env = { ...saved, STARTER_COMMERCE_ACTIVE: 'true', STARTER_COMMERCE_MODE: 'test',
+      STARTER_COMMERCE_DB_ID: crypto.randomUUID(), STARTER_COMMERCE_ORIGIN: 'http://127.0.0.1:5251' }
+    for (const preview of [false,true]) for (const button of [false,true]) {
+      process.env.STARTER_COMMERCE_LOCAL_PREVIEW = String(preview)
+      process.env.STARTER_LOCAL_GOOGLE_BUTTON = String(button)
+      const bindings = commerceBindings(true)
+      assert.equal('COMMERCE_GOOGLE_ID' in bindings, preview && button)
+      assert.equal('COMMERCE_GOOGLE_ONE_TAP' in bindings, preview && button)
+      assert.equal('COMMERCE_GOOGLE_SECRET' in bindings, false)
+    }
+  } finally {
+    process.env = saved
+  }
+})
+
 test('One Tap requires explicit opt-in, a valid Google credential and a single-use browser binding', async t => {
   clearGoogleJwksCache()
   const f = fixture()
@@ -179,7 +198,8 @@ test('One Tap requires explicit opt-in, a valid Google credential and a single-u
   const expired = await begin()
   f.sqlite.exec('UPDATE starter_oauth_requests SET expires = unixepoch()-1')
   assert.equal((await submit(expired.form, expired.cookie)).status, 401)
-  const { form, cookie } = await begin()
+  const profile = { name:'林明', email:'test@example.org', picture:'https://lh3.googleusercontent.com/a/test' }
+  const { form, cookie } = await begin(profile)
   assert.equal((await submit(form)).status, 401)
   assert.equal((await submit(form, (await begin()).cookie)).status, 401)
   const otherTab = await begin({}, cookie)
@@ -190,6 +210,10 @@ test('One Tap requires explicit opt-in, a valid Google credential and a single-u
   const success = responses.find(item => item.ok)!
   assert.deepEqual(await success.json(), { signedIn: true })
   const session = success.headers.getSetCookie().find(item => item.startsWith('starter_account='))!.split(';')[0]
+  const display = success.headers.getSetCookie().find(item => item.startsWith('starter_display='))!.split(';')[0]
+  const read = async (value: string) => (await (await commerce(request('account', undefined, session+'; '+value), env)).json()).profile
+  assert.deepEqual(await read(display),profile)
+  assert.equal(await read(display+'x'),undefined)
   const account = await commerce(request('account?settings=1', undefined, session), env)
   assert.equal((await account.json()).settings.method, 'google')
   assert.equal(f.sqlite.prepare('SELECT count(*) AS count FROM starter_sessions').get()!.count, 1)

@@ -55,6 +55,18 @@ class Writer(unittest.TestCase):
         handler.reply = lambda status, data: (status,data)
         return handler.handle_task()
 
+    def test_writer_keeps_source_language(self):
+        for idea in ("قصة القمر", "星を探す旅", "Un sueño en el mar"):
+            self.body["idea"]=idea
+            script="旁白："+idea
+            self.send.side_effect=[Stream(json.dumps(dict(script=script,background="")),"stop",1)]
+            status,result=self.request(str(uuid.uuid4()))
+            self.assertEqual(status,200)
+            self.assertEqual(result["script"],script)
+            prompt=json.loads(self.send.call_args.args[0].data)["messages"][0]["content"]
+            self.assertIn("沿用用户文案",prompt)
+            self.assertNotIn("中文火柴人短剧",prompt)
+
     def test_duration_in_single_draft_request(self):
         for value in (0, True, 10.5, "30", 181):
             self.body["targetSeconds"]=value

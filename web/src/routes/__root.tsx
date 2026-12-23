@@ -33,7 +33,7 @@ function Document({ children }: { children: ReactNode }) {
       <head>
         <HeadContent />
       </head>
-      <body><CommerceNavigation />
+      <body><CommerceNavigation monitorOnly />
         {children}
         <Scripts />
       </body>

@@ -84,7 +84,7 @@ class Site(unittest.TestCase):
             conn.request('POST' if raw else 'GET','/'+path,raw,headers)
             response=conn.getresponse()
             data=response.read()
-            return response.status,data if response.getheader('Content-Type')=='video/mp4' else json.loads(data)
+            return response.status,data if response.getheader('Content-Type') in ('video/mp4','image/jpeg') else json.loads(data)
         finally:
             conn.close()
 
@@ -150,6 +150,29 @@ class Site(unittest.TestCase):
                 return jobs['jobs'][0]
             time.sleep(.12)
         self.fail("worker timeout")
+
+    def test_customer_points(self):
+        with patch.object(local.POOL,'submit') as submit:
+            body=dict(self.body,seconds=46)
+            with patch('animation_account.STARTING_POINTS',459):
+                self.assertEqual(self.http('customer/film',body)[0],402)
+            self.assertEqual(self.http('customer/film',body)[0],202)
+            self.assertEqual(self.http('customer/film',body)[0],200)
+            submit.assert_called_once()
+        data=self.http('customer/jobs')[1]
+        self.assertEqual(data['balance'],9540)
+        self.assertEqual(data['jobs'][0]['points'],460)
+        self.assertFalse(set(data['jobs'][0]) & {'model','budget','cost','engine','deadline'})
+        path=self.folder/'status.json'
+        state=json.loads(path.read_text())
+        for movie,expected in [(False,10000),(True,9540)]:
+            save(path,dict(state,finished=time.time(),movie=movie))
+            data=self.http('customer/jobs')[1]
+            self.assertEqual(data['balance'],expected)
+            self.assertEqual(data['jobs'][0]['points'],10000-expected)
+        self.assertEqual(self.http('operations/jobs')[0],403)
+        self.account='operations'
+        self.assertEqual(self.http('operations/jobs')[1]['jobs'][0]['points'],460)
 
     def test_disabled_or_wrong_engine(self):
         with patch.object(local,'ANTIGRAVITY',False):
@@ -441,6 +464,11 @@ class Site(unittest.TestCase):
         self.assertEqual(self.http('film',self.body),(200,dict(id=self.ident)))
         job=self.finished()
         self.assertTrue(job.get('movie'),job)
+        self.assertTrue(self.http('customer/'+self.ident+'/cover')[1].startswith(bytes([255,216])))
+        story=self.http('customer/'+self.ident+'/story')[1]
+        self.assertEqual(story['script'],self.body['script'])
+        self.assertEqual(set(story),{'script','background','characters','seconds','ratio','style'})
+        self.assertTrue(self.http('customer/jobs')[1]['jobs'][0]['version'])
         self.assertEqual((job['engine'],job['pipeline'],job['requestCount'],job['imageCount']),
                          ('antigravity',7,3,1))
         self.assertEqual(job['cost']['cny'],.11)

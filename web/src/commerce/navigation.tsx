@@ -10,7 +10,7 @@ declare const __OFFICIAL_DEMO__: boolean
 
 type Balance = { space: 'personal' | 'team'; units: number }
 
-export function CommerceNavigation() {
+export function CommerceNavigation({ monitorOnly = false }: { monitorOnly?: boolean } = {}) {
   const onHome = useRouterState({ select: state => state.location.pathname === '/' })
   const [language, setLanguage] = useState<ReturnType<typeof locale>>('en')
   const [balance, setBalance] = useState<Balance>()
@@ -53,6 +53,7 @@ export function CommerceNavigation() {
         identity = next
         if (!space) return
         stopWatching ??= monitorSpace(next, reset)
+        if (monitorOnly) return
         const { accountId, scopeVersion, kind } = space
         const access = await fetch('/api/commerce/entitlements', {
           ...options, headers: { 'X-Account-Scope': `${accountId}:${scopeVersion}` },
@@ -76,8 +77,8 @@ export function CommerceNavigation() {
       window.removeEventListener('focus', focus)
       document.removeEventListener('visibilitychange', focus)
     }
-  }, [onHome])
-  if (!onHome || !visible) return null
+  }, [onHome, monitorOnly])
+  if (monitorOnly || !onHome || !visible) return null
   const copy = messages[language]
   const link = <nav className="starter-commerce-nav" aria-label={copy.title}>
     {balance && <span>{copy[balance.space]} · {copy.credits} <strong>{new Intl.NumberFormat(language).format(balance.units)}</strong></span>}

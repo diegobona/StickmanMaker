@@ -69,16 +69,28 @@ export function googleEnabled(env: IdentityEnv) {
 }
 
 export function googleOneTapClientId(env: IdentityEnv) {
+  if (env.COMMERCE_GOOGLE_ONE_TAP === 'button' && import.meta.env?.DEV &&
+      /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(env.COMMERCE_ORIGIN ?? '')) {
+    return env.COMMERCE_GOOGLE_ID?.trim() || undefined
+  }
   if (env.COMMERCE_GOOGLE_ONE_TAP === 'true' && env.COMMERCE_ORIGIN?.startsWith('https://')) {
     return env.COMMERCE_GOOGLE_ID?.trim() || undefined
   }
 }
 
 // Keep One Tap independent of a pending OAuth redirect or explicit account link.
-const oneTapBinding = '__Host-starter_one_tap'
-const oneTapCookie = (secret: string) =>
-  `${oneTapBinding}=${secret}; Path=/; Max-Age=${secret ? 600 : 0}; Secure; HttpOnly; SameSite=Strict`
-
+// Only the local preview uses an HTTP challenge cookie. Production keeps
+// the host-prefixed Secure cookie and never accepts a local binding.
+function oneTapBinding(request: Request) {
+  const url = new URL(request.url)
+  const local = import.meta.env?.DEV && url.protocol === 'http:' && ['127.0.0.1','localhost'].includes(url.hostname)
+  const name = local ? 'starter_local_google' : '__Host-starter_one_tap'
+  return {
+    name,
+    cookie: (secret: string) =>
+      `${name}=${secret}; Path=/; Max-Age=${secret ? 600 : 0};${local ? '' : ' Secure;'} HttpOnly; SameSite=Strict`,
+  }
+}
 function readBinding(request: Request, name: string) {
   return request.headers.get('Cookie')?.split(';').map(part => part.trim())
     .find(part => part.startsWith(name + '='))?.slice(name.length + 1)
@@ -86,7 +98,7 @@ function readBinding(request: Request, name: string) {
 
 export async function beginGoogleOneTap(db: Database, request: Request) {
   // Tabs share a short-lived browser binding but each gets its own single-use nonce.
-  const existing = readBinding(request, oneTapBinding)
+  const existing = readBinding(request, oneTapBinding(request).name)
   const verifier = validToken(existing) ? existing : token()
   const nonce = token()
   await db.batch([
@@ -94,12 +106,25 @@ export async function beginGoogleOneTap(db: Database, request: Request) {
     sql(db, `INSERT INTO starter_oauth_requests (state_hash, binding_hash, expires, language, destination)
       VALUES (?, ?, unixepoch()+600, 'en', 'one-tap')`, await digest('one-tap:' + nonce), await digest(verifier)),
   ])
-  return { nonce, cookie: oneTapCookie(verifier) }
+  return { nonce, cookie: oneTapBinding(request).cookie(verifier) }
+}
+
+// Display only. Bind the profile to the same browser session as /account.
+export function profileCookie(url: URL, value = '') {
+  return `starter_display=${value}; Path=/api/commerce/account; Max-Age=${value ? 1209600 : 0}; HttpOnly; SameSite=Strict${url.protocol === 'https:' ? '; Secure' : ''}`
+}
+
+export async function displayProfile(request: Request, env: IdentityEnv, credential: string) {
+  const raw = readBinding(request, 'starter_display')
+  if (!raw || raw.length > 3200) return
+  const payload = raw.slice(65)
+  if (!same(raw.slice(0,64), await loginHash(env, 'display:' + credential + ':' + payload))) return
+  return JSON.parse(decodeURIComponent(payload))
 }
 
 export async function finishGoogleOneTap(db: Database, env: IdentityEnv, request: Request, data: Record<string, unknown>, headers: HeadersInit) {
   const client = googleOneTapClientId(env)
-  const verifier = readBinding(request, oneTapBinding)
+  const verifier = readBinding(request, oneTapBinding(request).name)
   const { nonce, credential } = data
   if (!client || !validToken(verifier) || !validToken(nonce)) throw failed()
   // Consume before fetching keys. A given challenge can authorize only one verification attempt.
@@ -110,8 +135,17 @@ export async function finishGoogleOneTap(db: Database, env: IdentityEnv, request
   const identity = await googleIdentity(credential, client, nonce).catch(() => { throw failed() })
   const subjectHash = await loginHash(env, 'google:' + identity.sub)
   const result = new Headers(headers)
-  result.append('Set-Cookie', oneTapCookie(''))
-  result.append('Set-Cookie', await googleSession(db, subjectHash, new URL(request.url), request))
+  result.append('Set-Cookie', oneTapBinding(request).cookie(''))
+  const url = new URL(request.url)
+  const session = await googleSession(db, subjectHash, url, request)
+  result.append('Set-Cookie', session)
+  const { name, email, picture } = identity
+  const payload = encodeURIComponent(JSON.stringify({ name, email, picture }))
+  const token = /^starter_account=([^;]+)/.exec(session)?.[1]
+  if (token && payload.length <= 3100) {
+    const signature = await loginHash(env, 'display:' + await digest(token) + ':' + payload)
+    result.append('Set-Cookie', profileCookie(url, signature + '.' + payload))
+  }
   return Response.json({ signedIn: true }, { headers: result })
 }
 
@@ -197,7 +231,7 @@ function decode(value: string) {
   return Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0))
 }
 
-async function googleIdentity(idToken: unknown, client: string, expectedNonce: string): Promise<{ sub: string; email?: string }> {
+async function googleIdentity(idToken: unknown, client: string, expectedNonce: string) {
   if (typeof idToken !== 'string' || idToken.length > 16384) throw failed()
   const segments = idToken.split('.')
   if (segments.length !== 3) throw failed()
@@ -210,13 +244,18 @@ async function googleIdentity(idToken: unknown, client: string, expectedNonce: s
   const algorithm = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }
   const imported = await crypto.subtle.importKey('jwk', key, algorithm, false, ['verify'])
   if (!await crypto.subtle.verify(algorithm, imported, decode(signature), bytes(header + '.' + body))) throw failed()
-  const { iss, sub, aud, azp, exp, iat, nonce, email_verified, email } = parse(body)
+  const { iss, sub, aud, azp, exp, iat, nonce, email_verified, email, name, picture } = parse(body)
   if (![issuer, 'accounts.google.com'].includes(iss) || aud !== client || (azp !== undefined && azp !== client) ||
     !Number.isSafeInteger(exp) || exp <= now() || !Number.isSafeInteger(iat) || iat > now() + 60 || iat < now() - 660 ||
     typeof sub !== 'string' || !sub || sub.length > 255 || email_verified !== true || nonce !== expectedNonce) {
     throw failed()
   }
-  return { sub, email: typeof email === 'string' ? email : undefined }
+  return {
+    sub: sub as string, email: typeof email === 'string' ? email : undefined,
+    name: typeof name === 'string' ? name.trim().slice(0, 120) : undefined,
+    picture: typeof picture === 'string' && picture.length <= 600 &&
+      /^https:\/\/lh[0-9]+\.googleusercontent\.com\//.test(picture) ? picture : undefined,
+  }
 }
 
 function isMissingTable(error: unknown, table: string): boolean {

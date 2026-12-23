@@ -1,18 +1,5 @@
-/* A7s Builder · Editorial Rice-Paper & Crimson Seal Design System (--a7s-* tokens) */
+@import "./studio-theme.css";
 :root {
-  --a7s-paper: #FAF8F3;
-  --a7s-vellum: #F2EFE7;
-  --a7s-surface: #FFFDF9;
-  --a7s-ink: #1D1C1A;
-  --a7s-ink-muted: #5C5852;
-  --a7s-hairline: rgba(29, 28, 26, 0.11);
-  --a7s-hairline-strong: rgba(29, 28, 26, 0.24);
-  --a7s-wash: rgba(29, 28, 26, 0.05);
-  --a7s-seal: #8F2429;
-  --a7s-seal-text: #8F2429;
-  --a7s-seal-soft: rgba(143, 36, 41, 0.07);
-  --a7s-ink-hover: #35332F;
-  --a7s-on-ink: #FAF8F3;
   --a7s-corner: 12px;
   --a7s-corner-lg: 18px;
   --a7s-shadow: 0 10px 30px rgba(29, 28, 26, 0.05), 0 1px 3px rgba(29, 28, 26, 0.04);
@@ -29,50 +16,9 @@
   text-rendering: optimizeLegibility;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --a7s-paper: #141311;
-    --a7s-vellum: #1D1B18;
-    --a7s-surface: #23211D;
-    --a7s-ink: #F2EFE9;
-    --a7s-ink-muted: #A9A298;
-    --a7s-hairline: rgba(242, 239, 233, 0.12);
-    --a7s-hairline-strong: rgba(242, 239, 233, 0.28);
-    --a7s-wash: rgba(242, 239, 233, 0.07);
-    --a7s-seal: #C94A4E;
-    --a7s-seal-text: #E3787B;
-    --a7s-seal-soft: rgba(201, 74, 78, 0.14);
-    --a7s-ink-hover: #DCD7CE;
-    --a7s-on-ink: #141311;
-    --a7s-shadow: 0 16px 40px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.28);
-    --a7s-shadow-sm: 0 3px 14px rgba(0, 0, 0, 0.28);
-  }
-  :root:not([data-theme="light"]) dialog { background: var(--a7s-surface); }
-  :root:not([data-theme="light"]) dialog::backdrop { background: rgba(10, 9, 8, 0.72); }
-  :root:not([data-theme="light"]) .login-panel input { background: var(--a7s-paper); }
-  :root:not([data-theme="light"]) :is(textarea, input)::placeholder { color: var(--a7s-ink-muted); opacity: 1; }
-  :root:not([data-theme="light"]) .owner-media button.primary:hover:not(:disabled) { background: var(--a7s-ink-hover); }
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --a7s-paper: #141311;
-  --a7s-vellum: #1D1B18;
-  --a7s-surface: #23211D;
-  --a7s-ink: #F2EFE9;
-  --a7s-ink-muted: #A9A298;
-  --a7s-hairline: rgba(242, 239, 233, 0.12);
-  --a7s-hairline-strong: rgba(242, 239, 233, 0.28);
-  --a7s-wash: rgba(242, 239, 233, 0.07);
-  --a7s-seal: #C94A4E;
-  --a7s-seal-text: #E3787B;
-  --a7s-seal-soft: rgba(201, 74, 78, 0.14);
-  --a7s-ink-hover: #DCD7CE;
-  --a7s-on-ink: #141311;
-  --a7s-shadow: 0 16px 40px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.28);
-  --a7s-shadow-sm: 0 3px 14px rgba(0, 0, 0, 0.28);
-}
+dialog { background: var(--a7s-surface); color: var(--a7s-ink); }
+dialog::backdrop { background: rgba(4, 10, 14, .72); }
+:is(textarea, input)::placeholder { color: var(--a7s-ink-muted); opacity: 1; }
 
 *, *::before, *::after { box-sizing: border-box; }
 body, h1, h2, h3, p { margin: 0; }

@@ -1,7 +1,12 @@
+.sm .an-grid progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  accent-color: var(--a7s-seal);
+}
 .sm .an-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  gap: 28px;
+  max-width: 800px;
+  margin-inline: auto;
   overflow-wrap: anywhere;
 }
 .sm .an-grid h2 {
@@ -143,8 +148,76 @@
   max-height: 60vh;
   margin: 12px auto 24px;
 }
-@media (max-width: 860px) {
-  .sm .an-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.sm .an-grid.an-gallery { max-width: none }
+.sm .an-grid video { width: 100%; background: #101826; border-radius: 10px }
+
+
+.sm .an-form > .st-tools { justify-content: center }
+.an-count {
+  display: inline-block;
+  min-width: 20px;
+  margin-left: 5px;
+  text-align: center;
+  color: white;
+  background: #204b99;
+  border-radius: 1em;
 }
+.an-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px }
+.sm .an-filters button { background: #f2f5fa; color: #455570; padding: 7px 12px; font-size: 14px }
+.sm .an-filters button[aria-pressed=true] { background: #204b99; color: white }
+.an-gallery .an-results {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  align-items: start;
+}
+.sm .an-gallery .an-quote { margin: 0; min-width: 0 }
+.sm .an-gallery h2 { font-size: 17px; margin-top: 10px }
+.sm .an-cover {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16/9;
+  width: 100%;
+  padding: 0;
+  background: var(--well);color:white;
+  overflow: hidden;
+  position: relative;
+}
+.an-cover img { position: absolute; width: 100%; height: 100%; object-fit: contain }
+.an-cover span { position: relative; border-radius: 50%; background: #091027aa; padding: 10px 16px }
+.sm .an-quote .st-tools:not(:empty) { margin-block: 12px }
+.sm .an-quote button:not(.an-cover) { font-size: 14px; padding: 7px 11px; margin-right: 4px }
+.sm .an-quote a { color: #204b99; font-weight: 600 }
+
+.an-steps {
+  display: flex;
+  align-items: center;
+  list-style: none;
+  padding: 0;
+  max-width: 480px;
+  margin: 0 auto 22px;
+  color: #64748b;
+  font-size: clamp(15px, 2vw, 18px);
+  font-weight: 650;
+}
+.an-steps li { display: flex; align-items: center; gap: 8px }
+.an-steps li + li { flex: 1 }
+.an-steps li + li::before {
+  content: '';
+  flex: 1;
+  height: 2px;
+  background: #dae2ef;
+  margin: 0 6px 0 14px;
+}
+.an-steps span {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  font-size: 15px;
+  border-radius: 50%;
+  background: #eef2f7;
+}
+.an-steps [aria-current] { color: #204b99 }
+.an-steps [aria-current] span { background: #204b99; color: white }
+.an-steps .done span { background: #ddf5ec; color: #14664c }

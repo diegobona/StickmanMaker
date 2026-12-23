@@ -1,37 +1,4 @@
-/* Account Center & Asymmetric Editorial Auth Spread (--a7s-* tokens only) */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]):has(.starter-account) {
-    color-scheme: dark;
-    --a7s-paper: #141311;
-    --a7s-vellum: #1D1B18;
-    --a7s-surface: #23211D;
-    --a7s-ink: #F2EFE9;
-    --a7s-ink-muted: #A9A298;
-    --a7s-hairline: rgba(242, 239, 233, 0.12);
-    --a7s-hairline-strong: rgba(242, 239, 233, 0.28);
-    --a7s-wash: rgba(242, 239, 233, 0.07);
-    --a7s-seal: #C94A4E;
-    --a7s-seal-text: #E3787B;
-    --a7s-seal-soft: rgba(201, 74, 78, 0.14);
-    --a7s-on-ink: #141311;
-  }
-}
-:root[data-theme="dark"]:has(.starter-account) {
-  color-scheme: dark;
-  --a7s-paper: #141311;
-  --a7s-vellum: #1D1B18;
-  --a7s-surface: #23211D;
-  --a7s-ink: #F2EFE9;
-  --a7s-ink-muted: #A9A298;
-  --a7s-hairline: rgba(242, 239, 233, 0.12);
-  --a7s-hairline-strong: rgba(242, 239, 233, 0.28);
-  --a7s-wash: rgba(242, 239, 233, 0.07);
-  --a7s-seal: #C94A4E;
-  --a7s-seal-text: #E3787B;
-  --a7s-seal-soft: rgba(201, 74, 78, 0.14);
-  --a7s-on-ink: #141311;
-}
-
+@import "../studio-theme.css";
 .starter-commerce-nav, .starter-account {
   color: var(--a7s-ink, #1D1C1A);
 }

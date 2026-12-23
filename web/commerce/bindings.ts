@@ -19,6 +19,8 @@ export function commerceBindings(googleOnly = false) {
   const stripe = vars.STARTER_STRIPE_ENABLED === 'true'
   const stripeArchive = vars.STARTER_STRIPE_KEEP_EXISTING === 'true'
   // Stickman has a single production identity provider. Never bind an OAuth client secret.
+  const localButton = googleOnly && mode === 'test' && url.protocol === 'http:' &&
+    vars.STARTER_COMMERCE_LOCAL_PREVIEW === 'true' && vars.STARTER_LOCAL_GOOGLE_BUTTON === 'true'
   const oneTap = url.protocol === 'https:' && (googleOnly || vars.STARTER_COMMERCE_GOOGLE_ONE_TAP === 'true')
   const google = !googleOnly && url.protocol === 'https:' && vars.STARTER_COMMERCE_GOOGLE === 'true'
   const mailProvider = vars.STARTER_COMMERCE_MAIL_PROVIDER?.trim().toLowerCase()
@@ -38,8 +40,9 @@ export function commerceBindings(googleOnly = false) {
     COMMERCE_AGENT: bindings.text(String(vars.STARTER_COMMERCE_AGENT === 'true')),
     ...(googleOnly ? { COMMERCE_GOOGLE_ONLY: bindings.text('true') } : {}),
     ...(!googleOnly && vars.STARTER_COMMERCE_PASSWORD === 'true' ? { COMMERCE_PASSWORD_AUTH: bindings.text('true') } : {}),
-    ...(google || oneTap ? { COMMERCE_GOOGLE_ID: bindings.secret() } : {}),
+    ...(google || oneTap || localButton ? { COMMERCE_GOOGLE_ID: bindings.secret() } : {}),
     ...(google ? { COMMERCE_GOOGLE_SECRET: bindings.secret() } : {}),
+    ...(localButton ? { COMMERCE_GOOGLE_ONE_TAP: bindings.text('button') } : {}),
     ...(oneTap ? { COMMERCE_GOOGLE_ONE_TAP: bindings.text('true') } : {}),
     ...(hasAnyMail ? {
       COMMERCE_EMAIL_FROM: bindings.secret(),

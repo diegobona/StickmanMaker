@@ -72,18 +72,6 @@
   align-items: start;
 }
 .sm-grid > section {
-  /* Studio cards stay white even when the system switches to dark mode. */
-  color-scheme: light;
-  --a7s-surface: #fffdf9;
-  --a7s-ink: #1d1c1a;
-  --a7s-ink-muted: #5c5852;
-  --a7s-hairline: rgba(29, 28, 26, 0.11);
-  --a7s-hairline-strong: rgba(29, 28, 26, 0.24);
-  --a7s-seal: #8f2429;
-  --a7s-seal-text: #8f2429;
-  --a7s-seal-soft: rgba(143, 36, 41, 0.07);
-  --a7s-on-ink: #faf8f3;
-  background: white;
   padding: 22px;
   border: 1px solid #d9dee7;
   border-radius: 12px;
@@ -101,7 +89,7 @@
 }
 .sm p {
   margin: 12px 0;
-  color: #485770;
+  color: var(--a7s-ink-muted);
   overflow-wrap: anywhere;
 }
 .sm textarea {
@@ -120,8 +108,8 @@
 }
 .sm button,
 .sm a {
-  color: white;
-  background: #1e4a98;
+  color: var(--a7s-seal-text);
+  background: var(--a7s-seal-soft);
   border: 0;
   cursor: pointer;
   font: inherit;
@@ -496,4 +484,130 @@
     font-size: 13px;
     padding-inline: 7px;
   }
+}
+
+body:has(main.sm) { margin: 0 }
+.sm { padding-top: 0 }
+.sm .sm-top {
+  position: relative;
+  min-height: 76px;
+  margin-bottom: 36px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+}
+.sm-top::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  box-shadow: 0 0 0 100vmax white;
+  clip-path: inset(0 -100vmax);
+}
+.sm-top > * { position: relative }
+.sm .sm-brand { display: flex; align-items: center; gap: 10px; letter-spacing: -.6px; white-space: nowrap }
+.sm-top nav, .sm-credits {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sm .sm-top nav a {
+  padding: 8px 16px;
+  border-radius: 10px;
+  color: #40506a;
+  background: transparent;
+  text-decoration: none;
+  font-weight: 600;
+}
+.sm .sm-top nav a:hover { background: #edf1f8 }
+.sm .sm-top nav a[aria-current] { background: #e7efff; color: #204b99 }
+.sm-credits {
+  padding: 6px 14px;
+  color: #ffc236;
+  background: #31240f;
+  border-radius: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.sm-credits b { font-size: 16px; font-weight: 600 }
+.sm-account { display: flex; align-items: center; justify-self: end; gap: 14px }
+.sm-profile { position: relative; z-index: 5 }
+.sm-profile summary {
+  list-style: none;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  width: 40px;
+  height: 40px;
+  background: #e2ebff;
+  color: #26469b;
+  border-radius: 50%;
+  font-weight: 650;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px #cbd5e1;
+}
+.sm-profile summary img { width: 100%; height: 100%; object-fit: cover }
+.sm-profile summary::-webkit-details-marker { display: none }
+.sm-profile[open] summary, .sm-profile summary:hover { box-shadow: 0 0 0 2px #9eb4e8 }
+.sm-profile > div {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  background: #222;
+  color: #fafafa;
+  box-shadow: 0 10px 30px #162a4933;
+  border: 1px solid #424242;
+  border-radius: 12px;
+  overflow: hidden;
+  width: min(278px, calc(100vw - 32px));
+}
+.sm-profile-info { display: grid; padding: 14px 18px; overflow-wrap: anywhere; border-bottom: 1px solid #414141 }
+.sm-profile-info b { font-size: 17px; font-weight: 600 }
+.sm-profile-info span { color: #c4c4c4; font-size: 14px }
+.sm .sm-profile :is(a,button) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  font-size: 15px;
+  color: #fafafa;
+  padding: 13px 18px;
+  text-align: left;
+  background: transparent;
+  border-radius: 0;
+  text-decoration: none;
+}
+.sm .sm-profile :is(a,button) svg { color: #bdbdbd }
+.sm .sm-profile :is(a,button):is(:hover,:focus-visible) { background: #363636 }
+.sm .sm-profile button { border-top: 1px solid #414141 }
+.sm .sm-login, .sm-grid > section {
+  background: #fff;
+  border: 1px solid #dfe6f1;
+  border-radius: 18px;
+  box-shadow: 0 6px 24px #21396808;
+}
+.sm .sm-login { max-width: 410px; margin: 8vh auto; text-align: center; padding: 40px 16px }
+.sm-google { margin: 22px auto; width: fit-content }
+.sm .sm-login > button { background: #edf3ff; color: #244496; font-size: 14px }
+@media (max-width: 865px) {
+  .sm .sm-top { grid-template-columns: 1fr auto; padding-block: 14px 10px; margin-bottom: 20px }
+  .sm-top nav { grid-area: 2 / 1 / 3 / -1; justify-content: center; gap: 4px }
+  .sm .sm-top nav a { padding: 7px 12px; font-size: 15px }
+  .sm .sm-brand { font-size: 17px; gap: 6px }
+  .sm-brand svg { width: 28px; height: 28px }
+  .sm-credits { gap: 4px; padding: 4px 8px }
+  .sm-account { gap: 8px }
+  .sm-profile summary { width: 34px; height: 34px }
+  .sm .sm-create > section { padding: 24px 15px }
+}
+@media (max-width: 500px) {
+  .sm-credits b { font-size: 14px }
+  .sm .sm-create .an-length-options { grid-template-columns: repeat(3,minmax(0,1fr)) }
+  .sm .sm-create .an-steps { margin-bottom: 22px }
+}
+@media (max-width: 360px) {
+  .sm .sm-brand { font-size: 15px }
+  .sm .sm-top { column-gap: 4px }
+  .sm .sm-top nav a { padding-inline: 9px }
+  .sm .sm-create .an-steps li { gap: 5px }
 }

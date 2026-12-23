@@ -24,7 +24,7 @@ function loadIdentity() {
       const script = document.createElement('script')
       script.src = 'https://accounts.google.com/gsi/client'
       script.async = true
-      script.referrerPolicy = 'strict-origin'
+      script.referrerPolicy = location.protocol === 'http:' ? 'no-referrer-when-downgrade' : 'strict-origin'
       const failed = () => {
         script.remove()
         loading = undefined
@@ -90,7 +90,7 @@ export function GoogleOneTap(props: Props) {
         },
       })
       if (showButton && container) id.renderButton(container, { type: 'standard', text: 'continue_with', shape: 'pill' })
-      if (!prompted.current && !current.current.busy) {
+      if (location.protocol === 'https:' && !prompted.current && !current.current.busy) {
         prompted.current = true
         id.prompt()
       }

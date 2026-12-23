@@ -6,7 +6,7 @@ import {
 import { applyEvent, catalog, checkout, entitlements, mode, portal, providers, type Adapters, type BillingEnv } from './billing.ts'
 import { CommerceError, digest, now, sql, token, type Database } from './db.ts'
 import {
-  beginGoogle, beginGoogleLink, beginGoogleOneTap, finishGoogle, finishGoogleOneTap, googleEnabled, googleOneTapClientId,
+  displayProfile, profileCookie, beginGoogle, beginGoogleLink, beginGoogleOneTap, finishGoogle, finishGoogleOneTap, googleEnabled, googleOneTapClientId,
 } from './google.ts'
 import { mailEnabled } from './mail/index.ts'
 import { locale } from './messages.ts'
@@ -111,6 +111,9 @@ export async function commerce(request: Request, env: BillingEnv & ResourcesEnv 
   try {
     const url = new URL(request.url)
     const action = url.pathname.slice('/api/commerce/'.length)
+    if (env.COMMERCE_GOOGLE_ONE_TAP === 'button' && !localPreview(request, env)) {
+      env = { ...env, COMMERCE_GOOGLE_ONE_TAP: undefined }
+    }
     const method = request.method
     if (!['GET', 'POST'].includes(method)) return json({ error: 'method_not_allowed' }, 405)
     if (env.OFFICIAL_DEMO === 'true' || env.MEDIA_OWNER_MODE === 'true' ||
@@ -244,7 +247,8 @@ export async function commerce(request: Request, env: BillingEnv & ResourcesEnv 
       const settings = source === 'session' && url.searchParams.has('settings')
         ? await readSettings(db, context, { environment, teams, adapters: channels, env })
         : undefined
-      return json({ accountId, scopeVersion, session, settings, role, kind, teams, agent: env.COMMERCE_AGENT === 'true',
+      const profile = source === 'session' ? await displayProfile(request, env, context.credential) : undefined
+      return json({ accountId, scopeVersion, session, profile, settings, role, kind, teams, agent: env.COMMERCE_AGENT === 'true',
         ...(source === 'session' && env.MEDIA_BUCKET ? { files: true } : {}),
         accounts: source === 'session' ? (await listAccounts(db, context, teams)).results : [] })
     }
@@ -291,7 +295,11 @@ export async function commerce(request: Request, env: BillingEnv & ResourcesEnv 
     switch (action) {
       case 'profile': return json(await savePreferences(db, context, data))
       case 'revoke-session': return json(await revokeSession(db, context, data.id))
-      case 'logout': return json({ signedIn: false }, 200, { 'Set-Cookie': await logout(db, context, url) })
+      case 'logout': {
+        const response = json({ signedIn: false }, 200, { 'Set-Cookie': await logout(db, context, url) })
+        response.headers.append('Set-Cookie', profileCookie(url))
+        return response
+      }
       case 'switch': await switchAccount(db, context, data.accountId, teams); return json({ ok: true })
       case 'checkout':
         await enforceRateLimit(db, env, request, RATE_LIMITS.checkout, context.accountId)

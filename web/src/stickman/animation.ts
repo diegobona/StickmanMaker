@@ -22,11 +22,17 @@ export function animationRequest(idea: string) {
   return requestedSeconds(text)
 }
 
+// Estimate scripts outside the existing Han and ASCII counters by letter count.
+// This is only a timing heuristic, never a language selector.
+function otherLetters(text: string) {
+  return text.replace(/[a-zA-Z\u4e00-\u9fff]/g, '').match(/\p{L}/gu)?.length ?? 0
+}
+
 function voiceSeconds(text: string) {
-  // Keep fractional turns until the end. Count both languages in mixed lines.
+  text = text.normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC')
   const words = text.match(/[a-z]+(?:['’][a-z]+)?/gi) ?? []
   const syllables = words.reduce((n, w) => n + Math.max(1, w.replace(/e$/i, '').match(/[aeiouy]+/gi)?.length ?? 0), 0)
-  return hanCount(text) * .23 + syllables * .245 + words.length * .065 +
+  return otherLetters(text) * .1 + hanCount(text) * .23 + syllables * .245 + words.length * .065 +
     (text.match(/\d/g)?.length ?? 0) * .22 + (text.match(/[.!?。！？]+/g)?.length ?? 0) * .23 +
     (text.match(/[,，;；:：、]/g)?.length ?? 0) * .11 + (text.match(/…+/g)?.length ?? 0) * .45
 }
@@ -35,7 +41,7 @@ function actionSeconds(text: string, pause: boolean) {
   const duration = text.match(/(?:停顿|停留|静默|沉默|定格|持续|等待|保持|pause|hold|wait|^)\s*(\d{1,4}(?:\.\d+)?)\s*(?:秒|s(?:ec(?:onds?)?)?\b)/i)
   if (duration) return Number(duration[1])
   if (pause) return requestedSeconds(text) ?? 1
-  return Math.max(2, hanCount(text) / 8 + (text.match(/[a-z]+/gi)?.length ?? 0) / 4)
+  return Math.max(2, otherLetters(text) / 16 + hanCount(text) / 8 + (text.match(/[a-z]+/gi)?.length ?? 0) / 4)
 }
 
 // A visual may share the previous or next spoken beat, never both. Silence
