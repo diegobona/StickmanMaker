@@ -434,11 +434,15 @@ class Handler(BaseHTTPRequestHandler):
             if public:
                 jobs=account_view.statuses(owner)
                 if path=="film":
-                    credit=account_view.draft_credit(owner,jobs,body.get("draftId"),commerce)
-                    # Do not silently charge full price on a stale discounted quote.
-                    if body.pop("draftCredit",credit)!=credit:
-                        return self.reply(409,{"error":"draft_credit_changed"})
-                    price=body["seconds"]*account_view.RATE-credit
+                    price=body["seconds"]*account_view.RATE
+                    # Only an already signed legacy reservation can finish at its old price.
+                    claimed=body.pop("draftCredit",0)
+                    if claimed:
+                        if not (commerce and claimed==account_view.DRAFT_PRICE and reserved==price-claimed
+                                and account_view.draft_credit(owner,jobs,body.get("draftId"),commerce)==claimed):
+                            return self.reply(409,{"error":"draft_credit_changed"})
+                        credit=claimed
+                        price-=credit
                 elif "revision" not in body:
                     price=account_view.DRAFT_PRICE
                 if commerce and reserved!=price:
@@ -482,8 +486,10 @@ class Handler(BaseHTTPRequestHandler):
             status["points"]=price
             if commerce:
                 status["commerce"]=True
+            if body.get("draftId"):
+                status["creditedDraftId"]=body["draftId"]  # Historical key for used draft receipts.
             if credit:
-                status.update(draftCredit=credit,creditedDraftId=body["draftId"])
+                status["draftCredit"]=credit
         if pipeline==7:
             # Only trust a server-side draft that still matches the confirmed text.
             # A manual rewrite can intentionally change the language.

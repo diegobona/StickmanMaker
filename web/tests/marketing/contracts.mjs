@@ -120,10 +120,10 @@ test('marketing copy provides full distinct localization across all 8 locales wi
 
   assert.equal(publicPricingConfig.catalogConfigured, true)
   assert.deepEqual(Object.keys(publicPricingConfig.offers), ['credits'])
-  assert.equal(publicPricingConfig.offers.credits.sku, 'stickman-6000')
+  assert.equal(publicPricingConfig.offers.credits.sku, 'stickman-6600')
   assert.equal(publicPricingConfig.offers.credits.kind, 'pack')
   assert.equal(publicPricingConfig.offers.credits.priceDisplay, '$9.90')
-  assert.equal(publicPricingConfig.offers.credits.units, 6000)
+  assert.equal(publicPricingConfig.offers.credits.units, 6600)
   const exampleSubscription = { sku:'pro-monthly', kind:'subscription', interval:'monthly', priceDisplay:'$9', units:100 }
   const exampleFeature = { sku:'watermark-removal', kind:'feature', priceDisplay:'$7.50' }
 
@@ -132,7 +132,7 @@ test('marketing copy provides full distinct localization across all 8 locales wi
   const defaultDerived = derivePricingView(publicPricingConfig, english.pricing, 'en')
   assert.equal(defaultDerived.showIntervalToggle, false)
   assert.equal(defaultDerived.saveBadge, null)
-  assert.equal(defaultDerived.creditsName, '6,000-Credit Pack')
+  assert.equal(defaultDerived.creditsName, '6,600-Credit Pack')
   assert.equal(defaultDerived.subscriptionFeatures.some(line => /team|agent|mcp|rest/i.test(line)), false)
   assert.equal(defaultDerived.creditsFeatures.some(line => /mcp|rest/i.test(line)), false)
   assert.equal(defaultDerived.featureFeatures.some(line => /team/i.test(line)), false)
@@ -141,7 +141,7 @@ test('marketing copy provides full distinct localization across all 8 locales wi
 
   const zhCopy = marketingCopy('zh')
   const zhDefault = derivePricingView(publicPricingConfig, zhCopy.pricing, 'zh')
-  assert.equal(zhDefault.creditsName, '6,000 积分包')
+  assert.equal(zhDefault.creditsName, '6,600 积分包')
   assert.equal(zhDefault.featureFeatures.some(line => /团队/.test(line)), false)
   assert.doesNotMatch(zhCopy.pricing.subscriptionDesc, /团队/)
   assert.doesNotMatch(zhCopy.pricing.featureDesc, /团队/)

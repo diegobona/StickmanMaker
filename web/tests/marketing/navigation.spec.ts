@@ -4,13 +4,13 @@ import { test } from '../fixtures'
 
 test('Pricing shows only the one-time credit pack and its checkout link', async ({ page }) => {
   await page.goto('/pricing?lang=zh')
-  await expect(page.getByRole('heading', { name: '6,000 积分包' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '6,600 积分包' })).toBeVisible()
   await expect(page.getByRole('article')).toHaveCount(1)
   await expect(page.getByRole('article')).toContainText('$9.90')
   await expect(page.getByRole('article')).toContainText('永久有效')
   await expect(page.locator('article summary')).toContainText('约省 48%')
   await expect(page.locator('article a')).toHaveCount(1)
-  await expect(page.getByRole('link', { name: '购买积分包' })).toHaveAttribute('href', '/account?sku=stickman-6000&lang=zh')
+  await expect(page.getByRole('link', { name: '购买积分包' })).toHaveAttribute('href', '/account?sku=stickman-6600&lang=zh')
 })
 
 test('marketing links keep the document, locale and blog history while Studio opens a fresh page', async ({ page }) => {

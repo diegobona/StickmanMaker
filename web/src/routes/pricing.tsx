@@ -5,7 +5,7 @@ import { routeHead } from '../route-head'
 import { marketingCopy } from '../marketing/i18n'
 import { publicHref } from '../locale-paths'
 import { Wordmark } from '../stickman/Wordmark'
-import { pack, packLink, packPrice, pointsPerSecond, welcomePoints } from '../stickman/creditPack'
+import { pack, packLink, packPrice, packMinutes, welcomePoints } from '../stickman/creditPack'
 import { officialDemo, siteSeo, testProtection } from '../studio/site'
 import '../studio-theme.css'
 import '../marketing/pricing.css'
@@ -14,7 +14,7 @@ export const Route = createFileRoute('/pricing')({
   head: ({ match }) => routeHead({
     match,
     title: `Pricing · ${siteSeo.siteName || 'Launch Studio'}`,
-    description: 'Buy 6,000 credits for $9.90. Make about ten minutes of stick figure animation with a one-time purchase. No subscription or expiration.',
+    description: 'Buy 6,600 credits for $9.90. Make about ten minutes of stick figure animation with a one-time purchase. No subscription or expiration.',
     siteName: siteSeo.siteName,
     siteUrl: siteSeo.siteUrl,
     canonicalPath: '/pricing',
@@ -23,12 +23,12 @@ export const Route = createFileRoute('/pricing')({
     robots: { officialDemo, testProtection },
   }, locale => {
     const copy = marketingCopy(locale)
-    return { title: copy.nav.pricing + ' · ' + (siteSeo.siteName || 'Launch Studio'), description: '一次性购买 6,000 积分，售价 9.90 美元，可制作约 10 分钟火柴人动画。积分永久有效，无需订阅。' }
+    return { title: copy.nav.pricing + ' · ' + (siteSeo.siteName || 'Launch Studio'), description: '一次性购买 6,600 积分，售价 9.90 美元，可制作约 10 分钟火柴人动画。积分永久有效，无需订阅。' }
   }),
   component: PricingPage,
 })
 
-const minutes = pack.units / pointsPerSecond / 60
+const minutes = packMinutes
 const perMinute = (pack.amount / 100 / minutes).toFixed(2)
 // Same-duration, one-time, non-expiring offer. See internal pricing notes for source.
 const referenceCents = 1899

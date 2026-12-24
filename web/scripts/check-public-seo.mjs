@@ -28,7 +28,7 @@ for(let i=0;i<expected.length;i+=4)await Promise.all(expected.slice(i,i+4).map(a
     assert.ok(t.includes('class="sm-price-link" href="'+(p==='/'?'':p)+'/pricing"'),p+' pricing menu')
   }
   if(p==='/'){
-    const description='Stickman Animation Maker turns your idea into an AI stick figure animation: edit the script, choose characters, generate a narrated video. 300 free credits.'
+    const description='Stickman Animation Maker turns your idea into an AI stick figure animation: edit the script, choose characters, generate a narrated video. 330 free credits.'
     assert.ok(description.length <= 160, 'English homepage description exceeds 160 characters')
     for(const key of ['description','og:description','twitter:description']){
       assert.ok(t.includes('"'+key+'" content="'+description+'"'),key+' must match the English homepage copy')
@@ -61,8 +61,8 @@ for(let i=0;i<expected.length;i+=4)await Promise.all(expected.slice(i,i+4).map(a
     const pricingText = t.replaceAll('<!-- -->', '').replace(/<[^>]+>/g, '')
     assert.ok(pricingText.includes(zh ? '比竞争对手 约省 48%' : 'Save ~48% vs competitors'))
     assert.ok( t.includes('$18.99') && t.includes('$0.99') && !t.includes('2,400'))
-    assert.ok(t.includes('$9.90') && t.includes('6,000') && t.includes('300'))
-    assert.ok(t.includes('/account?sku=stickman-6000&amp;lang='+(zh?'zh':'en')))
+    assert.ok(t.includes('$9.90') && t.includes('6,600') && t.includes('330'))
+    assert.ok(t.includes('/account?sku=stickman-6600&amp;lang='+(zh?'zh':'en')))
     assert.ok(t.includes('href="'+(zh?'/zh':'')+'/refund"'))
   }
   const faqPages=Array.from(t.matchAll(/<script[^>]+type="application\/ld\+json"[^>]*>(.*?)<\/script>/gs),

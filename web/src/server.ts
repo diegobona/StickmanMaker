@@ -19,6 +19,7 @@ import adminClient from './admin/client.js?raw'
 
 interface Env extends AdminEnv, RateLimitEnv, TurnstileEnv {
   ASSETS: { fetch(request: Request): Promise<Response> }
+  COMMERCE_GOOGLE_ONE_TAP?: string
   CF_VERSION_METADATA?: { id: string; tag: string; timestamp: string }
   DEMO_ACCESS_CODE?: string
   SESSION_SECRET?: string
@@ -315,6 +316,17 @@ export default {
       }
     }
     const response = await handler.fetch(request)
+    // Let the browser download the public SDK alongside the homepage bundle.
+    // No Google initialization or login challenges in this response.
+    if (request.method === 'GET' && response.status === 200 && env.COMMERCE_GOOGLE_ONE_TAP === 'true' &&
+        (url.pathname === '/' || url.pathname === '/zh') &&
+        !/(?:^|;\s*)starter_account=/.test(request.headers.get('Cookie') || '') &&
+        response.headers.get('Content-Type')?.includes('text/html')) {
+      const locale = url.pathname === '/zh' ? 'zh-CN' : 'en'
+      const headers = new Headers(response.headers)
+      headers.append('Link', `<https://accounts.google.com/gsi/client?hl=${locale}>; rel=preload; as=script; fetchpriority=low`)
+      return new Response(response.body, { status: response.status, headers })
+    }
     if (/^\/(?:studio|media|account|admin|analytics-preview|starter-owner)(?:\/|$)/i.test(url.pathname) || response.status >= 400) {
       const headers = new Headers(response.headers)
       headers.set('X-Robots-Tag', 'noindex, nofollow')

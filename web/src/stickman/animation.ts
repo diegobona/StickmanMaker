@@ -98,8 +98,8 @@ export function animationTiming(estimate: number, target?: number) {
   return { invalid, tooLong, seconds, overrun: target && !invalid ? Math.max(0, estimate - target) : 0 }
 }
 
-export function affordableSeconds(balance: number, draftCredit: number) {
-  const seconds = Math.floor((balance + draftCredit) / pointsPerSecond)
+export function affordableSeconds(balance: number) {
+  const seconds = Math.floor(balance / pointsPerSecond)
   return seconds >= minSeconds ? Math.min(seconds, maxSeconds) : 0
 }
 

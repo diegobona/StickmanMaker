@@ -227,7 +227,7 @@ test('One Tap requires explicit opt-in, a valid Google credential and a single-u
     const view = await (await commerce(request('account', undefined, auth), studio)).json()
     const scope = view.accountId + ':' + view.scopeVersion
     const access = await commerce(request('entitlements', undefined, auth, scope), studio)
-    assert.equal((await access.json()).units, sub === 'new-studio' ? 300 : 0)
+    assert.equal((await access.json()).units, sub === 'new-studio' ? 330 : 0)
     return view
   }
   assert.equal((await login('one-tap-user')).welcome, undefined)
@@ -235,7 +235,7 @@ test('One Tap requires explicit opt-in, a valid Google credential and a single-u
   assert.ok(a.welcome && b.welcome)
   assert.equal(a.accountId, b.accountId)
   await login('new-studio')
-  assert.equal(f.sqlite.prepare('SELECT sum(units) AS n FROM starter_credit_batches').get()!.n, 300)
+  assert.equal(f.sqlite.prepare('SELECT sum(units) AS n FROM starter_credit_batches').get()!.n, 330)
 })
 
 test('OAuth and One Tap share a Google subject but only an explicit link joins the email account', async t => {

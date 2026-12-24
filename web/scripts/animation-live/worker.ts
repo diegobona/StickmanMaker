@@ -191,14 +191,14 @@ export class Studio extends DurableObject<Env> {
     }else{
       const credit=input.draftCredit??0
       if(!Number.isInteger(input.seconds)||input.seconds<10||input.seconds>180||
-        ![0,30].includes(credit)||units!==input.seconds*10-credit||typeof input.script!=='string'||
+        // During rollout only the previous signed site can send a discounted hold.
+        (credit!==0 && !(credit===30 && input.draftId))||units!==input.seconds*10-credit||typeof input.script!=='string'||
         !Array.isArray(input.revisionIds??[]))return json({},400)
-      if(credit!==0&&!id.test(input.draftId))return stale()
       if(input.draftId){
         if(!id.test(input.draftId))return stale()
         const original=await this.store.get<Ticket>(ticket(input.draftId))
-        if(original?.kind!=='draft'||original.result!=='spent'||original.units!==30||!!credit===!!original.used)return stale()
-        if(credit)op.draftId=input.draftId
+        if(original?.kind!=='draft'||original.result!=='spent'||original.units!==30||original.used)return stale()
+        op.draftId=input.draftId
         op.drafts.push(input.draftId)
       }
       for(const revision of new Set<string>(input.revisionIds??[])){
@@ -208,7 +208,7 @@ export class Studio extends DurableObject<Env> {
         op.drafts.push(revision)
       }
       row={id:job,title:input.script.trim().split('\n')[0].slice(0,36),duration:input.seconds,
-        created:start/1000,elapsed:0,stage:'正在排队',finished:false,movie:false,points:units,draftCredit:credit}
+        created:start/1000,elapsed:0,stage:'正在排队',finished:false,movie:false,points:units,...(credit?{draftCredit:credit}:{})}
     }
     const requestKey=file(root,token,'input-'+hash)
     await this.bucket.put(requestKey,raw,{onlyIf:{etagDoesNotMatch:'*'}})

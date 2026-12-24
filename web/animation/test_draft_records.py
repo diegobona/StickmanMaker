@@ -84,12 +84,12 @@ class Writer(unittest.TestCase):
         self.assertNotIn("draftSeconds",original)
         self.assertEqual(self.send.call_count,3)
         self.body=dict(script="edited",background="",ratio="9:16",style="彩色手绘火柴人",
-                       images=[],characters=[],seconds=60,draftId=draft,revisionIds=revisions,draftCredit=30)
+                       images=[],characters=[],seconds=60,draftId=draft,revisionIds=revisions)
         film=str(uuid.uuid4())
         with patch.object(local.POOL,"submit") as submit:
-            with patch("animation_account.STARTING_POINTS",599),self.assertRaises(local.InsufficientPoints):
+            with patch("animation_account.STARTING_POINTS",629),self.assertRaises(local.InsufficientPoints):
                 self.request(film,"customer/film")
-            with patch("animation_account.STARTING_POINTS",600):
+            with patch("animation_account.STARTING_POINTS",630):
                 self.assertEqual(self.request(film,"customer/film")[0],202)
                 self.assertEqual(self.request(film,"customer/film")[0],200)
                 self.assertEqual(self.account()["balance"],0)
@@ -99,26 +99,26 @@ class Writer(unittest.TestCase):
             self.assertEqual(self.request("-",f"customer/{draft}/draft")[0],404)
             path=self.owner/film/"status.json"
             state=ledger.read(path)
-            self.assertEqual((state["points"],state["draftCredit"]),(570,30))
-            self.assertEqual(self.account()["balance"],9400)
+            self.assertEqual((state["points"],state.get("draftCredit",0)),(600,0))
+            self.assertEqual(self.account()["balance"],9370)
             runner.save(path,dict(state,finished=time.time(),movie=False))
             self.assertEqual(self.account()["balance"],9970)
             with patch.object(local,"recovery_mode",return_value="offline"):
-                self.assertEqual(self.account()["jobs"][0]["quote"],570)
+                self.assertEqual(self.account()["jobs"][0]["quote"],600)
                 self.body=dict(id=film,attempt=0)
                 token=str(uuid.uuid4())
                 self.assertEqual(self.request(token,"customer/resume")[0],202)
                 self.assertEqual(self.request(token,"customer/resume")[0],202)
                 self.assertEqual(submit.call_count,2)
             runner.save(path,dict(ledger.read(path),finished=time.time(),movie=True))
-            self.assertEqual(self.account()["balance"],9400)
+            self.assertEqual(self.account()["balance"],9370)
             self.body=dict(script="edited",background="",ratio="9:16",style="彩色手绘火柴人",
                            images=[],characters=[],seconds=47,draftId=draft,draftCredit=30)
             other=str(uuid.uuid4())
             self.assertEqual(self.request(other,"customer/film")[0],409)
             self.body["draftCredit"]=0
             self.assertEqual(self.request(other,"customer/film")[0],202)
-            self.assertEqual(self.account()["balance"],8930)
+            self.assertEqual(self.account()["balance"],8900)
 
     def test_failed_and_concurrent_draft_holds(self):
         self.enterContext(patch("animation_account.STARTING_POINTS",30))
@@ -185,7 +185,7 @@ class Writer(unittest.TestCase):
         self.body=dict(script="ok",background="",ratio="9:16",style="彩色手绘火柴人",
                        images=[],characters=[],seconds=60,draftId=draft,draftCredit=30)
         with patch.object(local.POOL,"submit") as submit,patch.object(local,"recovery_mode",return_value="offline"):
-            self.assertEqual(self.request(film,"commerce/540/film")[0],400)
+            self.assertEqual(self.request(film,"commerce/540/film")[0],409)
             self.assertEqual(self.request(film,"commerce/570/film")[0],202)
             self.assertEqual(self.request(film,"commerce/570/film")[0],200)
             self.assertEqual(self.request(str(uuid.uuid4()),"commerce/570/film")[0],409)
@@ -223,7 +223,7 @@ class Writer(unittest.TestCase):
         key=str(uuid.uuid4())
         code,receipt=self.request(key,"customer/draft")
         self.assertEqual((code,receipt["language"]),(200,"en"))
-        self.body=dict(**result,images=[],characters=[],draftId=key,draftCredit=30,
+        self.body=dict(**result,images=[],characters=[],draftId=key,
                        ratio="9:16",style="彩色手绘火柴人",seconds=20)
         movie=str(uuid.uuid4())
         with patch.object(local.POOL,"submit"), patch("batch.os.chown"):

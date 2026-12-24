@@ -1,9 +1,9 @@
 import { publicHref } from '../locale-paths'
 import { Wordmark } from './Wordmark'
 import { LanguageSwitch, useStudioLocale } from './studioLocale'
-import { matchesPack, pack, packLink, packPrice, pointsPerSecond, newScriptPoints } from './creditPack.ts'
+import { matchesPack, pack, packLink, packPrice, packMinutes, newScriptPoints } from './creditPack.ts'
 import { Icon } from './StudioArt.tsx'
-import { GoogleOneTap, disableGoogleAutoSelect } from '../commerce/google-one-tap.tsx'
+import { GoogleOneTap, disableGoogleAutoSelect, preloadGoogleIdentity } from '../commerce/google-one-tap.tsx'
 import { imageMessages } from './imageMessages.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Studio } from './Studio.tsx'
@@ -362,7 +362,7 @@ function CreditOffer({ scope, local, credits, trigger }: { scope: Scope; local: 
       <h2 id="sm-pack-title">{ui('购买积分')}</h2>
       <div className="sm-pack-price"><strong>{pack.units.toLocaleString(lang)} {ui('积分')}</strong><b>{packPrice}</b></div>
       <p>{ui('一次性购买，永久有效，可重复购买。')}</p>
-      <p>{ui('共可制作约')} {pack.units / pointsPerSecond / 60} {ui('分钟动画，单条最长 180 秒。新剧本扣')} {newScriptPoints} {ui('积分，生成动画时自动抵扣一次。')}</p>
+      <p>{ui('共可制作约')} {packMinutes} {ui('分钟动画，单条最长 180 秒。新剧本扣')} {newScriptPoints} {ui('积分，动画每秒 10 积分，精简和扩充免费。')}</p>
       {available
         ? <a href={packLink(lang)} target="_blank" rel="noopener" onClick={() => dialog.current?.close()}>{ui('前往结账 ·')} {packPrice}</a>
         : <button type="button" disabled>{available === undefined ? ui('正在加载…') : local ? ui('本地预览，支付未开启') : ui('暂时无法购买')}</button>}
@@ -379,7 +379,15 @@ export function Creator() {
   const signInDialog = useRef<HTMLDialogElement>(null)
   const [signingIn, setSigningIn] = useState(false)
   const signInLabel = lang === 'en' ? 'Sign in' : '登录'
+  const googleLocale = lang === 'zh' ? 'zh-CN' : 'en'
+  const [preparedAt, setPreparedAt] = useState(0)
+  function prepareLogin() {
+    // Challenges expire after ten minutes. Retain a fresh one across quick
+    // reopens, but never keep renewing it for a visitor who just browses.
+    if (clientId && Date.now() - preparedAt >= 8 * 60_000) setPreparedAt(Date.now())
+  }
   function openLogin() {
+    prepareLogin()
     setSigningIn(true)
     signInDialog.current?.showModal()
   }
@@ -408,6 +416,9 @@ export function Creator() {
     return () => window.removeEventListener('hashchange', navigate)
   }, [])
   const [status, setStatus] = useState('loading')
+  useEffect(() => {
+    if (clientId && !scope) preloadGoogleIdentity(googleLocale)
+  }, [clientId, scope, googleLocale])
   const [animationReady, setAnimationReady] = useState(true)
   const [balance, setBalance] = useState<Balance>()
   const [requestedWorkspace, setWorkspace] = useState<'studio' | 'auto' | 'library' | 'works' | 'animation'>('animation')
@@ -541,7 +552,7 @@ export function Creator() {
   const login = !scope && status !== 'loading' ? (
     <div className="sm-inline-login">
       {clientId && <div className="sm-google">
-        <GoogleOneTap clientId={clientId} locale={lang === 'zh' ? 'zh-CN' : 'en'} prompted={prompted} showButton busy={busy} retry={ui('重新加载 Google 登录')}
+        <GoogleOneTap key={googleLocale + preparedAt} clientId={clientId} locale={googleLocale} dialog={signInDialog} prompted={prompted} showButton busy={busy} retry={ui('重新加载 Google 登录')}
           start={signal => api('commerce/google/one-tap/start', undefined, {
             signal, method:'POST', headers:{'Content-Type':'application/json'}, body:'{}',
           })}
@@ -601,7 +612,7 @@ export function Creator() {
         </a>
         {!scope && <div className="sm-account sm-guest">
           {pricingLink}
-          <button type="button" className="sm-sign-in" onClick={openLogin} disabled={status === 'loading'}>{signInLabel}</button>
+          <button type="button" className="sm-sign-in" onPointerEnter={prepareLogin} onFocus={prepareLogin} onClick={openLogin} disabled={status === 'loading'}>{signInLabel}</button>
           <LanguageSwitch />
         </div>}
         {scope && <>
@@ -661,7 +672,7 @@ export function Creator() {
       {!scope && <dialog className="sm-pack sm-auth" ref={signInDialog} onClose={() => setSigningIn(false)} aria-labelledby="sm-auth-title">
         <button className="sm-pack-close" type="button" aria-label={lang === 'en' ? 'Close' : '关闭'} onClick={() => signInDialog.current?.close()}>×</button>
         <h2 id="sm-auth-title">{signInLabel}</h2>
-        {signingIn && login}
+        {(signingIn || !!preparedAt) && login}
         {error && <p role="alert">{ui(error)}</p>}
       </dialog>}
       {error && !signingIn && <p role="alert">{ui(error)}</p>}
@@ -677,7 +688,7 @@ export function Creator() {
             <section>
               {workspace === 'library' && <LibraryPage />}
               <div hidden={workspace !== 'animation' && workspace !== 'works'}>
-                <Animation login={!scope && status !== 'loading' ? openLogin : undefined} welcome={scope?.welcome} buy={() => creditOffer.current?.click()}
+                <Animation prepareLogin={!scope ? prepareLogin : undefined} login={!scope && status !== 'loading' ? openLogin : undefined} welcome={scope?.welcome} buy={() => creditOffer.current?.click()}
                   works={workspace === 'works'} setRunning={setRunning} balance={credits} setBalance={setCredits} active={workspace === 'animation'} scope={accountScope} />
               </div>
               {scope && <>

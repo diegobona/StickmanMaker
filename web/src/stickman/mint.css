@@ -64,7 +64,17 @@ main.sm {
 .sm .sm-top .sm-sign-in {border:0;border-radius:22px;background:var(--accent);color:var(--deep);padding:8px 16px;white-space:nowrap;font-weight:600}
 .sm .sm-auth {text-align:center;width:min(360px,94vw)}
 .sm .sm-auth .sm-google {margin-inline:auto;width:min(268px,100%);min-height:40px;color-scheme:light}
-.sm .sm-auth .sm-google>div {display:flex;justify-content:center;min-height:40px}
+.sm .sm-google-slot {position:relative;display:flex;justify-content:center;min-height:40px}
+.sm .sm-google-loading {
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:9px;
+  color:var(--ink);background:var(--control);border:1px solid var(--edge);border-radius:24px;font-size:14px;
+}
+.sm .sm-google-loading::before {
+  content:'';width:14px;height:14px;border:2px solid var(--edge);border-top-color:var(--accent);
+  border-radius:50%;animation:sm-google-spin .8s linear infinite;
+}
+@keyframes sm-google-spin {to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.sm .sm-google-loading::before{animation:none}}
 .sm .sm-top .sm-locale {position:relative;z-index:6}
 .sm .sm-top .sm-language {
   display:grid;place-items:center;width:38px;height:38px;padding:0;border:1px solid var(--edge);
@@ -426,3 +436,8 @@ main.sm {
 .sm .inspire .sm-guide footer a {background:none;border:0;padding:4px 0;color:inherit;text-decoration:none}
 .sm .inspire .sm-guide footer a:hover {color:var(--accent)}
 @media(max-width:640px){.sm .sm-guide ol{grid-template-columns:1fr}.sm .sm-guide footer span{width:100%}.sm .inspire .film-name{font-size:13px;line-height:1.35}}
+
+.sm .an-trial-length {display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px}
+.sm .an-trial-length strong {display:inline-flex;align-items:center;gap:8px;color:var(--ink)}
+.sm .an-trial-length button {background:none;color:var(--accent);font-size:14px;padding:6px 0;border:0}
+.sm .an-trial-length button:hover {text-decoration:underline}

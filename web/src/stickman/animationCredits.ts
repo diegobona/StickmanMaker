@@ -10,8 +10,16 @@ const prefix = 'stickman-animation-'
 export async function usesCommerce(db: Database, scope: AccountContext, env: BillingEnv) {
   if (env.COMMERCE_LOCAL_PREVIEW !== 'true' || env.COMMERCE_MODE !== 'test' ||
       env.STRIPE_ENABLED === 'true' || env.STRIPE_KEEP_EXISTING === 'true') return true
-  return Boolean(await sql(db, 'SELECT 1 FROM starter_orders WHERE account_id=? AND sku=? LIMIT 1',
+  return Boolean(await sql(db, 'SELECT 1 FROM starter_orders WHERE account_id=? AND sku IN (?, \'stickman-6000\', \'stickman-2400\') LIMIT 1',
     scope.accountId, pack.sku).first())
+}
+
+// Trial status follows the account's grants, not the size of its balance.
+async function trialOnly(db: Database, scope: AccountContext) {
+  return !!await sql(db, `SELECT 1 FROM starter_orders w WHERE w.account_id=?
+    AND w.request_key='signup-welcome' AND w.provider='admin' AND w.status='paid'
+    AND NOT EXISTS (SELECT 1 FROM starter_orders p WHERE p.account_id=w.account_id
+      AND p.environment=w.environment AND p.status='paid' AND p.units>0 AND p.id<>w.id)`, scope.accountId).first()
 }
 
 function quote(path: string, body: Record<string, unknown>) {
@@ -21,10 +29,8 @@ function quote(path: string, body: Record<string, unknown>) {
   const seconds = body.seconds
   const credit = body.draftCredit ?? 0
   if (path !== 'film' || typeof seconds !== 'number' || !Number.isInteger(seconds) || seconds < 10 || seconds > 180 ||
-      (credit !== 0 && credit !== newScriptPoints)) throw new CommerceError('invalid_input')
-  // The signed companion independently checks the exact quote against the
-  // original paid draft, or the failed job on resume, before starting work.
-  return seconds * pointsPerSecond - credit
+      credit !== 0) throw new CommerceError('invalid_input')
+  return seconds * pointsPerSecond
 }
 
 type Send = (signedPath: string) => Promise<Response>
@@ -46,10 +52,23 @@ export async function animationCommerce(db: Database, scope: AccountContext, pat
       if (state === 'spent') await settleTask(db, task.id)
       if (state === 'released') await releaseTask(db, task.id)
     }
-    return Response.json({ ...view, balance: (await availableCredits(db, scope))?.units ?? 0 })
+    return Response.json({ ...view, ...(await trialOnly(db, scope) ? { trial: true } : {}), balance: (await availableCredits(db, scope))?.units ?? 0 })
   }
 
-  const units = quote(path, JSON.parse(body))
+  const input = JSON.parse(body)
+  const units = quote(path, input)
+  if (path !== 'resume' && await trialOnly(db, scope)) {
+    const duration = path === 'film' ? input.seconds : input.targetSeconds
+    if (!Number.isInteger(duration) || duration < 10 || duration > 30)
+      return Response.json({error:'trial_limit'}, {status:400})
+    if (path === 'draft' && units) {
+      // A poll of an accepted request must never require a second reservation.
+      const prior = await sql(db, 'SELECT 1 FROM starter_tasks WHERE account_id=? AND task_key=?',
+        scope.accountId, prefix + id).first()
+      if (!prior && ((await availableCredits(db,scope))?.units ?? 0) < units + duration * pointsPerSecond)
+        throw new CommerceError('insufficient_credits',402)
+    }
+  }
   const route = 'commerce/' + units + '/' + path
   if (!units) return send(route)
   const { task } = await reserveTask(db, scope, {
