@@ -1,3 +1,4 @@
+import { publicHref } from '../locale-paths'
 import { Wordmark } from './Wordmark'
 import { LanguageSwitch, useStudioLocale } from './studioLocale'
 import { matchesPack, pack, packLink, packPrice, pointsPerSecond, newScriptPoints } from './creditPack.ts'
@@ -327,7 +328,6 @@ function Result({ job, scope }: { job: Job; scope: Scope }) {
 }
 
 const menu = [
-  ['animation', '#home', '首页'],
   ['library', '#library', '角色库'],
   ['works', '#works', '我的作品'],
 ] as const
@@ -589,11 +589,18 @@ export function Creator() {
       )}
     </div>
   ) : null
+  const pricingLink = <a className="sm-price-link" href={publicHref('/pricing',lang)}
+    target="_blank" rel="noopener">{scope && <Icon name="coin" />}{lang === 'zh' ? '定价' : 'Pricing'}</a>
   return (
     <main lang={lang} className="sm">
       <header className="sm-top">
-        <Wordmark />
+        <a className="sm-home-link" href="#home" aria-label={ui('首页')}
+          aria-current={workspace === 'animation' ? 'page' : undefined}
+          onClick={() => { setWorkspace('animation'); setError('') }}>
+          <Wordmark />
+        </a>
         {!scope && <div className="sm-account sm-guest">
+          {pricingLink}
           <button type="button" className="sm-sign-in" onClick={openLogin} disabled={status === 'loading'}>{signInLabel}</button>
           <LanguageSwitch />
         </div>}
@@ -602,9 +609,10 @@ export function Creator() {
             {menu.map(([key, href, title]) => (
               <a key={key} href={href} aria-current={workspace === key ? 'page' : undefined}
                 onClick={() => { setWorkspace(key); setError('') }}>
-                <Icon name={key === 'animation' ? 'house' : key === 'library' ? 'user' : 'film'} />{ui(title)}
+                <Icon name={key === 'library' ? 'user' : 'film'} />{ui(title)}
                 {key === 'works' && running > 0 && <small className="an-count" aria-hidden="true">{running}</small>}</a>
             ))}
+            {pricingLink}
           </nav>
           <div className="sm-account">
             <CreditOffer key={scope.accountId} trigger={creditOffer} scope={scope} local={status === 'local'} credits={credits} />
@@ -661,7 +669,7 @@ export function Creator() {
         <section className="sm-login">
           <h1>{ui('已登录 Stickman Animation Maker')}</h1>
           <p role="status">{ui('动画制作暂未开放。')}</p>
-          <a href={'/pricing?lang=' + lang}>{ui('查看积分包')}</a>
+          <a href={publicHref('/pricing',lang)}>{ui('查看积分包')}</a>
         </section>
       ) : (
         <LibraryProvider scope={accountScope}>

@@ -621,7 +621,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     <div className={works ? 'an-grid an-gallery' : 'an-grid'}>
       <div hidden={works || !!current} className={confirm ? 'an-edit' : 'an-create'}>
         {!confirm && <div className="an-intro">
-          <h1>{ui('今天想讲什么故事？')}</h1>
+          <h1>{lang === 'en' && topic ? 'AI Stickman Animation Maker' : ui('今天想讲什么故事？')}</h1>
           <p>{topic ? ui('写下你的想法，AI 帮你写成动画剧本。') : ui('粘贴原稿，保留原话。')}</p>
           <PaperPlane />
         </div>}

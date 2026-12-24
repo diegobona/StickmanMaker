@@ -1,22 +1,40 @@
+body:has(.sm-pricing) {background:var(--a7s-paper);margin:0}
 .sm-pricing {
   min-height: 100svh;
-  display: grid;
-  place-items: center;
-  grid-template-columns: minmax(0, 1fr);
-  padding: 24px 16px;
-  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  background: radial-gradient(ellipse at 50% 34%, #69dcc30b, transparent 56%);
+  font: 16px/1.55 "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: var(--a7s-ink);
 }
-
+.sm-pricing * {box-sizing:border-box}
+.sm-pricing nav {
+  max-width:1360px;
+  min-height:84px;
+  margin:0 auto;
+  padding:0 clamp(14px,3vw,36px);
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  border-bottom:1px solid var(--a7s-hairline);
+}
+.sm-pricing nav a,.sm-pricing .sm-refunds {display:inline-flex;color:var(--a7s-ink-muted);font-size:14px;text-decoration:none}
+.sm-pricing nav a:hover,.sm-pricing .sm-refunds:hover {color:var(--a7s-seal)}
+.sm-pricing section {text-align:center;padding:clamp(28px,6vh,70px) 16px 40px}
+.sm-pricing h1 {font:700 clamp(30px,4vw,42px)/1.15 "Segoe UI","Microsoft YaHei",sans-serif;margin:0;letter-spacing:-.03em}
+.sm-pricing section>p {margin:12px auto 0;max-width:560px;font-size:16px}
+@media(max-width:530px){.sm-pricing nav {min-height:68px}.sm-pricing nav a {font-size:13px}}
 .sm-pricing article {
-  width: min(100%, 456px);
+  width: min(100%, 472px);
+  margin: 28px auto 20px;
+  box-shadow: 0 14px 55px #0002;
   padding: clamp(20px, 5vw, 36px);
   background: var(--a7s-surface);
   border: 1px solid var(--a7s-hairline-strong);
-  border-radius: var(--a7s-corner-lg);
+  border-radius: 22px;
   text-align: center;
 }
 
-.sm-pricing h1 {
+.sm-pricing h2 {
+  margin:0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -29,7 +47,7 @@
 }
 
 .sm-pricing svg { color: #f3c367; }
-.sm-pricing strong {
+.sm-pricing article strong {
   display: block;
   margin: 16px 0 8px;
   font-size: 48px;
@@ -61,10 +79,10 @@
   transform: rotate(-45deg);
 }
 
-.sm-pricing a {
+.sm-pricing article a {
   display: block;
   padding: 12px;
-  border-radius: var(--a7s-corner);
+  border-radius: 12px;
   background: var(--a7s-seal);
   color: var(--a7s-on-ink);
   text-decoration: none;
@@ -72,4 +90,14 @@
   font-weight: 600;
 }
 
-.sm-pricing a:hover { background: var(--a7s-ink-hover); }
+.sm-pricing article a:hover { background: var(--a7s-ink-hover); }
+
+.sm-pricing .price-runtime {font-size:16px;font-weight:600;line-height:1.4;text-wrap:balance}
+.sm-pricing .price-saving {margin:10px 0 0;color:#b8c8d0;font-size:16px}
+.price-saving summary {cursor:pointer;list-style:none}
+.price-saving summary::-webkit-details-marker {display:none}
+.price-saving b {color:#82e2c9;font-weight:800}
+.price-saving summary span {display:inline-grid;place-items:center;width:15px;height:15px;margin-left:7px;border:1px solid currentColor;border-radius:50%;font:italic 600 11px Georgia,serif;vertical-align:2px}
+.sm-pricing .price-saving p {margin:10px 0;padding:12px;border-radius:10px;background:var(--a7s-vellum);font-size:13px;text-align:left;text-wrap:pretty}
+.sm-pricing details+p {margin:8px 0 0}
+.sm-pricing ul {margin:18px 0 22px;padding-top:18px}

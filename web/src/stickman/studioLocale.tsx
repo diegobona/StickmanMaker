@@ -19,7 +19,7 @@ export const titles = {
 }
 
 export const descriptions = {
-  en:'Turn your idea into a stick figure animation with AI. Edit the script, choose characters and generate a narrated video. Get 300 credits on your first sign-in.',
+  en:'Stickman Animation Maker turns your idea into an AI stick figure animation: edit the script, choose characters, generate a narrated video. 300 free credits.',
   zh:'输入创意，用 AI 制作火柴人动画。编辑剧本、选择角色与画风，生成多语言配音视频。首次登录赠送 300 积分。',
 }
 

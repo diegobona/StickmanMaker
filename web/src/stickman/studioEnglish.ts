@@ -90,7 +90,7 @@ export const english: Readonly<Record<string, string>> = {
   "请重新选择已失效的形象。": "Choose another design for the missing character.",
   "请检查角色参考图后重试。": "Check the character images and try again.",
   "今天想讲什么故事？": "What story do you want to tell?",
-  "写下你的想法，AI 帮你写成动画剧本。": "Share your idea and AI will write a script for your animation.",
+  "写下你的想法，AI 帮你写成动画剧本。": "What story do you want to tell? Share your idea and AI will write a script for your animation.",
   "粘贴原稿，保留原话。": "Paste your script to keep the original wording.",
   "创作步骤": "Creation steps",
   "生成剧本": "Generate script",

@@ -38,7 +38,7 @@ test('single USD pack: signed Stripe callbacks, repeat purchases and animation b
   Object.assign(env, { STRIPE_ENABLED:'true', STRIPE_SECRET_KEY:'rk_test_' + crypto.randomUUID(),
     STRIPE_WEBHOOK_SECRET:secret, COMMERCE_CATALOG:packCatalog('price_synthetic') })
   assert.deepEqual(catalog(env).products.map(({sku,kind,amount,currency,units}) => ({sku,kind,amount,currency,units})),
-    [{sku:'stickman-2400',kind:'pack',amount:990,currency:'USD',units:2400}])
+    [{sku:'stickman-6000',kind:'pack',amount:990,currency:'USD',units:6000}])
   assert.equal((await (await api('billing')).json()).products[0].available,true)
   const sessions = new Map<string, object>()
   let paid = false
@@ -81,12 +81,23 @@ test('single USD pack: signed Stripe callbacks, repeat purchases and animation b
   assert.equal(await deliver('cs_0','evt_first'),200)
   assert.equal(await deliver('cs_0','evt_first'),200)
   assert.equal(await deliver('cs_0','evt_replay'),200)
-  assert.equal((await usage()).availableUnits,2400)
+  assert.equal((await usage()).availableUnits,6000)
   assert.equal(await usesCommerce(db,context,preview),true)
   assert.equal((await buy(crypto.randomUUID())).status,200)
   assert.equal(await deliver('cs_1','evt_next'),200)
-  assert.equal((await usage()).availableUnits,4800)
-  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM starter_credit_batches WHERE units=2400 AND expires IS NULL').get()?.n,2)
+  assert.equal((await usage()).availableUnits,12000)
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM starter_credit_batches WHERE units=6000 AND expires IS NULL').get()?.n,2)
+  // A checkout started before the change retains its original grant even when paid later.
+  const prior = JSON.parse(packCatalog('price_synthetic'))
+  Object.assign(prior.products[0],{sku:'stickman-2400',units:2400})
+  env.COMMERCE_CATALOG = JSON.stringify(prior)
+  const legacy = await seedIdentity(sqlite,'legacy')
+  const legacyScope = legacy.context.accountId + ':0'
+  assert.equal((await commerce(request('checkout',{sku:'stickman-2400',key:crypto.randomUUID(),language:'en'},legacy.cookie,legacyScope),env)).status,200)
+  env.COMMERCE_CATALOG = packCatalog('price_synthetic')
+  assert.equal(await deliver('cs_2','evt_legacy'),200)
+  assert.equal((await creditUsageSummary(db,legacy.context)).availableUnits,2400)
+  assert.equal((await usage()).availableUnits,12000)
   const post = (path:string,body:object,expected:string,id:string,status=200) =>
     animationCommerce(db,context,path,id,JSON.stringify(body),async route => {
       assert.equal(route,'commerce/'+expected+'/'+path)
@@ -94,26 +105,26 @@ test('single USD pack: signed Stripe callbacks, repeat purchases and animation b
     })
   const draft=crypto.randomUUID()
   await post('draft',{},'30',draft,202)
-  assert.deepEqual(await usage(),{availableUnits:4770,settledUnits:0,reservedUnits:30})
+  assert.deepEqual(await usage(),{availableUnits:11970,settledUnits:0,reservedUnits:30})
   await post('draft',{},'30',draft)
   await post('draft',{},'30',draft)
   await post('draft',{revision:'shorten'},'0',crypto.randomUUID())
   await post('draft',{revision:'expand'},'0',crypto.randomUUID())
   await post('draft',{},'30',crypto.randomUUID(),422)
-  assert.deepEqual(await usage(),{availableUnits:4770,settledUnits:30,reservedUnits:0})
+  assert.deepEqual(await usage(),{availableUnits:11970,settledUnits:30,reservedUnits:0})
   const film=crypto.randomUUID()
   await post('film',{seconds:60,draftCredit:30,draftId:draft},'570',film,202)
-  assert.deepEqual(await usage(),{availableUnits:4200,settledUnits:30,reservedUnits:570})
+  assert.deepEqual(await usage(),{availableUnits:11400,settledUnits:30,reservedUnits:570})
   const sync = async (outcomes:Record<string,string>) => {
     const response=await animationCommerce(db,context,'jobs','-','',async () => Response.json({jobs:[],outcomes}))
     return await response.json()
   }
-  assert.deepEqual(await sync({[film]:'released'}),{jobs:[],balance:4770})
+  assert.deepEqual(await sync({[film]:'released'}),{jobs:[],balance:11970})
   const retry=crypto.randomUUID()
   await post('resume',{id:film,attempt:0,quote:570},'570',retry,202)
   await sync({[retry]:'spent'})
   await sync({[retry]:'spent'})
-  assert.deepEqual(await usage(),{availableUnits:4200,settledUnits:600,reservedUnits:0})
+  assert.deepEqual(await usage(),{availableUnits:11400,settledUnits:600,reservedUnits:0})
   // Run the actual HTTP boundary without giving the test a network transport.
   const keyMaterial = crypto.randomUUID()
   const companion = {
@@ -137,7 +148,7 @@ test('single USD pack: signed Stripe callbacks, repeat purchases and animation b
   const scriptId=crypto.randomUUID()
   assert.deepEqual(await (await call('draft',scriptId)).json(),{draftPoints:30,draftId:scriptId,script:'story'})
   assert.equal((await call('draft',scriptId)).status,200)
-  assert.deepEqual(await (await call('jobs')).json(),{jobs:[],balance:4170})
+  assert.deepEqual(await (await call('jobs')).json(),{jobs:[],balance:11370})
   assert.equal((await call('commerce/jobs')).status,404)
   const other=await seedIdentity(sqlite,'stranger')
   await assert.rejects(animationCommerce(db,other.context,'draft',crypto.randomUUID(),'{}',async () => {

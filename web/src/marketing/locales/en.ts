@@ -115,7 +115,7 @@ export const en: MarketingCopy = {
     creditsTag: 'Pay As You Go',
     creditsDesc: 'Pay once. Credits never expire. Buy again anytime.',
     creditsFeatures: [
-      '{units} credits cover about 4 minutes of animation, up to 180 seconds per video',
+      'Up to 20 × 30-sec clips or 10 × 1-min videos. Max 180 seconds per video.',
       'The 30 credits for a new script count toward its first animation',
       'Works across web studio, REST & MCP',
       'Animation credits are returned if no video is delivered',

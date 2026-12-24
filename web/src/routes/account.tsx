@@ -223,7 +223,7 @@ function Account() {
     const inviteParam = hashParams.get('invite')
     const skuParam = url.searchParams.get('sku')?.trim() ?? ''
     const result = url.searchParams.get('auth')
-    if (skuParam) setRequestedSku(skuParam)
+    if (skuParam) setRequestedSku(skuParam === 'stickman-2400' ? 'stickman-6000' : skuParam)
     if (secret) {
       setLogin(secret)
       url.hash = ''

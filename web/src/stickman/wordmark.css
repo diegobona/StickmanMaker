@@ -1,4 +1,4 @@
-:is(.sm .sm-top, .sm-watch nav) .sm-brand {
+:is(.sm .sm-top, .sm-watch nav, .sm-pricing nav) .sm-brand {
   display: inline-flex;
   align-items: center;
   gap: 9px;
@@ -7,20 +7,21 @@
   font: 750 22px/1.1 "Segoe UI", "Microsoft YaHei", sans-serif;
   letter-spacing: -.85px;
 }
+.sm .sm-top .sm-home-link {display: inline-flex; justify-self: start; text-decoration: none}
 .sm-brand img {flex: none}
 .sm-brand b {font-weight: 600; color: #69dcc3}
 @media (max-width: 1140px) {
-  :is(.sm .sm-top, .sm-watch nav) .sm-brand {font-size: 20px;gap: 7px}
+  :is(.sm .sm-top, .sm-watch nav, .sm-pricing nav) .sm-brand {font-size: 20px;gap: 7px}
   .sm-brand img {width: 39px;height: 39px}
   .sm-brand b {display: block;font-size: 13px;letter-spacing: .25px;margin-top: 1px}
 }
 @media (max-width: 530px) {
-  :is(.sm .sm-top, .sm-watch nav) .sm-brand {font-size: 17px;gap: 5px}
+  :is(.sm .sm-top, .sm-watch nav, .sm-pricing nav) .sm-brand {font-size: 17px;gap: 5px}
   .sm-brand img {width: 32px;height: 32px}
   .sm-brand b {font-size: 11px;letter-spacing: .05px}
 }
 @media (max-width: 365px) {
-  :is(.sm .sm-top, .sm-watch nav) .sm-brand {font-size: 16px;gap: 3px}
+  :is(.sm .sm-top, .sm-watch nav, .sm-pricing nav) .sm-brand {font-size: 16px;gap: 3px}
   .sm-brand img {width: 27px;height: 27px}
   .sm-brand b {font-size: 10px;letter-spacing: 0}
 }

@@ -77,7 +77,7 @@ if(server)await server.listen()
 const origin = server ? new URL(server.resolvedUrls.local[0]).origin : 'http://127.0.0.1:5251'
 const reads = {
   '/api/commerce/entitlements': { units: 900 },
-  '/api/commerce/billing': { products: [{ sku:'stickman-2400',kind:'pack',currency:'USD',amount:990,units:2400,available:false }] },
+  '/api/commerce/billing': { products: [{ sku:'stickman-6000',kind:'pack',currency:'USD',amount:990,units:6000,available:false }] },
   '/api/commerce/status': { status: 'local' },
   '/api/commerce/account': { accountId: 'lab', scopeVersion: '1' },
   '/api/stickman/balance': { voice: 'af_heart', seconds: 900, fast: true, localPlanner: false },
@@ -240,19 +240,21 @@ try {
   await page.goto(origin, { waitUntil: 'domcontentloaded' })
   const button = (name) => page.getByRole('button', { name, exact: true })
   const menu = name => page.getByRole('link',{name,exact:true})
-  await menu('首页').waitFor()
+  const homeLogo = page.locator('.sm-top a[href="#home"]:has(.sm-brand)')
+  await menu('角色库').waitFor()
+  assert.equal(await homeLogo.getAttribute('aria-label'), '首页')
   if (isolated) {
     await button('切换语言').click()
     await button('English').click()
-    await menu('Home').waitFor()
-    assert.deepEqual(await page.locator('.sm-top nav a').allTextContents(), ['Home','Characters','My work'])
+    await menu('Characters').waitFor()
+    assert.deepEqual(await page.locator('.sm-top nav a').allTextContents(), ['Characters','My work','Pricing'])
     assert.equal(await page.evaluate(() => localStorage.getItem('starter.language')), 'en')
     assert.equal(new URL(page.url()).searchParams.get('lang'),'en')
     await page.reload()
-    await menu('Home').waitFor()
+    await menu('Characters').waitFor()
     assert.equal(await page.locator('html').getAttribute('lang'), 'en')
     assert.doesNotMatch(await page.locator('.sm').innerText(), /视频时长|生成剧本|生成动画|角色库|积分/)
-    for (const width of [320,360,390,530,820,1024,1152,1280]) {
+    for (const width of [320,360,390,530,820,1024,1101,1141,1152,1251,1280]) {
       await page.setViewportSize({width,height:880})
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'English overflow at '+width)
       const mark=page.locator('.sm-top .sm-brand')
@@ -267,13 +269,20 @@ try {
     await page.getByRole('heading',{name:'My work',exact:true}).waitFor()
     await button('Completed').click()
     await button('All').click()
-    await menu('Home').click()
+    assert.equal(await homeLogo.getAttribute('aria-label'), 'Home')
+    await homeLogo.click()
+    await page.locator('.an-steps').waitFor()
     await button('Language').click()
     await button('中文').click()
   }
-  assert.equal(await menu('首页').getAttribute('aria-current'), 'page')
-  assert.deepEqual(await page.locator('.sm-top nav a').allTextContents(),['首页','角色库','我的作品'])
-  for (const name of ['角色库', '我的作品', '首页']) await menu(name).click()
+  assert.equal(await homeLogo.getAttribute('aria-current'), 'page')
+  assert.deepEqual(await page.locator('.sm-top nav a').allTextContents(),['角色库','我的作品','定价'])
+  for (const name of ['角色库', '我的作品']) {
+    await menu(name).click()
+    assert.equal(await menu(name).getAttribute('aria-current'), 'page')
+    await homeLogo.click()
+    await page.locator('.an-steps').waitFor()
+  }
   await page.locator('.sm-credits b').getByText('10,000').waitFor()
   assert.doesNotMatch(await page.locator('body').innerText(),/AI 动画|每秒.*积分|主题生成/)
   const step = page.locator('.an-steps [aria-current=step]')
@@ -287,7 +296,7 @@ try {
   await page.locator('.sm-credits').click()
   const offer=page.getByRole('dialog',{name:'购买积分'})
   await offer.getByText('本地预览，支付未开启').waitFor()
-  assert.match(await offer.innerText(),/2,400 积分/)
+  assert.match(await offer.innerText(),/6,000 积分/)
   assert.match(await offer.innerText(),/\$9\.90/)
   assert.match(await offer.innerText(),/永久有效，可重复购买/)
   assert.equal(await offer.locator('a').count(),0)
@@ -391,7 +400,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await page.setViewportSize({ width: 1280, height: 910 })
   await menu('角色库').click()
-  await menu('首页').click()
+  await homeLogo.click()
   assert.match(await step.innerText(),/生成动画/)
   await button('生成动画 · 70 积分').click()
   await page.locator('.sm-credits b').getByText('9,900').waitFor()
@@ -411,7 +420,7 @@ try {
   const update=async (fields)=>{
     await menu('角色库').click()
     reads['/api/stickman/animation/jobs'].jobs=[older,{...job,...fields}]
-    await menu('首页').click()
+    await homeLogo.click()
   }
   await update({})
   await page.getByText(/已用.*预计还需/).waitFor()
@@ -506,7 +515,7 @@ try {
   await page.reload()
   await page.locator('.sm-credits').click()
   const pay=offer.getByRole('link',{name:'前往结账 · $9.90'})
-  assert.equal(await pay.getAttribute('href'),'/account?sku=stickman-2400&lang=zh')
+  assert.equal(await pay.getAttribute('href'),'/account?sku=stickman-6000&lang=zh')
   await page.keyboard.press('Escape')
   product.units=100
   await page.locator('.sm-credits').click()

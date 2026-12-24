@@ -23,6 +23,59 @@ for(let i=0;i<expected.length;i+=4)await Promise.all(expected.slice(i,i+4).map(a
   assert.match(t,/<meta name="description" content="[^"]+"/)
   assert.match(t,/name="robots" content="index, follow"/)
   assert.doesNotMatch(t,/Your Product Name|Customizable Legal Template|\[Effective Date\]/)
+  if(p === '/' || p === '/zh'){
+    if(p==='/') assert.match(t, /<h1>AI Stickman Animation Maker<\/h1>\s*<p>What story do you want to tell\? Share your idea and AI will write a script for your animation\.<\/p>/)
+    assert.ok(t.includes('class="sm-price-link" href="'+(p==='/'?'':p)+'/pricing"'),p+' pricing menu')
+  }
+  if(p==='/'){
+    const description='Stickman Animation Maker turns your idea into an AI stick figure animation: edit the script, choose characters, generate a narrated video. 300 free credits.'
+    assert.ok(description.length <= 160, 'English homepage description exceeds 160 characters')
+    for(const key of ['description','og:description','twitter:description']){
+      assert.ok(t.includes('"'+key+'" content="'+description+'"'),key+' must match the English homepage copy')
+    }
+    const intro=t.match(/<p class="guide-intro">([^<]+)<\/p>/)?.[1] || ''
+    const guide=t.split('class="sm-guide">')[1]?.split('<footer>')[0] || ''
+    const count=s=>s.trim().split(/\s+/).length
+    const paragraphs=s=>Array.from(s.matchAll(/<p>(.*?)<\/p>/gs),m=>m[1]).join(' ')
+    const body=(intro+' '+paragraphs(guide)).toLowerCase()
+    const total=count(body)
+    for(const phrase of ['how to make a stickman animation','ai stickman animation maker','stickman animation maker free','to make a stickman animation']){
+      const occurrences=body.split(phrase).length-1
+      assert.ok(occurrences>=2,phrase+' missing from paragraph copy')
+      console.log(phrase,occurrences)
+    }
+    assert.ok(guide.includes('<h2>How to make a stickman animation</h2>'))
+    const steps=Array.from(guide.matchAll(/<li>(.*?)<\/li>/gs),m=>count(paragraphs(m[1])))
+    assert.ok(intro.startsWith('Stickman Animation Maker turns a one-line idea into a narrated stick figure animation'))
+    assert.ok(count(intro)>=60 && count(intro)<=80)
+    assert.ok(steps.length===3 && steps.every(n=>n>=85 && n<=115))
+    assert.ok(total>=1200, 'English guide paragraph words: '+total)
+    assert.ok(guide.includes('<summary>Is there a stickman animation maker app?</summary>'))
+    for(const phrase of ['stickman maker','stick figure animation maker','YouTube and TikTok','other narration languages','9:16','16:9','1:1']) assert.ok(guide.includes(phrase),phrase)
+    console.log('English paragraphs:',total,'intro:',count(intro),'steps:',steps)
+  }
+  if(p.endsWith('/pricing')){
+    const zh=p.startsWith('/zh')
+    assert.ok(t.includes('<h1>'+(zh?'定价':'Pricing')+'</h1>'))
+    assert.equal((t.match(/<article /g)||[]).length,1)
+    const pricingText = t.replaceAll('<!-- -->', '').replace(/<[^>]+>/g, '')
+    assert.ok(pricingText.includes(zh ? '比竞争对手 约省 48%' : 'Save ~48% vs competitors'))
+    assert.ok( t.includes('$18.99') && t.includes('$0.99') && !t.includes('2,400'))
+    assert.ok(t.includes('$9.90') && t.includes('6,000') && t.includes('300'))
+    assert.ok(t.includes('/account?sku=stickman-6000&amp;lang='+(zh?'zh':'en')))
+    assert.ok(t.includes('href="'+(zh?'/zh':'')+'/refund"'))
+  }
+  const faqPages=Array.from(t.matchAll(/<script[^>]+type="application\/ld\+json"[^>]*>(.*?)<\/script>/gs),
+    m=>JSON.parse(m[1])).flatMap(ld=>ld['@graph']??[ld]).filter(ld=>ld['@type']==='FAQPage')
+  if(p==='/'||p==='/zh'){
+    const guide=t.split('class="sm-guide">')[1].split('<footer>')[0]
+    const visible=Array.from(guide.matchAll(/<details><summary>(.*?)<\/summary><p>(.*?)<\/p><\/details>/gs),
+      ([,name,text])=>({'@type':'Question',name,acceptedAnswer:{'@type':'Answer',text}}))
+    assert.equal(visible.length,p==='/'?12:5)
+    if(p==='/') assert.equal(visible[0].name,'Is this stickman animation maker free to use online?')
+    assert.deepEqual(faqPages,[{'@context':'https://schema.org','@type':'FAQPage',inLanguage:p==='/'?'en':'zh',mainEntity:visible}])
+    console.log(p,'FAQPage answers checked:',visible.length)
+  }else assert.equal(faqPages.length,0,p)
   if(p.includes('/examples/')||p==='/'||p==='/zh'){
     const ld=JSON.parse(t.match(/<script[^>]+type="application\/ld\+json"[^>]*>(.*?)<\/script>/s)[1])
     if (p.includes('/examples/')){
@@ -33,7 +86,15 @@ for(let i=0;i<expected.length;i+=4)await Promise.all(expected.slice(i,i+4).map(a
       assert.equal(ld['@graph'][0]['@type'],'WebSite')
       assert.ok(ld['@graph'].every(item=>item.name===brand))
       assert.ok(t.includes('og:image" content="'+site+'/brand/share.png?v=2"'))
-      assert.equal((t.match(/class="film-name"/g)||[]).length,4)
+      assert.equal((t.match(/class="film-name"/g)||[]).length,films.length)
+      const lang=p==='/'?'en':'zh'
+      for(const film of films){
+        const img=t.match(/<img [^>]*>/g)?.find(tag=>tag.includes('/inspiration/'+film.id+'.webp'))
+        assert.ok(img?.includes('width="'+film.cover.width+'"') && img.includes('height="'+film.cover.height+'"'),film.slug)
+        assert.ok(img.includes('alt="'+(lang==='en'?'Stickman animation example: ':'火柴人动画示例：')+film[lang]+'"'))
+        const link=t.split('href="'+(lang==='zh'?'/zh':'')+'/examples/'+film.slug+'"')[1]?.split('</a>')[0]
+        assert.ok(link?.includes(film[lang]) && link.includes(film.linkLabel[lang]),film.slug+' anchor')
+      }
     }
   }
 }))
