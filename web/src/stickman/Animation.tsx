@@ -1,4 +1,5 @@
-import { Inspiration, type Film } from './Inspiration.tsx'
+import { Inspiration } from './Inspiration.tsx'
+import { films, type Film } from './films'
 import { drawExamples, type Example } from './examples.ts'
 import { useStudioLocale } from './studioLocale'
 import { defaultSeconds, pointsPerSecond, welcomePoints } from './creditPack.ts'
@@ -218,7 +219,8 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const lib = useLibrary()
   const allowScriptInput = false
   const [topic, setTopic] = useState(true)
-  const [examples, setExamples] = useState(() => drawExamples())
+  const [examples, setExamples] = useState<Example[]>([])
+  useEffect(() => { setExamples(drawExamples()) }, [])
   const [input, setIdea] = useState<string | Example>('')
   const idea = typeof input === 'string' ? input : input.prompt[lang]
   const ideaInput = useRef<HTMLTextAreaElement>(null)
@@ -247,6 +249,14 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       input.scrollTop = 0
     })
   }
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    const film = films.find(item => item.slug === url.searchParams.get('example'))
+    if (!film || works) return
+    url.searchParams.delete('example')
+    history.replaceState(history.state, '', url)
+    fillExample(film)
+  }, [])
   const [script, write] = useState('')
   const [bg, background] = useState('')
   const [map, cast] = useState<StoryRoles>({ groups: [], hits: [] })

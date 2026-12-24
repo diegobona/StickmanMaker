@@ -21,7 +21,7 @@ strong{font-size:13px;color:#235699;display:block}p{margin:3px 0 12px}button spa
 </style>
 <main>
 <aside><video controls playsinline preload="metadata" src="film.mp4" poster="frame-0.png"></video><div><a href="film.mp4" download>下载成片</a>　<a href="captions.srt" download>字幕</a>　<a href="metrics.csv" download>耗时与费用</a></div></aside>
-<section><small>STICKMAN STUDIO　/　中文科普 · 首次成片</small><h1>${encodeText(brief)}</h1>
+<section><small>Stickman Animation Maker　/　中文科普 · 首次成片</small><h1>${encodeText(brief)}</h1>
 <dl><div><dt>成片</dt><dd><b>${stamp(seconds)}</b> · ${metrics.length} 镜</dd></div>
 <div><dt>总耗时含排错</dt><dd><b>${stamp(timing.elapsed)}</b></dd></div>
 <div><dt>模型费估算</dt><dd><b>¥${costs.estimated.toFixed(3)}</b></dd></div></dl>

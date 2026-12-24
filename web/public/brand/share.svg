@@ -1,0 +1,16 @@
+<svg width="1200" height="630" xmlns="http://www.w3.org/2000/svg">
+<defs><radialGradient id="sky" cx="83%" cy="40%" r="74%"><stop stop-color="#1e494a"/><stop offset="1" stop-color="#0c171e"/></radialGradient></defs>
+<rect width="1200" height="630" fill="url(#sky)"/>
+<g fill="none" stroke="#57c4ad" stroke-width="3" opacity=".36" stroke-dasharray="10 15"><path d="M-40 588Q562 572 655 510C886 349 542 260 689 434S1175 326 1250 280"/></g>
+<g fill="#f3fffc" font-family="Segoe UI,Arial,sans-serif" font-weight="bold">
+<text x="80" y="115" font-size="42" letter-spacing="-1">Stickman <tspan font-weight="600" fill="#65e4c7">Animation Maker</tspan></text>
+<text x="74" y="286" font-size="102" letter-spacing="-4">From idea</text>
+<text x="74" y="399" font-size="102" letter-spacing="-4" fill="#65e4c7">to animation.</text>
+<text x="80" y="495" font-size="34" font-weight="normal" fill="#c0d7dd">Write a prompt. Make a video with AI.</text></g>
+<g transform="translate(730 113) scale(6.5)"><g fill="none" stroke="#65e4c7" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M6 50Q18 54 31 31L48 40L39 57M31 31L24 32L13 40M31 31Q43 32 51 21"/>
+</g>
+<path fill="#46afac" d="M31 29C15 31 18 16 1 21L6 24L2 28Q9 25 16 30T31 29"/>
+<circle fill="#effffc" cx="33" cy="15" r="13"/>
+<g transform="rotate(-16 33 15)" stroke="#0c1b23" stroke-linecap="round" fill="none"><path stroke-width="2.9" d="M31 11V14M41 11V14"/><path stroke-width="2.1" d="M32 19Q36 23 40 19"/></g>
+<path fill="#ffcc74" d="M53 2Q54 8 61 10Q54 11 53 18Q52 11 45 10Q52 8 53 2"/></g></svg>

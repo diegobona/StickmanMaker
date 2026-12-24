@@ -505,7 +505,6 @@ body:has(main.sm) { margin: 0 }
   clip-path: inset(0 -100vmax);
 }
 .sm-top > * { position: relative }
-.sm .sm-brand { display: flex; align-items: center; gap: 10px; letter-spacing: -.6px; white-space: nowrap }
 .sm-top nav, .sm-credits {
   display: flex;
   align-items: center;
@@ -593,8 +592,6 @@ body:has(main.sm) { margin: 0 }
   .sm .sm-top { grid-template-columns: 1fr auto; padding-block: 14px 10px; margin-bottom: 20px }
   .sm-top nav { grid-area: 2 / 1 / 3 / -1; justify-content: center; gap: 4px }
   .sm .sm-top nav a { padding: 7px 12px; font-size: 15px }
-  .sm .sm-brand { font-size: 17px; gap: 6px }
-  .sm-brand svg { width: 28px; height: 28px }
   .sm-credits { gap: 4px; padding: 4px 8px }
   .sm-account { gap: 8px }
   .sm-profile summary { width: 34px; height: 34px }
@@ -606,7 +603,6 @@ body:has(main.sm) { margin: 0 }
   .sm .sm-create .an-steps { margin-bottom: 22px }
 }
 @media (max-width: 360px) {
-  .sm .sm-brand { font-size: 15px }
   .sm .sm-top { column-gap: 4px }
   .sm .sm-top nav a { padding-inline: 9px }
   .sm .sm-create .an-steps li { gap: 5px }

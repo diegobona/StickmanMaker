@@ -4,12 +4,29 @@
   "testProtection": false,
   "publicAgentGuide": false,
   "seo": {
-    "siteName": "Stickman Studio",
-    "title": "Stickman Studio",
+    "siteName": "Stickman Animation Maker",
+    "title": "Stickman Animation Maker",
     "description": "用 AI 将创意或剧本制作成火柴人动画，自定义角色形象、画面风格和视频时长。",
     "siteUrl": "https://stickman-animation-maker.com",
-    "ogImage": "/sample/poster.jpg",
-    "twitterCard": "summary_large_image"
+    "ogImage": "/brand/share.png?v=2",
+    "twitterCard": "summary_large_image",
+    "localePaths": {
+      "/": [
+        "zh"
+      ],
+      "/pricing": [
+        "zh"
+      ],
+      "/privacy": [
+        "zh"
+      ],
+      "/terms": [
+        "zh"
+      ],
+      "/refund": [
+        "zh"
+      ]
+    }
   },
   "analytics": {
     "enabled": false,

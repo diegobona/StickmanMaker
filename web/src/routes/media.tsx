@@ -19,6 +19,7 @@ export const Route = createFileRoute('/media')({
     canonicalPath: '/media',
     ogImage: siteSeo.ogImage,
     twitterCard: siteSeo.twitterCard,
+    noindex: true,
     robots: { officialDemo, testProtection },
   }),
   component: LiveMedia,

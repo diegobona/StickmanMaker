@@ -1,3 +1,4 @@
+import { Wordmark } from './Wordmark'
 import { LanguageSwitch, useStudioLocale } from './studioLocale'
 import { matchesPack, pack, packLink, packPrice, pointsPerSecond, newScriptPoints } from './creditPack.ts'
 import { Icon } from './StudioArt.tsx'
@@ -591,16 +592,7 @@ export function Creator() {
   return (
     <main lang={lang} className="sm">
       <header className="sm-top">
-        <strong className="sm-brand">
-          <svg viewBox="0 0 32 32" width="39" height="39" aria-hidden="true">
-            <rect width="32" height="32" rx="9" fill="var(--a7s-seal)" />
-            <g fill="none" stroke="var(--a7s-on-ink)" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="19" cy="7" r="2" fill="var(--a7s-on-ink)" />
-              <path d="m8 15 5-4 5 1-4 7 6 2 1 6m-7-8-3 5-6 1m12-13 4 4 5-4" />
-            </g>
-          </svg>
-          Stickman Studio
-        </strong>
+        <Wordmark />
         {!scope && <div className="sm-account sm-guest">
           <button type="button" className="sm-sign-in" onClick={openLogin} disabled={status === 'loading'}>{signInLabel}</button>
           <LanguageSwitch />
@@ -667,7 +659,7 @@ export function Creator() {
       {error && !signingIn && <p role="alert">{ui(error)}</p>}
       {!animationReady ? (
         <section className="sm-login">
-          <h1>{ui('已登录 Stickman Studio')}</h1>
+          <h1>{ui('已登录 Stickman Animation Maker')}</h1>
           <p role="status">{ui('动画制作暂未开放。')}</p>
           <a href={'/pricing?lang=' + lang}>{ui('查看积分包')}</a>
         </section>

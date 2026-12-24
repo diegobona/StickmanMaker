@@ -35,7 +35,7 @@ export const english: Readonly<Record<string, string>> = {
   "正在连接…": "Connecting…",
   "使用 Google 登录": "Sign in with Google",
   "登录暂不可用，请稍后重试。": "Sign-in is temporarily unavailable. Try again later.",
-  "已登录 Stickman Studio": "Signed in to Stickman Studio",
+  "已登录 Stickman Animation Maker": "Signed in to Stickman Animation Maker",
   "秒": "sec",
   "秒视频": "sec video",
   "预计生成进度": "Estimated progress",

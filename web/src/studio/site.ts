@@ -12,3 +12,5 @@ export const testProtection = typeof __TEST_PROTECTION__ !== 'undefined' && __TE
 
 declare const __SITE_SEO__: SiteSeoConfig | undefined
 export const siteSeo: SiteSeoConfig = typeof __SITE_SEO__ !== 'undefined' && __SITE_SEO__ ? __SITE_SEO__ : {}
+
+export const brandName = siteSeo.siteName || 'Stickman Animation Maker'

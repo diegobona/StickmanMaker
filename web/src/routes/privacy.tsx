@@ -8,7 +8,7 @@ export const Route = createFileRoute('/privacy')({
   head: ({ match }) => routeHead({
     match,
     title: `Privacy Policy · ${siteSeo.siteName || 'Launch Studio'}`,
-    description: 'Privacy Policy and data handling practices.',
+    description: getLegalDocument('en', 'privacy').subtitle,
     siteName: siteSeo.siteName,
     siteUrl: siteSeo.siteUrl,
     canonicalPath: '/privacy',

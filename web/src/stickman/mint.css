@@ -1,5 +1,5 @@
 @import "../studio-theme.css";
-/* Stickman Studio · 深海薄荷 */
+/* Stickman Animation Maker · 深海薄荷 */
 html:has(main.sm), body:has(main.sm) {
   background: var(--a7s-paper);
   color: var(--a7s-ink);
@@ -29,7 +29,6 @@ main.sm {
 .sm :is(h1,h2) {color:var(--ink);font-family:inherit}
 .sm .sm-top {min-height:84px;margin-bottom:0}
 .sm .sm-top::before {background:#121b20;box-shadow:0 0 0 100vmax #121b20;border-bottom:1px solid var(--line)}
-.sm .sm-brand {font-size:23px;gap:12px}
 .sm .sm-top nav {gap:26px}
 .sm .sm-top nav a {display:flex;align-items:center;gap:9px;padding:10px 11px;font-weight:500;color:var(--muted)}
 .sm .sm-top nav a[aria-current] {color:var(--accent);background:transparent;font-weight:600}
@@ -76,7 +75,7 @@ main.sm {
   .sm[lang=en] .an-steps {gap:6px}
 }
 @media(max-width:390px){
-  .sm .sm-top .sm-brand svg {display:none}
+
 }
 .sm-account>svg {color:var(--muted);margin-left:-12px;pointer-events:none}
 .sm .sm-profile summary {color:var(--accent);background:var(--soft);box-shadow:0 0 0 2px var(--edge)}
@@ -199,7 +198,6 @@ main.sm {
 @media(max-width:1030px){
   main.sm {padding-inline:24px}
   .sm .sm-top nav {gap:8px}
-  .sm .sm-brand {font-size:20px}
   .an-text,.an-config {padding:24px}
   .sm .an-plane {width:36%}
   .sm .an-create .an-length-options {gap:6px}
@@ -220,7 +218,6 @@ main.sm {
 @media(max-width:660px){
   main.sm {padding-inline:14px}
   .sm .sm-top {gap:10px;min-height:66px}
-  .sm .sm-brand {font-size:17px;gap:6px}
   .sm .sm-account {gap:10px}
   .sm-account>svg {display:none}
   .sm .sm-credits {padding:3px 8px;gap:4px}
@@ -250,7 +247,6 @@ main.sm {
   .sm .an-form>small,.sm .an-form>p {margin-inline:14px}
 }
 @media(max-width:365px){
-  .sm .sm-brand {font-size:15px}
   .sm .sm-account {gap:6px}
   .sm .sm-top nav a {font-size:13px}
   .sm .an-intro h1 {font-size:18px}
@@ -367,10 +363,11 @@ main.sm {
 .sm .film-row article:first-child img {aspect-ratio:16/9}
 .sm .film-cover span,.sm .film-cover time {position:absolute;background:#081317d9;color:white;border-radius:7px;font-size:12px;padding:2px 7px}
 .sm .film-cover span {left:8px;top:8px}
-.sm .film-cover time {right:8px;bottom:38px}
-.sm .film-cover svg {position:absolute;width:40px;left:50%;top:calc(50% - 15px);transform:translate(-50%,-50%)}
+.sm .film-cover time {right:8px;bottom:8px}
+.sm .film-cover svg {position:absolute;width:40px;left:50%;top:50%;transform:translate(-50%,-50%)}
 .sm .film-cover:hover img {outline:2px solid var(--accent)}
-.sm .film-cover strong {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-top:10px}
+.sm .inspire a.film-name {background:none;padding:0;border:0;max-width:100%;color:var(--ink);font-weight:600;font-size:14px;line-height:20px;margin-top:10px;text-decoration:none}
+.sm .inspire a.film-name:hover {color:var(--accent);text-decoration:underline}
 .sm .inspire .film-use {font-size:14px;color:var(--accent);padding:6px 0}
 .sm .inspire .film-use:hover {text-decoration:underline}
 .sm .inspire dialog {width:min(680px,94vw);padding:20px;max-height:92dvh;border-radius:18px;box-sizing:border-box}
@@ -386,3 +383,20 @@ main.sm {
   .sm .film-cover span {font-size:11px;left:4px;top:5px;padding:1px 4px}
   .sm .inspire .film-use {font-size:12px}
 }
+
+.sm .sm-guide {margin-top:48px}
+.sm .sm-guide ol {display:grid;grid-template-columns:repeat(3,1fr);gap:24px;padding:0;margin:0 0 48px;list-style:none}
+.sm .sm-guide li {padding:18px 0 0;border-top:1px solid var(--edge)}
+.sm .sm-guide small {font-size:15px;font-weight:700;color:var(--accent)}
+.sm .sm-guide h3 {font-size:18px;margin:8px 0}
+.sm .sm-guide p {color:var(--muted);font-size:15px;margin:0;line-height:1.7}
+.sm .sm-guide details {border-top:1px solid var(--line)}
+.sm .sm-guide summary {display:flex;justify-content:space-between;gap:15px;cursor:pointer;padding:17px 0;font-weight:600;list-style:none}
+.sm .sm-guide summary::after {content:'+';color:var(--accent)}
+.sm .sm-guide details[open] summary::after {content:'−'}
+.sm .sm-guide details p {margin:0 0 20px;max-width:70ch}
+.sm .sm-guide footer {display:flex;align-items:center;gap:16px;flex-wrap:wrap;border-top:1px solid var(--line);padding:26px 0 0;margin-top:38px;font-size:14px;color:var(--muted)}
+.sm .sm-guide footer span {margin-right:auto}
+.sm .inspire .sm-guide footer a {background:none;border:0;padding:4px 0;color:inherit;text-decoration:none}
+.sm .inspire .sm-guide footer a:hover {color:var(--accent)}
+@media(max-width:640px){.sm .sm-guide ol{grid-template-columns:1fr}.sm .sm-guide footer span{width:100%}.sm .inspire .film-name{font-size:13px;line-height:1.35}}

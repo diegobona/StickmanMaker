@@ -252,9 +252,12 @@ try {
     await menu('Home').waitFor()
     assert.equal(await page.locator('html').getAttribute('lang'), 'en')
     assert.doesNotMatch(await page.locator('.sm').innerText(), /视频时长|生成剧本|生成动画|角色库|积分/)
-    for (const width of [360,390,820,1280]) {
+    for (const width of [320,360,390,530,820,1024,1152,1280]) {
       await page.setViewportSize({width,height:880})
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'English overflow at '+width)
+      const mark=page.locator('.sm-top .sm-brand')
+      assert.equal((await mark.innerText()).replace(/\s+/g,' ').trim(),'Stickman Animation Maker')
+      assert.ok(await mark.evaluate(el=>el.getBoundingClientRect().right <= document.querySelector('.sm-account').getBoundingClientRect().left),'Account overlaps brand at '+width)
     }
     await menu('Characters').click()
     await page.getByRole('heading',{name:'Characters',exact:true}).waitFor()

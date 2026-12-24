@@ -1,4 +1,5 @@
 import { languageNames, type Locale } from './i18n'
+import { films } from './stickman/films'
 import { siteSeo } from './studio/site'
 
 // Only static public pages with localized copy can opt in. A translated header
@@ -14,6 +15,8 @@ for (const path of pages) {
   const others = locales.filter(code => code !== 'en' && list.includes(code))
   if (others.length) byPath.set(path, ['en', ...others])
 }
+
+for (const film of films) byPath.set('/examples/' + film.slug, ['en','zh'])
 
 export function pageLocales(path: string) {
   return byPath.get(path)
@@ -37,7 +40,7 @@ function page(url: URL) {
 
 function queryLocale(url: URL) {
   const code = url.searchParams.get('lang')?.trim().toLowerCase().split('-')[0]
-  return code && Object.hasOwn(languageNames, code) ? code as Locale : undefined
+  return code === 'zh' || code === 'en' ? code : undefined
 }
 
 // Explicit paths (including the English default) win over Accept-Language and storage.

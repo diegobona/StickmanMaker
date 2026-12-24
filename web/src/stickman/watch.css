@@ -1,0 +1,15 @@
+@import "../studio-theme.css";
+body:has(.sm-watch){background:#0f171a;color:#e2eeee}
+.sm-watch{max-width:1120px;margin:auto;padding:24px;font:16px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}
+.sm-watch nav,.sm-watch nav a{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sm-watch a{color:#68ddc4;text-decoration:none;font-weight:600}
+.sm-watch nav a:first-child{color:#e2eeee;font-size:21px}
+.sm-watch article{margin:44px auto;display:grid;grid-template-columns:1.5fr 1fr;align-items:center;gap:40px}
+.sm-watch video{display:block;width:100%;max-height:76vh;object-fit:contain;border-radius:18px;background:#090f12}
+.sm-watch h1{font-size:clamp(30px,4vw,44px);letter-spacing:-.03em;line-height:1.14;margin:12px 0}
+.sm-watch h2{font-size:18px;margin:32px 0 8px}
+.sm-watch p,.sm-watch blockquote{color:#bdced4}
+.sm-watch small{color:#68ddc4}
+.sm-watch blockquote{margin:0 0 22px;border-left:3px solid #68ddc4;padding-left:14px}
+.sm-watch .watch-cta{display:inline-block;padding:10px 20px;border-radius:12px;background:#68ddc4;color:#0e2928}
+@media(max-width:800px){.sm-watch article{grid-template-columns:100%;gap:24px;margin:25px auto}.sm-watch video{max-height:58dvh}}

@@ -1,4 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { siteSeo } from '../studio/site'
+import { publicLocale, publicHref } from '../locale-paths'
 import { english } from './studioEnglish'
 import type { Profile } from './identities'
 
@@ -12,15 +14,20 @@ const supported = (value: string | null) => {
 }
 
 export const titles = {
-  en: 'Stickman Studio · AI Stick Figure Animation Maker',
-  zh: 'Stickman Studio · AI 火柴人动画制作',
+  en: 'Stickman Animation Maker – Create AI Stick Figure Videos',
+  zh: 'AI 火柴人动画制作工具 - Stickman Animation Maker',
+}
+
+export const descriptions = {
+  en:'Turn your idea into a stick figure animation with AI. Edit the script, choose characters and generate a narrated video. Get 300 credits on your first sign-in.',
+  zh:'输入创意，用 AI 制作火柴人动画。编辑剧本、选择角色与画风，生成多语言配音视频。首次登录赠送 300 积分。',
 }
 
 export function StudioLanguage({ children, initial }: { children: ReactNode; initial: string }) {
   const [lang, setLang] = useState<Language>(() => supported(initial) ?? 'en')
   useEffect(() => {
     function restore() {
-      const requested = supported(new URL(location.href).searchParams.get('lang'))
+      const requested = supported(publicLocale(new URL(location.href)) ?? null) ?? supported(new URL(location.href).searchParams.get('lang'))
       try {
         if (requested) localStorage.setItem('starter.language', requested)
         const preference = requested ?? supported(localStorage.getItem('starter.language'))
@@ -34,11 +41,20 @@ export function StudioLanguage({ children, initial }: { children: ReactNode; ini
   useEffect(() => {
     document.documentElement.lang = lang
     document.title = titles[lang]
+    const canonical = new URL(publicHref('/',lang), siteSeo.siteUrl || location.origin).href
+    for (const [key,value] of Object.entries({
+      'og:title': titles[lang], 'twitter:title': titles[lang], 'og:url': canonical,
+      description: descriptions[lang], 'og:description': descriptions[lang], 'twitter:description': descriptions[lang],
+    })) document.querySelector('meta[name="'+key+'"],meta[property="'+key+'"]')?.setAttribute('content',value)
+    document.querySelector('link[rel="canonical"]')?.setAttribute('href',canonical)
   }, [lang])
   function choose(next: Language) {
     setLang(next)
     const url = new URL(location.href)
-    url.searchParams.set('lang', next)
+    if (publicLocale(url)) {
+      url.pathname = publicHref('/', next)
+      url.searchParams.delete('lang')
+    } else url.searchParams.set('lang', next)
     history.replaceState(history.state, '', url)
     try { localStorage.setItem('starter.language', next) } catch { /* Storage is optional. */ }
   }

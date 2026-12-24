@@ -1,322 +1,83 @@
 import type { Locale } from '../i18n'
 
 export type LegalDocumentKind = 'privacy' | 'terms' | 'refund'
-
-export interface LegalSection {
-  heading: string
-  paragraphs: string[]
+export const support = 'zw83716@gmail.com'
+export const legalUi = {
+  en: {home:'Back to home',privacy:'Privacy Policy',terms:'Terms of Service',refund:'Refund Policy',
+    operator:'ColdStone Technology Co., Ltd.',effective:'Effective December 24, 2026',contact:'Contact'},
+  zh: {home:'返回首页',privacy:'隐私政策',terms:'服务条款',refund:'退款政策',
+    operator:'ColdStone科技有限公司',effective:'2026 年 12 月 24 日生效',contact:'联系我们'},
 }
 
-export interface LegalDocumentCopy {
-  title: string
-  subtitle: string
-  templateNotice: string
-  effectiveLabel: string
-  sections: LegalSection[]
-}
+type Document = { subtitle:string; sections:[string,string][] }
 
-export interface LegalUiCopy {
-  home: string
-  privacy: string
-  terms: string
-  refund: string
-  badge: string
-  footerHint: string
-}
-
-export const legalUi: Record<Locale, LegalUiCopy> = {
-  en: {
-    home: 'Back to home',
-    privacy: 'Privacy Policy',
-    terms: 'Terms of Service',
-    refund: 'Refund Policy',
-    badge: 'Customizable Legal Template',
-    footerHint: 'Replace bracketed placeholders before production launch.',
-  },
-  zh: {
-    home: '返回首页',
-    privacy: '隐私政策',
-    terms: '服务条款',
-    refund: '退款政策',
-    badge: '可自定义法律页模板',
-    footerHint: '正式上线前，请将方括号内的占位信息替换为你的实际主体与联系方式。',
-  },
-  ja: {
-    home: 'ホームに戻る',
-    privacy: 'プライバシーポリシー',
-    terms: '利用規約',
-    refund: '返金ポリシー',
-    badge: 'カスタマイズ可能な法務テンプレート',
-    footerHint: '公開前に括弧内のプレースホルダーを自社情報へ置き換えてください。',
-  },
-  ko: {
-    home: '홈으로 돌아가기',
-    privacy: '개인정보 처리방침',
-    terms: '서비스 이용약관',
-    refund: '환불 정책',
-    badge: '사용자 지정 법률 템플릿',
-    footerHint: '정식 출시 전에 대괄호로 표시된 자리표시자를 실제 정보로 교체하세요.',
-  },
-  de: {
-    home: 'Zur Startseite',
-    privacy: 'Datenschutzerklärung',
-    terms: 'Nutzungsbedingungen',
-    refund: 'Rückerstattungsrichtlinie',
-    badge: 'Anpassbare Rechtsvorlage',
-    footerHint: 'Ersetze vor dem Livegang alle Platzhalter in eckigen Klammern.',
-  },
-  fr: {
-    home: 'Retour à l’accueil',
-    privacy: 'Politique de confidentialité',
-    terms: 'Conditions d’utilisation',
-    refund: 'Politique de remboursement',
-    badge: 'Modèle juridique personnalisable',
-    footerHint: 'Remplacez tous les champs entre crochets avant la mise en production.',
-  },
-  es: {
-    home: 'Volver al inicio',
-    privacy: 'Política de privacidad',
-    terms: 'Términos del servicio',
-    refund: 'Política de reembolsos',
-    badge: 'Plantilla legal personalizable',
-    footerHint: 'Sustituye los marcadores entre corchetes antes del lanzamiento.',
-  },
-  pt: {
-    home: 'Voltar ao início',
-    privacy: 'Política de Privacidade',
-    terms: 'Termos de Serviço',
-    refund: 'Política de Reembolso',
-    badge: 'Modelo jurídico personalizável',
-    footerHint: 'Substitua os espaços reservados entre colchetes antes do lançamento.',
-  },
-}
-
-const englishDocs: Record<LegalDocumentKind, LegalDocumentCopy> = {
+const en: Record<LegalDocumentKind,Document> = {
   privacy: {
-    title: 'Privacy Policy',
-    subtitle: 'How [Your Product Name] collects, uses, and protects personal data.',
-    templateNotice:
-      'Placeholder template: review with qualified legal counsel and replace [Your Legal Entity], [Your Product Name], [Effective Date], and [support@your-domain.com] before going live.',
-    effectiveLabel: 'Effective Date: [Effective Date]',
-    sections: [
-      {
-        heading: '1. Information We Collect',
-        paragraphs: [
-          '[Your Legal Entity] ("we", "us") collects only the minimum information required to operate [Your Product Name], such as account contact details, billing identifiers processed through our payment partners, and user-submitted inputs required to deliver the requested output.',
-          'Optional product analytics remain disabled unless explicitly configured by the site owner. We do not sell personal data.',
-        ],
-      },
-      {
-        heading: '2. How We Use Information',
-        paragraphs: [
-          'We process data strictly to provide and secure [Your Product Name], prevent abuse and unauthorized access, handle customer support inquiries, and meet legal or accounting obligations.',
-        ],
-      },
-      {
-        heading: '3. Data Retention & Third-Party Processors',
-        paragraphs: [
-          'Generated outputs and account records are retained only for the period described in your workspace settings or as required by applicable law. List your active infrastructure, AI model, email, and payment sub-processors here.',
-        ],
-      },
-      {
-        heading: '4. Your Rights & Contact',
-        paragraphs: [
-          'Depending on your jurisdiction, you may request access, correction, export, or deletion of your personal data by emailing [support@your-domain.com].',
-        ],
-      },
+    subtitle:'How Stickman Animation Maker handles your account, creative work and payment information.',
+    sections:[
+      ['Who handles your information','ColdStone Technology Co., Ltd. operates Stickman Animation Maker. We use Google sign-in information, including your account identifier, email, name and profile image, to authenticate you and associate your projects and credits with your account.'],
+      ['Creating videos','We process your prompts, scripts, character references, settings and generated files to create and display your work. Relevant material is sent to providers for writing, image generation, animation and speech. Only upload material you are entitled to share. Avoid including sensitive personal information.'],
+      ['Payments and operations','Stripe processes payments. We use transaction identifiers, purchase and refund status, credit history and support correspondence to fulfill orders and resolve issues. Cloudflare provides hosting, computing and storage. Network and error logs help us diagnose problems and protect accounts from abuse. Providers may process data outside your country.'],
+      ['Browser storage','Session cookies keep you signed in. Browser storage remembers preferences such as language and helps restore work in progress. Clearing it may remove local preferences or interrupt your session.'],
+      ['Purpose and retention','We use data to provide the service you request, meet legal obligations and protect the service against abuse. We keep work and account records as needed to provide access and support. We may retain transaction and security records longer for accounting, legal requirements and disputes.'],
+      ['Your choices','Email us to request access, correction, export or deletion, or to raise a concern about processing. We may ask you to verify your account. Where applicable, you may object to processing, request restrictions or complain to your local data protection authority.'],
     ],
   },
   terms: {
-    title: 'Terms of Service',
-    subtitle: 'Conditions governing your access to and use of [Your Product Name].',
-    templateNotice:
-      'Placeholder template: update [Your Legal Entity], [Your Governing Jurisdiction], [Effective Date], and [support@your-domain.com] to match your business terms.',
-    effectiveLabel: 'Effective Date: [Effective Date]',
-    sections: [
-      {
-        heading: '1. Acceptance of Terms',
-        paragraphs: [
-          'By accessing or using [Your Product Name], operated by [Your Legal Entity], you agree to these Terms of Service and our Privacy Policy.',
-        ],
-      },
-      {
-        heading: '2. Accounts & Acceptable Use',
-        paragraphs: [
-          'You are responsible for keeping your credentials secure and ensuring that content you submit complies with applicable law and third-party intellectual property rights. Automated abuse, scraping beyond published rate limits, or attempts to bypass security controls are prohibited.',
-        ],
-      },
-      {
-        heading: '3. Billing, Credits & Subscriptions',
-        paragraphs: [
-          'Paid plans, credit packs, or one-time licenses are billed according to the pricing displayed at checkout. Taxes may apply based on your billing address. See our Refund Policy for cancellation and refund eligibility.',
-        ],
-      },
-      {
-        heading: '4. Disclaimers & Liability',
-        paragraphs: [
-          '[Your Product Name] is provided on an "as is" and "as available" basis to the maximum extent permitted under [Your Governing Jurisdiction] law. Contact [support@your-domain.com] for questions about these terms.',
-        ],
-      },
+    subtitle:'Using the animation maker, purchasing credits and working with AI-generated content.',
+    sections:[
+      ['Using Stickman Animation Maker','ColdStone Technology Co., Ltd. provides this service. By using it you agree to these terms. Keep your account secure. Do not circumvent credit limits, disrupt the service or access other users’ work without permission.'],
+      ['Your content','You must have the rights and permissions needed for material you submit, including images and likenesses. You authorize us and our service providers to process that material to generate, store and deliver your work. Do not use the service for illegal, deceptive or infringing content.'],
+      ['AI output','Generated results can contain errors or resemble other work. Check accuracy, permissions and suitability before publishing. The examples illustrate possible results. Reusing a prompt can produce a different video.'],
+      ['Credits and orders','First sign-in includes 300 credits. A new script costs 30 credits, applied once toward its animation. Shortening and expanding a script are currently free. Animation costs 10 credits per second. Review the estimate before you submit. A one-time US$9.90 pack includes 2,400 credits. Purchased credits never expire and purchases do not renew automatically.'],
+      ['Problems and changes','We may restrict misuse to protect the service. Contact us about an account issue or an incorrect charge. See the Refund Policy for unused packs and failed jobs. Updates to these terms will show a new effective date. These terms do not limit mandatory consumer rights.'],
     ],
   },
   refund: {
-    title: 'Refund Policy',
-    subtitle: 'Clear guidelines for subscriptions, credit packs, and one-time purchases on [Your Product Name].',
-    templateNotice:
-      'Placeholder template: customize the refund window ([14 days]), usage thresholds, and [support@your-domain.com] to match your payment processor rules and local consumer protection laws.',
-    effectiveLabel: 'Effective Date: [Effective Date]',
-    sections: [
-      {
-        heading: '1. Eligibility Window',
-        paragraphs: [
-          'Requests submitted within [14 days] of the initial purchase date are eligible for review when the purchased subscription, credit pack, or one-time product has not been substantially consumed.',
-        ],
-      },
-      {
-        heading: '2. Failed Tasks & Billing Errors',
-        paragraphs: [
-          'If a confirmed technical failure prevents delivery of a paid output and reserved credits are not automatically released, contact [support@your-domain.com] with your order or task reference for prompt credit restoration or refund.',
-        ],
-      },
-      {
-        heading: '3. Subscription Cancellation',
-        paragraphs: [
-          'You may cancel recurring subscriptions at any time from your account settings. Access continues through the end of the current paid billing period unless a prorated refund is required by local law.',
-        ],
-      },
-      {
-        heading: '4. How to Request a Refund',
-        paragraphs: [
-          'Email [support@your-domain.com] from your account email address with your order ID and purchase date. Approved refunds are returned to the original payment method within [5–10 business days].',
-        ],
-      },
+    subtitle:'How to request a refund for an unused credit pack or get help with a failed animation.',
+    sections:[
+      ['Unused packs','You can request a full refund within 14 calendar days of purchase if none of the credits from that pack have been used. We review each purchase separately. This voluntary policy does not cover partially or fully used packs. Free trial credits have no cash refund value.'],
+      ['Request a refund','Email us from your account address with the order number and purchase date. Do not send passwords or card details. We check the order and credit history. For approved refunds, we remove the refunded credits and return the payment through Stripe to the original payment method. Bank processing times vary.'],
+      ['Animation not delivered','If a job ends without a usable video, reserved animation credits are returned automatically. A script that was delivered is charged separately. If credits are missing or an order was charged twice, contact us with the task or order details.'],
+      ['Consumer rights','This voluntary policy does not restrict any rights or remedies you have under applicable law, including for a defective or undelivered service.'],
     ],
   },
 }
 
-const chineseDocs: Record<LegalDocumentKind, LegalDocumentCopy> = {
+const zh: Record<LegalDocumentKind,Document> = {
   privacy: {
-    title: '隐私政策',
-    subtitle: '说明 [你的产品名称] 如何收集、使用与保护你的个人数据。',
-    templateNotice:
-      '可自定义模板提示：正式上线前，请结合业务合规要求，将文中的 [你的公司或主体名称]、[你的产品名称]、[生效日期] 与 [support@your-domain.com] 替换为真实信息。',
-    effectiveLabel: '生效日期：[生效日期]',
-    sections: [
-      {
-        heading: '1. 我们收集的信息',
-        paragraphs: [
-          '[你的公司或主体名称]（下称“我们”）仅收集运行 [你的产品名称] 所必需的最少信息，例如账户联系方式、通过支付渠道产生的订单标识，以及你为生成目标产物主动提交的输入内容。',
-          '可选的产品使用分析功能默认关闭，仅在站主明确授权并配置后启用。我们不出售用户的个人数据。',
-        ],
-      },
-      {
-        heading: '2. 信息的使用方式',
-        paragraphs: [
-          '我们仅将上述信息用于提供与保障 [你的产品名称] 的核心功能、防范滥用与未授权访问、响应客户支持请求以及履行法定义务与财务对账。',
-        ],
-      },
-      {
-        heading: '3. 数据留存与第三方处理方',
-        paragraphs: [
-          '账户记录与生成产物仅在工作区策略或法律法规要求的期限内留存。请在此处如实列明你实际启用的云基础设施、AI 模型、邮件与支付服务处理方。',
-        ],
-      },
-      {
-        heading: '4. 你的权利与联系方式',
-        paragraphs: [
-          '根据适用法律，你有权请求查阅、更正、导出或删除你的个人数据。如需行使上述权利，请发送邮件至 [support@your-domain.com]。',
-        ],
-      },
+    subtitle:'了解 Stickman Animation Maker 如何处理你的账户、创作内容和付款信息。',
+    sections:[
+      ['运营主体与账户','ColdStone科技有限公司运营 Stickman Animation Maker。我们使用 Google 登录提供的账户标识、电子邮箱、姓名和头像来验证身份，关联你的项目和积分。'],
+      ['制作动画','我们处理你的提示词、剧本、角色参考图、设置及生成文件，以制作和展示作品。编剧、图像生成、动画及语音服务商会收到完成任务所需的相关素材。请仅上传有权分享的内容，避免提交敏感个人信息。'],
+      ['支付与运营','Stripe 处理付款。我们使用交易标识、付款和退款状态、积分记录及客服往来处理订单和问题。Cloudflare 提供托管、计算和存储服务。网络与错误日志用于排查故障和防范滥用。服务商可能在你所在国家或地区以外处理数据。'],
+      ['浏览器存储','会话 Cookie 用于保持登录状态。浏览器本地存储用于记住语言等偏好和帮助恢复创作进度。清除这些数据可能导致偏好丢失或退出登录。'],
+      ['用途和保留期限','我们为履行服务约定、遵守法律义务和防范滥用而处理数据。在提供作品访问和账户支持所需期间保留相关记录。因财务、法律义务或争议处理需要，交易及安全记录可能保留更长时间。'],
+      ['你的选择','你可以发邮件申请查阅、更正、导出、删除信息或反馈数据处理问题。我们可能需要核实账户身份。适用法律允许时，你也可以反对或要求限制处理，并向当地数据保护机构投诉。'],
     ],
   },
   terms: {
-    title: '服务条款',
-    subtitle: '使用 [你的产品名称] 服务时需遵守的规则与双方权责说明。',
-    templateNotice:
-      '可自定义模板提示：正式上线前，请将 [你的公司或主体名称]、[适用司法管辖区]、[生效日期] 与 [support@your-domain.com] 替换为你的实际条款信息。',
-    effectiveLabel: '生效日期：[生效日期]',
-    sections: [
-      {
-        heading: '1. 条款接受',
-        paragraphs: [
-          '访问或使用由 [你的公司或主体名称] 运营的 [你的产品名称]，即表示你同意遵守本服务条款及我们的隐私政策。',
-        ],
-      },
-      {
-        heading: '2. 账户安全与合规使用',
-        paragraphs: [
-          '你需妥善保管自己的登录凭证与访问令牌，并确保所提交的内容合法且不侵犯第三方知识产权。禁止超出速率限制的自动化滥用或任何绕过安全限制的行为。',
-        ],
-      },
-      {
-        heading: '3. 计费、积分与订阅',
-        paragraphs: [
-          '订阅套餐、积分包或一次性买断产品均按结账页展示的价格计费，税费将依账单地区适用规则计算。取消与退款细则请参阅我们的退款政策。',
-        ],
-      },
-      {
-        heading: '4. 免责声明与适用法律',
-        paragraphs: [
-          '在 [适用司法管辖区] 法律允许的最大范围内，[你的产品名称] 按“现状”与“可用”基础提供服务。如对本条款有任何疑问，请联系 [support@your-domain.com]。',
-        ],
-      },
+    subtitle:'使用火柴人动画制作工具、购买积分和发布 AI 生成内容时的约定。',
+    sections:[
+      ['使用服务','本服务由 ColdStone科技有限公司提供。使用即表示你同意本条款。请保护账户安全，不得绕过积分限制、干扰服务或擅自访问他人作品。'],
+      ['创作素材','请确保你有权使用并提交相关素材，包括图片及人物肖像。你授权我们和服务商为生成、存储及交付作品处理这些素材。不得用本服务制作违法、欺诈或侵权内容。'],
+      ['生成结果','AI 生成内容可能存在错误，也可能与其他作品相似。发布前请自行核对准确性、授权范围和适用性。案例仅供参考，复用提示词可能得到不同的视频。'],
+      ['积分与订单','首次登录赠送 300 积分。新剧本 30 积分，制作对应动画时可抵扣一次。精简和扩充暂时免费。动画每秒 10 积分，提交前请核对预估用量。一次性积分包 9.90 美元，含 2,400 积分，永久有效，不自动续费。'],
+      ['服务与条款变更','我们可能为保护服务限制滥用行为。账户或扣款异常请联系客户支持。未用积分包与制作失败的处理方式见退款政策。条款更新时将标注新的生效日期。本条款不限制消费者依法享有的强制性权利。'],
     ],
   },
   refund: {
-    title: '退款政策',
-    subtitle: '关于 [你的产品名称] 订阅、积分包与一次性购买的退款规则说明。',
-    templateNotice:
-      '可自定义模板提示：请根据你的支付通道规则和当地消费者保护法规，替换文中的退款期限（如 [14 天]）、处理周期与 [support@your-domain.com]。',
-    effectiveLabel: '生效日期：[生效日期]',
-    sections: [
-      {
-        heading: '1. 退款申请期限',
-        paragraphs: [
-          '在首次购买后的 [14 天] 内，如所购订阅、积分包或一次性产品尚未被实质性消耗，可提交退款审核申请。',
-        ],
-      },
-      {
-        heading: '2. 任务失败与重复扣费处理',
-        paragraphs: [
-          '如因系统确认的技术故障导致付费任务未能交付且预占积分未自动退还，请携带订单号或任务编号联系 [support@your-domain.com]，我们将尽快补发积分或办理退款。',
-        ],
-      },
-      {
-        heading: '3. 订阅取消说明',
-        paragraphs: [
-          '你可随时在账户设置中取消自动续费。取消后，当前已付费周期的服务权限将继续保留至周期结束；如当地法律另有规定，按适用法律执行。',
-        ],
-      },
-      {
-        heading: '4. 如何发起退款',
-        paragraphs: [
-          '请使用下单账户对应的邮箱发送邮件至 [support@your-domain.com]，并附上订单编号与购买日期。审核通过后，款项将在 [5–10 个工作日] 内原路退回。',
-        ],
-      },
+    subtitle:'未使用的积分包如何申请退款，以及动画未交付时如何退回积分。',
+    sections:[
+      ['未使用的积分包','购买后 14 个自然日内，只要该积分包内的积分完全未使用，即可申请全额退款。每一笔购买单独核对。部分或全部已使用的积分包不适用这项自愿退款政策。赠送的试用积分不可折现。'],
+      ['申请流程','请使用账户邮箱发送订单号和购买日期，无需提供密码或银行卡信息。我们将核对订单及积分记录。通过后移除对应积分，并通过 Stripe 原路退款。到账时间取决于银行处理进度。'],
+      ['动画未交付','任务结束后如未交付可用视频，预留的动画积分将自动退回。已交付的剧本单独计费。如积分未到账或出现重复扣款，请提供任务或订单信息联系我们。'],
+      ['消费者权利','本自愿退款政策不限制适用法律赋予你的权利和救济，包括服务存在缺陷或未交付时的相关权利。'],
     ],
   },
 }
 
-function localizedFallback(
-  locale: Exclude<Locale, 'en' | 'zh'>,
-  kind: LegalDocumentKind,
-): LegalDocumentCopy {
-  const ui = legalUi[locale]
-  const base = englishDocs[kind]
-  const titles: Record<LegalDocumentKind, string> = {
-    privacy: ui.privacy,
-    terms: ui.terms,
-    refund: ui.refund,
-  }
-  return {
-    ...base,
-    title: titles[kind],
-    templateNotice: `${ui.footerHint} (${base.templateNotice})`,
-  }
-}
-
-export function getLegalDocument(locale: Locale, kind: LegalDocumentKind): LegalDocumentCopy {
-  if (locale === 'zh') return chineseDocs[kind]
-  if (locale === 'en') return englishDocs[kind]
-  return localizedFallback(locale, kind)
+export function getLegalDocument(locale: Locale, kind: LegalDocumentKind) {
+  const lang = locale === 'zh' ? 'zh' : 'en'
+  return { title:legalUi[lang][kind], ...(lang === 'zh' ? zh : en)[kind] }
 }

@@ -14,6 +14,7 @@ export const Route = createFileRoute('/studio')({
     canonicalPath: '/studio',
     ogImage: siteSeo.ogImage,
     twitterCard: siteSeo.twitterCard,
+    noindex: true,
     robots: { officialDemo, testProtection },
   }),
   component: StudioApp,

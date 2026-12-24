@@ -120,3 +120,7 @@
   font-size: 0.88rem;
   color: var(--a7s-ink-muted, #5C5852);
 }
+
+body:has(.legal-shell) {background:var(--a7s-paper)}
+.legal-shell a {color:var(--a7s-seal)}
+.legal-shell :is(h1,h2) {font-family:"Segoe UI","Microsoft YaHei",sans-serif}

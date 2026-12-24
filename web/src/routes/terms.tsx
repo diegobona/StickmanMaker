@@ -8,7 +8,7 @@ export const Route = createFileRoute('/terms')({
   head: ({ match }) => routeHead({
     match,
     title: `Terms of Service · ${siteSeo.siteName || 'Launch Studio'}`,
-    description: 'Terms of Service and acceptable use.',
+    description: getLegalDocument('en', 'terms').subtitle,
     siteName: siteSeo.siteName,
     siteUrl: siteSeo.siteUrl,
     canonicalPath: '/terms',

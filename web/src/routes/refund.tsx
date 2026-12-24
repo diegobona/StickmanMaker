@@ -8,7 +8,7 @@ export const Route = createFileRoute('/refund')({
   head: ({ match }) => routeHead({
     match,
     title: `Refund Policy · ${siteSeo.siteName || 'Launch Studio'}`,
-    description: 'Refund policy for subscriptions, credit packs, and one-time purchases.',
+    description: getLegalDocument('en', 'refund').subtitle,
     siteName: siteSeo.siteName,
     siteUrl: siteSeo.siteUrl,
     canonicalPath: '/refund',

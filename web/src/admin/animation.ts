@@ -5,7 +5,7 @@ const page = String.raw`<!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>动画制作监控 · Stickman Studio</title>
+<title>动画制作监控 · Stickman Animation Maker</title>
 <style nonce="__NONCE__">
 *{box-sizing:border-box}body{color-scheme:dark;margin:0;background:#0f171b;color:#e1ebec;font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 header{background:#121b20;color:white}header div,main{max-width:1480px;margin:auto;padding:22px 4%}
@@ -23,7 +23,7 @@ th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #2b3a41}th{backgr
 video{max-height:54vh;width:100%;background:#14221f;border-radius:10px}#info p{margin:6px 0}#info h2{margin:14px 0 8px}
 @media(max-width:830px){.metrics{grid-template-columns:1fr 1fr}.split{display:block}#jobs{max-height:31vh}section{margin-top:12px}article b{font-size:21px}}
 </style>
-<header><div><h1>Stickman Studio　/　动画监控</h1><span id="state" role="status">正在验证访问权限</span></div></header>
+<header><div><h1>Stickman Animation Maker　/　动画监控</h1><span id="state" role="status">正在验证访问权限</span></div></header>
 <main hidden>
   <div class="metrics" id="metrics"></div>
   <nav><input id="search" placeholder="搜索标题或任务编号" aria-label="搜索任务"><select id="filter" aria-label="状态"><option>全部任务</option><option>制作中</option><option>已交付</option><option>异常</option></select><button id="refresh">刷新</button><small>每 8 秒自动更新</small></nav>

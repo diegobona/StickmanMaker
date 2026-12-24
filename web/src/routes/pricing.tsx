@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useMarketingLocale } from '../marketing/MarketingLayout'
-import { derivePricingMetaDescription, derivePricingView, publicPricingConfig } from '../marketing/pricing-config'
+import { derivePricingView, publicPricingConfig } from '../marketing/pricing-config'
 import { routeHead } from '../route-head'
 import { marketingCopy } from '../marketing/i18n'
 import { packLink, packPrice } from '../stickman/creditPack'
@@ -11,7 +11,7 @@ export const Route = createFileRoute('/pricing')({
   head: ({ match }) => routeHead({
     match,
     title: `Pricing · ${siteSeo.siteName || 'Launch Studio'}`,
-    description: derivePricingMetaDescription(publicPricingConfig),
+    description: 'Buy 2,400 credits for $9.90. Make about four minutes of stick figure animation with a one-time purchase. No subscription or expiration.',
     siteName: siteSeo.siteName,
     siteUrl: siteSeo.siteUrl,
     canonicalPath: '/pricing',
@@ -20,7 +20,7 @@ export const Route = createFileRoute('/pricing')({
     robots: { officialDemo, testProtection },
   }, locale => {
     const copy = marketingCopy(locale)
-    return { title: copy.nav.pricing + ' · ' + (siteSeo.siteName || 'Launch Studio'), description: derivePricingView(publicPricingConfig, copy.pricing, locale).subtitle }
+    return { title: copy.nav.pricing + ' · ' + (siteSeo.siteName || 'Launch Studio'), description: '一次性购买 2,400 积分，售价 9.90 美元，可制作约 4 分钟火柴人动画。积分永久有效，无需订阅。' }
   }),
   component: PricingPage,
 })

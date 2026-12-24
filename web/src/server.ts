@@ -1,3 +1,4 @@
+import { films } from './stickman/films'
 import handler from '@tanstack/react-start/server-entry'
 import { localeRedirect, pageLocales, publicHref } from './locale-paths'
 import { starter } from './starter-meta'
@@ -34,8 +35,6 @@ interface Env extends AdminEnv, RateLimitEnv, TurnstileEnv {
 
 const accounts = Object.values(import.meta.glob('./commerce/accounts.ts', { eager: true }))[0]
 const marketingApi = Object.values(import.meta.glob('./marketing/waitlist-api.ts', { eager: true }))[0] as { handleWaitlist?: (request: Request, env: Env, url: URL) => Promise<Response> } | undefined
-const marketingSitemap = Object.values(import.meta.glob('./marketing/sitemap.ts', { eager: true }))[0] as { marketingSitemapEntries?: () => SitemapEntry[] } | undefined
-const marketingContent = Object.values(import.meta.glob('./marketing/content.ts', { eager: true }))[0] as { findBlogPost?: (slug: string) => unknown } | undefined
 const encoder = new TextEncoder()
 const cookieName = 'launch_demo'
 const sessionTtl = 60 * 60 * 8
@@ -211,6 +210,14 @@ export default {
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url)
     if (request.method === 'GET' || request.method === 'HEAD') {
+      const production = url.hostname === 'stickman-animation-maker.com'
+      if (production && url.protocol === 'http:') {
+        url.protocol = 'https:'
+        return Response.redirect(url.href, 308)
+      }
+      if (/^\/(?:landing|blog|changelog|waitlist)(?:\/|$)/i.test(url.pathname)) {
+        return new Response(null, { status: 410, headers: { 'X-Robots-Tag': 'noindex' } })
+      }
       const location = localeRedirect(url)
       if (location) return new Response(null, { status: 301, headers: { Location: location } })
     }
@@ -262,11 +269,11 @@ export default {
       })
       const entries: SitemapEntry[] = [
         { path: '/', changefreq: 'weekly', priority: '1.0' },
-        { path: '/studio', changefreq: 'weekly', priority: '0.9' },
+        { path: '/pricing', changefreq: 'monthly', priority: '0.8' },
         { path: '/privacy', changefreq: 'yearly', priority: '0.3' },
         { path: '/terms', changefreq: 'yearly', priority: '0.3' },
         { path: '/refund', changefreq: 'yearly', priority: '0.3' },
-        ...(marketingSitemap?.marketingSitemapEntries?.() ?? []),
+        ...films.map(film => ({ path: '/examples/' + film.slug })),
       ]
       const xml = renderSitemapXml(origin, entries.flatMap(entry =>
         pageLocales(entry.path)?.map(locale => ({ ...entry, path: publicHref(entry.path, locale) })) ?? [entry],
@@ -308,16 +315,10 @@ export default {
       }
     }
     const response = await handler.fetch(request)
-    const blogMatch = /^\/blog\/([^/]+)\/?$/.exec(url.pathname)
-    if (blogMatch && marketingContent?.findBlogPost && ['GET', 'HEAD'].includes(request.method)) {
-      let slug = blogMatch[1]!
-      try { slug = decodeURIComponent(slug) } catch { /* Keep raw segment. */ }
-      if (!marketingContent.findBlogPost(slug)) {
-        const headers = new Headers(response.headers)
-        headers.set('X-Robots-Tag', 'noindex, nofollow')
-        headers.set('Cache-Control', 'no-store')
-        return new Response(request.method === 'HEAD' ? null : response.body, { status: 404, headers })
-      }
+    if (/^\/(?:studio|media|account|admin|analytics-preview|starter-owner)(?:\/|$)/i.test(url.pathname) || response.status >= 400) {
+      const headers = new Headers(response.headers)
+      headers.set('X-Robots-Tag', 'noindex, nofollow')
+      return new Response(response.body, { status: response.status, headers })
     }
     return response
   },
