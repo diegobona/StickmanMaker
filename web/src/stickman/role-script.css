@@ -132,15 +132,10 @@
   vertical-align: middle;
   margin-right: 4px;
 }
-.sm .sr-pending {
+.sm .sr-unsure {
   background: #fff1d9;
   border-color: #e69938;
   color: #8c4300;
-}
-.sm .sr-unsure {
-  background: #f2ecff;
-  border-color: #9f80db;
-  color: #62339b;
 }
 .sm .sr-picked {
   background: #dff6ee;

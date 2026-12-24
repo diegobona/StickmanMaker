@@ -17,106 +17,35 @@ type Props = {
   onEdit: (text: string, roles: StoryRoles) => void
 }
 
-function Picker({
-  text,
-  map,
-  hit,
-  close,
-  onChange,
-  insert,
-}: Props & { hit: RoleHit; close: () => void; insert: (p: Profile) => void }) {
+function LookLibrary({map, group, currentLook, select, onAI, castMode = false}: {
+  map: StoryRoles
+  group: number
+  currentLook?: string
+  select: (p: Profile) => void
+  onAI?: () => void
+  castMode?: boolean
+}) {
   const { ui, lang, roleName } = useStudioLocale()
   const library = useLibrary()
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [tab, choose] = useState('全部')
+  const [tab, choose] = useState(!castMode ? '全部' :
+    currentLook && !registry.has(currentLook) ? '我的定制角色' : '公共角色')
   const [search, filter] = useState('')
-  const [whole, all] = useState(false)
-  useEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
-  const current = map.groups[hit.group]
-  const word = text.slice(hit.start, hit.end)
-  const count = map.hits.filter((h) => h.group === hit.group).length
-  const adding = !word || !map.hits.some((h) => h.start === hit.start)
-  const single = !!current?.pick && !whole
-  const linkOne = !current || single || count === 1
-  const currentLook = hit.look ?? current?.pick
-  const active = new Set(map.hits.map((h) => h.group))
-  const others = map.groups.flatMap((g, i) => (active.has(i) && i !== hit.group ? [{ ...g, i }] : []))
+  const active = new Set(map.hits.map(h => h.group))
+  const others = map.groups.filter((_, i) => i !== group && active.has(i))
   const choices = [
     ...(tab === '公共角色' ? [] : library.active),
     ...(tab === '我的定制角色' ? [] : registry.values()),
   ].filter((p) => (p.name + ' ' + p.en).toLowerCase().includes(search.trim().toLowerCase()))
-  function change(next: StoryRoles) {
-    onChange(next)
-    close()
-  }
-  function move(group: number, groups = map.groups, look?: string) {
-    const next = { ...hit, group, look, added: true }
-    change({
-      ...map,
-      groups,
-      hits: adding
-        ? [...map.hits, next].sort((a, b) => a.start - b.start)
-        : map.hits.map((h) => (h.start === hit.start ? next : h)),
-    })
-  }
-  function select(p: Profile) {
-    if (!word) return insert(p)
-    if (!current) {
-      return move(map.groups.length, [...map.groups, { name: adding ? word : roleName(p), pick: p.id }])
-    }
-    if (single) {
-      return move(hit.group, map.groups, current.pick === p.id ? undefined : p.id)
-    }
-    change({
-      ...map,
-      groups: map.groups.map((g, i) => (i === hit.group ? { ...g, pick: p.id } : g)),
-      hits: (adding ? [...map.hits, hit].sort((a, b) => a.start - b.start) : map.hits).map((h) =>
-        h.group === hit.group ? { ...h, look: undefined } : h,
-      ),
-    })
-  }
   return (
-    <dialog ref={dialog} className="rl-dialog sr-dialog" aria-labelledby="sr-title" onCancel={close}>
-      <div className="sr-bar">
-        <h2 id="sr-title">
-          {!word
-            ? ui('在光标处添加角色')
-            : current
-              ? ui('为「') + current.name + ui('」选形象')
-              : adding
-                ? ui('标记「') + word + (lang === 'en' ? '”' : '」')
-                : (lang === 'en' ? 'Who does “' : '「') + word + ui('」指的是谁？')}
-        </h2>
-        <button type="button" onClick={close} aria-label={ui('关闭选角')}>
-          {ui('关闭')}
+    <>
+      {onAI && (
+        <button type="button" className="sr-ai" aria-pressed={!currentLook} onClick={onAI}>
+          <span className="an-ai-tag">{ui('AI 设计')}</span>
+          {!currentLook && <span className="sr-check" aria-hidden="true">✓</span>}
         </button>
-      </div>
-      {current && (
-        <div className="sr-bar">
-          <span>{single ? ui('只换这处参考图，声音不变。') : ui('全篇') + ' ' + count + ' ' + ui('处使用同一形象。')}</span>
-          {current.pick && count > 1 && !adding && (
-            <button type="button" onClick={() => all(!whole)}>
-              {whole ? ui('只改这处') : ui('改为全文替换')}
-            </button>
-          )}
-        </div>
-      )}
-      {word && linkOne && !!others.length && (
-        <div className="sr-existing">
-          <span>{ui('更改人物指向')}</span>
-          {others.map((g) => (
-            <button key={g.i} type="button" onClick={() => move(g.i)}>
-              {ui('指向')} {g.name}
-            </button>
-          ))}
-        </div>
       )}
       <div className="rl-tabs">
-        {['全部', '公共角色', '我的定制角色'].map((t) => (
+        {(castMode ? ['公共角色', '我的定制角色'] : ['全部', '公共角色', '我的定制角色']).map((t) => (
           <button
             type="button"
             key={t}
@@ -143,14 +72,15 @@ function Picker({
       <div className="sr-grid">
         {choices.map((p) => {
           const used = others.filter(
-            (g) => g.pick === p.id || map.hits.some((h) => h.group === g.i && h.look === p.id),
+            (g) => g.pick === p.id || map.hits.some((h) => map.groups[h.group] === g && h.look === p.id),
           )
           return (
             <button type="button" key={p.id} aria-pressed={currentLook === p.id} onClick={() => select(p)}>
+              {onAI && currentLook === p.id && <span className="sr-check" aria-hidden="true">✓</span>}
               <PortraitImage role={p} />
               <span>{roleName(p)}</span>
               {!!used.length && <small>{ui('也用于')} {used.map((g) => g.name).join(lang === 'en' ? ', ' : '、')}</small>}
-              {current?.pick === p.id && <small>{ui('默认造型')}</small>}
+              {!castMode && map.groups[group]?.pick === p.id && <small>{ui('默认造型')}</small>}
             </button>
           )
         })}
@@ -162,6 +92,151 @@ function Picker({
             : ui('未找到匹配的角色。')}
         </p>
       )}
+    </>
+  )
+}
+
+// Cast edits apply to all confirmed mentions, including prior local overrides.
+// Never match on displayed names or shared portraits.
+function setCastLook(map: StoryRoles, group: number, pick?: string): StoryRoles {
+  return {
+    ...map,
+    groups: map.groups.map((g, i) => i === group ? { ...g, pick } : g),
+    hits: map.hits.map(h => h.group === group ? { ...h, look: undefined } : h),
+  }
+}
+
+export function CastLookPicker({map, group, label, close, onChange}: {
+  label: string
+  map: StoryRoles
+  group: number
+  close: () => void
+  onChange: (next: StoryRoles) => void
+}) {
+  const { ui, lang } = useStudioLocale()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const current = map.groups[group]
+  useEffect(() => {
+    const el = dialog.current!
+    el.showModal()
+    el.querySelector('.sr-grid [aria-pressed=true]')?.scrollIntoView({block:'nearest'})
+    return () => el.close()
+  }, [])
+  function apply(pick?: string) {
+    onChange(setCastLook(map, group, pick))
+    close()
+  }
+  return (
+    <dialog ref={dialog} className="rl-dialog sr-dialog sr-cast" aria-labelledby="cast-look-title" onCancel={close}>
+      <div className="sr-bar">
+        <h2 id="cast-look-title" title={current.name}>{lang === 'en' ? `Change look for ${label}` : `为「${label}」更换形象`}</h2>
+        <button type="button" onClick={close} aria-label={ui('关闭选角')}>{ui('关闭')}</button>
+      </div>
+      <LookLibrary map={map} group={group} currentLook={current.pick} select={p => apply(p.id)} onAI={() => apply()} castMode />
+    </dialog>
+  )
+}
+
+function Picker({
+  hasCastPanel,
+  text,
+  map,
+  hit,
+  close,
+  onChange,
+  insert,
+}: Props & { hit: RoleHit; close: () => void; insert: (p: Profile) => void }) {
+  const { ui, lang, roleName } = useStudioLocale()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [whole, all] = useState(false)
+  useEffect(() => {
+    const el = dialog.current!
+    el.showModal()
+    return () => el.close()
+  }, [])
+  const current = map.groups[hit.group]
+  const word = text.slice(hit.start, hit.end)
+  const count = map.hits.filter((h) => h.group === hit.group).length
+  const adding = !word || !map.hits.some((h) => h.start === hit.start)
+  const canDesign = hasCastPanel && !!current && !adding
+  const single = (!!current?.pick || (canDesign && !!hit.look)) && !whole
+  const linkOne = !current || single || count === 1
+  const currentLook = hit.look ?? current?.pick
+  const active = new Set(map.hits.map((h) => h.group))
+  const others = map.groups.flatMap((g, i) => (active.has(i) && i !== hit.group ? [{ ...g, i }] : []))
+  function change(next: StoryRoles) {
+    onChange(next)
+    close()
+  }
+  function move(group: number, groups = map.groups, look?: string) {
+    const next = { ...hit, group, look, added: true }
+    change({
+      ...map,
+      groups,
+      hits: adding
+        ? [...map.hits, next].sort((a, b) => a.start - b.start)
+        : map.hits.map((h) => (h.start === hit.start ? next : h)),
+    })
+  }
+  function restoreDesign() {
+    if (!currentLook) return close()
+    change(setCastLook(map, hit.group))
+  }
+  function select(p: Profile) {
+    if (!word) return insert(p)
+    if (!current) {
+      return move(map.groups.length, [...map.groups, { name: adding ? word : roleName(p), pick: p.id }])
+    }
+    if (single) {
+      return move(hit.group, map.groups, current.pick === p.id ? undefined : p.id)
+    }
+    change({
+      ...map,
+      groups: map.groups.map((g, i) => (i === hit.group ? { ...g, pick: p.id } : g)),
+      hits: (adding ? [...map.hits, hit].sort((a, b) => a.start - b.start) : map.hits).map((h) =>
+        h.group === hit.group ? { ...h, look: undefined } : h,
+      ),
+    })
+  }
+  return (
+    <dialog ref={dialog} className={canDesign ? "rl-dialog sr-dialog sr-cast" : "rl-dialog sr-dialog"} aria-labelledby="sr-title" onCancel={close}>
+      <div className="sr-bar">
+        <h2 id="sr-title">
+          {!word
+            ? ui('在光标处添加角色')
+            : current
+              ? ui('为「') + current.name + ui('」选形象')
+              : adding
+                ? ui('标记「') + word + (lang === 'en' ? '”' : '」')
+                : (lang === 'en' ? 'Who does “' : '「') + word + ui('」指的是谁？')}
+        </h2>
+        <button type="button" onClick={close} aria-label={ui('关闭选角')}>
+          {ui('关闭')}
+        </button>
+      </div>
+      {current && (
+        <div className="sr-bar">
+          <span>{single && canDesign && current.pick && count > 1
+            ? (lang === 'en' ? 'Library looks apply here. AI design applies throughout.' : '选库中形象只改这处，选 AI 设计则同步全文。')
+            : single ? ui('只换这处参考图，声音不变。') : ui('全篇') + ' ' + count + ' ' + ui('处使用同一形象。')}</span>
+          {(current.pick || (canDesign && hit.look)) && count > 1 && !adding && (
+            <button type="button" onClick={() => all(!whole)}>
+              {whole ? ui('只改这处') : ui('改为全文替换')}
+            </button>
+          )}
+        </div>
+      )}
+      {word && linkOne && !!others.length && (
+        <div className="sr-existing">
+          <span>{ui('更改人物指向')}</span>
+          {others.map((g) => (
+            <button key={g.i} type="button" onClick={() => move(g.i)}>
+              {ui('指向')} {g.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <LookLibrary map={map} group={hit.group} currentLook={currentLook} select={select} onAI={canDesign ? restoreDesign : undefined} />
       {!adding && !hit.manual && (
         <div className="sr-bar">
           <button

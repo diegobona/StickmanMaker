@@ -48,7 +48,7 @@ function PricingPage() {
       </nav>
       <section>
         <h1>{zh ? '定价' : 'Pricing'}</h1>
-        <p>{zh ? `首次登录赠送 ${welcomePoints} 积分，够制作一条 30 秒动画。`
+        <p>{zh ? `首次登录赠送 ${welcomePoints} 积分，可制作一条 30 秒的视频。`
           : `Get ${welcomePoints} free credits on your first sign-in, enough for a 30-second animation.`}</p>
         <article aria-labelledby="pack-title">
           <h2 id="pack-title">

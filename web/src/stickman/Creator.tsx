@@ -362,7 +362,7 @@ function CreditOffer({ scope, local, credits, trigger }: { scope: Scope; local: 
       <h2 id="sm-pack-title">{ui('购买积分')}</h2>
       <div className="sm-pack-price"><strong>{pack.units.toLocaleString(lang)} {ui('积分')}</strong><b>{packPrice}</b></div>
       <p>{ui('一次性购买，永久有效，可重复购买。')}</p>
-      <p>{ui('共可制作约')} {packMinutes} {ui('分钟动画，单条最长 180 秒。新剧本扣')} {newScriptPoints} {ui('积分，动画每秒 10 积分，精简和扩充免费。')}</p>
+      <p>{ui('共可制作约')} {packMinutes} {ui('分钟动画，单条最长 180 秒。新剧本扣')} {newScriptPoints} {lang === 'en' ? 'credits. Animation costs 10 credits per second.' : '积分，动画每秒 10 积分。'}</p>
       {available
         ? <a href={packLink(lang)} target="_blank" rel="noopener" onClick={() => dialog.current?.close()}>{ui('前往结账 ·')} {packPrice}</a>
         : <button type="button" disabled>{available === undefined ? ui('正在加载…') : local ? ui('本地预览，支付未开启') : ui('暂时无法购买')}</button>}
@@ -688,7 +688,7 @@ export function Creator() {
             <section>
               {workspace === 'library' && <LibraryPage />}
               <div hidden={workspace !== 'animation' && workspace !== 'works'}>
-                <Animation prepareLogin={!scope ? prepareLogin : undefined} login={!scope && status !== 'loading' ? openLogin : undefined} welcome={scope?.welcome} buy={() => creditOffer.current?.click()}
+                <Animation prepareLogin={!scope ? prepareLogin : undefined} login={!scope && status !== 'loading' ? openLogin : undefined} buy={() => creditOffer.current?.click()}
                   works={workspace === 'works'} setRunning={setRunning} balance={credits} setBalance={setCredits} active={workspace === 'animation'} scope={accountScope} />
               </div>
               {scope && <>

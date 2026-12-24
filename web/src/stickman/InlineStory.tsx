@@ -39,7 +39,14 @@ function localizedLabels(text: string) {
     const widget = new ScriptLabel(title + (text[to] && !/\s/.test(text[to]) ? ' ' : ''))
     ranges.push(Decoration.replace({widget}).range(from, to))
   }
-  return Decoration.set(ranges)
+  // Localize stage timing only. Leave dialogue, source text and offsets intact.
+  for (const m of text.matchAll(/^[ \t]*(?:[【\[]?(?:静默|停顿|停留|沉默|定格|持续|等待|保持|动作|画面|转场|镜头|silence|pause|hold|action|visual|transition|shot)(?:[：:]|[】\]]))[^\n]*/gim)) {
+    for (const time of m[0].matchAll(/(\d+(?:\.\d+)?)[ \t]*秒(?!针)(?:钟(?!表))?/g)) {
+      const from = m.index + time.index + time[1].length
+      ranges.push(Decoration.replace({widget: new ScriptLabel(' sec')}).range(from, m.index + time.index + time[0].length))
+    }
+  }
+  return Decoration.set(ranges, true)
 }
 
 type Props = {
@@ -184,38 +191,38 @@ export function InlineStory(props: Props) {
       const first = !seen.has(h.group)
       const showLook = first || changing.has(h.group) || h.manual
       seen.add(h.group)
-      const status = p ? ui('已选') + " " + roleName(p) + ui('，点击更换') : g ? ui('为') + " " + g.name + ui('选择角色') : ui('待确认指代')
-      const alternate = !!h.look
+      const ai = !!g && !id && props.hasCastPanel
+      const ready = !!p || ai
+      const status = p ? ui('已选') + ' ' + roleName(p) + ui('，点击更换')
+        : ai ? g.name + ' · ' + ui('AI 设计') + ui('，点击更换')
+        : g ? ui('为') + ' ' + g.name + ui('选择角色') : ui('待确认指代')
       const avatar =
         p && showLook ? (registry.has(p.id) ? '/characters/v1/thumb/' + p.id + '.png' : images[p.id]) : ''
       const label = p
         ? showLook && word !== '@' + roleName(p)
-          ? '@' + p.name
+          ? '@' + roleName(p)
           : !h.manual && word !== g.name && g.name.length <= 12
             ? '→ ' + g.name
             : ''
-        : !g
-          ? ui('待确认')
-          : first
-            ? ui('选角色')
-            : ''
+        : !g ? ui('待确认') : !ai && first ? ui('选角色') : ''
       return Decoration.mark({
-        class:
-          'sr-tag ' + (p ? 'sr-picked' : g ? 'sr-pending' : 'sr-unsure') + (alternate ? ' sr-variant' : ''),
+        class: 'sr-tag ' + (ready ? 'sr-picked' : 'sr-unsure') + (p && h.look ? ' sr-variant' : ''),
         attributes: {
           role: 'button',
           tabindex: disabled ? '-1' : '0',
           'aria-haspopup': 'dialog',
-          'aria-label': word + '，' + status,
+          'aria-label': word + (lang === 'en' ? ', ' : '，') + status,
           title: status,
           'data-from': String(h.start),
           'data-to': String(h.end),
-          'data-prefix': avatar ? '' : p ? '✓' : g ? '@' : '?',
+          'data-prefix': avatar ? '' : p ? '✓' : ai ? '✦' : '?',
           'data-label': label,
           ...(avatar ? { style: '--sr-avatar:url("' + avatar + '")' } : {}),
         },
       }).range(h.start, h.end)
     })
+    // Move and delete explicit @ tokens as a unit, leaving ordinary names editable.
+    const tokens = Decoration.set(marks.filter((_, i) => roles.hits[i].manual), true)
     const labels = lang === 'en' ? localizedLabels(text) : Decoration.none
     const before = view.state.doc.toString()
     const different = before !== text
@@ -238,12 +245,13 @@ export function InlineStory(props: Props) {
         EditorView.decorations.of(Decoration.set(marks, true)),
         EditorView.decorations.of(labels),
         EditorView.atomicRanges.of(() => labels),
+        EditorView.atomicRanges.of(() => tokens),
         EditorView.editable.of(!disabled),
         EditorState.readOnly.of(disabled),
       ]),
       annotations: insertion ? isolateHistory.of('full') : Transaction.addToHistory.of(false),
     })
-  }, [text, roles, active, disabled, images, cursor, lang, ui])
+  }, [text, roles, active, disabled, images, cursor, lang, ui, props.hasCastPanel])
   useLayoutEffect(() => {
     if (cursor === undefined || !box.current) return
     const v = box.current

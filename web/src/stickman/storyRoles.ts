@@ -270,6 +270,19 @@ export function editRoles(map: StoryRoles, previous: string, next: string, custo
   for (const h of result.hits)
     if (h.start < c && h.end > a) bindInlineLook(result, next, h, result.groups[h.group]?.pick)
   result.hits.sort((x, y) => x.start - y.start)
+
+  // A portrait alone is enough for animationCast to submit a character. Drop
+  // orphaned @ groups, but keep untagged cast members supplied by the writer.
+  const tagged = new Set(map.hits.filter(h => h.manual).map(h => h.group))
+  const used = new Set(result.hits.map(h => h.group))
+  const indices = new Map<number, number>()
+  result.groups = result.groups.filter((_, i) => {
+    // Re-parsing an @ whose look was changed can also create a temporary group.
+    if (!used.has(i) && (tagged.has(i) || i >= map.groups.length)) return false
+    indices.set(i, indices.size)
+    return true
+  })
+  for (const h of result.hits) h.group = indices.get(h.group) ?? -1
   return result
 }
 

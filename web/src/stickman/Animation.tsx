@@ -1,10 +1,11 @@
+import { castNames } from './castNames.ts'
 import { Inspiration } from './Inspiration.tsx'
 import { films, type Film } from './films'
 import { drawExamples, type Example } from './examples.ts'
 import { useStudioLocale } from './studioLocale'
-import { defaultSeconds, pointsPerSecond, welcomePoints, newScriptPoints } from './creditPack.ts'
+import { defaultSeconds, pointsPerSecond, newScriptPoints } from './creditPack.ts'
 import { Icon, PaperPlane } from './StudioArt.tsx'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
   animationCast,
@@ -19,7 +20,7 @@ import {
 } from './animation.ts'
 import { maxSeconds, minSeconds } from './duration.ts'
 import { PortraitImage, useLibrary } from './RoleLibrary.tsx'
-import { RoleScript } from './RoleScript.tsx'
+import { CastLookPicker, RoleScript } from './RoleScript.tsx'
 import { profileFor, references, registry, unknownMention } from './identities.ts'
 import { readStoryRoles, roleInstructions, type StoryRoles } from './storyRoles.ts'
 import { backgroundLimit, fastScriptLimit } from './script.ts'
@@ -46,6 +47,9 @@ type Task = {
 }
 
 type Draft = { script: string; background: string; roles: unknown; uncertain: unknown; draftId?: string; draftPoints?: number }
+// Allow a little pacing flexibility in trial scripts only. Never add it to the film or its price.
+// Only the script estimate has leeway. The video duration and price stay fixed.
+const trialTolerance = 10
 const points = (seconds: number) => seconds * pointsPerSecond
 // Display-only estimate from completed runs. Never infer a production deadline.
 function displayTitle(title: string, lang: string) {
@@ -117,7 +121,7 @@ function FilmLength({
   return (
     <fieldset className="an-length" disabled={disabled}>
       {unlock ? <div className="an-trial-length">
-        <strong><Icon name="clock" />{lang === 'en' ? `${target}-second video · Free trial` : `${target} 秒视频 · 免费试用`}</strong>
+        <strong><Icon name="clock" />{lang === 'en' ? `Free trial · ${target} sec` : `免费试用 · ${target} 秒`}</strong>
         <button type="button" onClick={unlock} aria-haspopup="dialog">{lang === 'en' ? 'Unlock longer videos' : '解锁更长视频'} ↗</button>
       </div> : action ? <>
 
@@ -154,11 +158,14 @@ function FilmLength({
               : tooLong ? <span role="alert">{lang === 'en' ? `This script exceeds the ${maxSeconds}-second limit. Shorten it or split it into parts.` : `剧本超过 ${maxSeconds} 秒上限，请先精简或拆分。`}</span>
               : !seconds ? (writing ? ui('按内容自动安排，剧本完成后显示时长和总积分。') : ui('输入文案后自动估算。'))
               : <>
-                  <strong><Icon name="coin" />{target ? ui('目标') : ui('预计成片')} {seconds} {ui('秒 · 预计共')} {points(seconds) + (writing ? draftPrice : 0)} {ui('积分')}</strong>
+                  <strong><Icon name="coin" />{target ? ui('目标') : ui('预计成片')} {seconds} {target ? (lang === 'en' ? 'sec ·' : '秒 · 共') : ui('秒 · 预计共')} {points(seconds) + (writing ? draftPrice : 0)} {ui('积分')}</strong>
                   <small><Icon name="timer" />{ui('预计制作约')} {Math.ceil(predicted(seconds, jobs) / 60)} {ui('分钟')}</small>
                   {detected && writing && <small>{ui('已从主题识别片长，可以直接调整。')}</small>}
                 </>}
-            {writing && draftPrice > 0 && <div>{ui('剧本生成成功后扣')} {draftPrice} {ui('积分，精简和扩充免费。')}</div>}
+            {writing && draftPrice > 0 && <div>
+              {lang === 'en' ? `Script ${draftPrice} credits` : `剧本 ${draftPrice} 积分`}
+              {seconds > 0 && (lang === 'en' ? ` + Animation ${points(seconds)} credits` : ` + 动画 ${points(seconds)} 积分`)}
+            </div>}
           </div>
           {action}
         </div>
@@ -208,10 +215,9 @@ function Film({job, scope, preview}: {job: Task; scope: string; preview: boolean
   </>
 }
 
-export function Animation({ scope, active, works, setRunning, balance, setBalance, welcome, buy, login, prepareLogin }: {
+export function Animation({ scope, active, works, setRunning, balance, setBalance, buy, login, prepareLogin }: {
   prepareLogin?: () => void
   login?: () => void
-  welcome?: boolean
   buy: () => void
   works: boolean
   setRunning: (count: number) => void
@@ -265,6 +271,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const [script, write] = useState('')
   const [bg, background] = useState('')
   const [map, cast] = useState<StoryRoles>({ groups: [], hits: [] })
+  const castLabels = useMemo(() => castNames(script, map, lang === 'en' ? 'Character' : '角色'), [script, map, lang])
   const [confirm, show] = useState(false)
   const [who, pick] = useState<number>()
   const [style, choose] = useState(animationStyles[0])
@@ -311,14 +318,15 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const requested = topic && choice === undefined ? animationRequest(idea) : undefined
   const writing = topic && !confirm
   // Keep the same duration and idempotency key if a poll already shows the draft hold.
-  const pendingTrial = useRef<{ idea: string; seconds: number } | undefined>(undefined)
-  const retrySeconds = writing && pendingTrial.current?.idea === idea ? pendingTrial.current.seconds : 0
+  const pendingTrial = useRef<{ idea: string; seconds: number; draft?: Draft } | undefined>(undefined)
+  const retryTrial = trial && writing && pendingTrial.current?.idea === idea ? pendingTrial.current : undefined
+  const retrySeconds = retryTrial?.seconds ?? 0
   const budget = (balance ?? 0) - (writing ? draftPrice : 0)
   const trialSeconds = trial ? retrySeconds || Math.min(defaultSeconds, affordableSeconds(budget)) : 0
   const selected = trialSeconds || (choice ?? requested ?? (topic ? defaultSeconds : 'auto'))
   const target = selected === 'custom' ? Number(customSeconds) : selected === 'auto' ? undefined : selected
   const estimate = writing ? 0 : animationSeconds(script, lib.active)
-  const goals = revisionGoals(estimate, target)
+  const goals = trialSeconds && estimate <= trialSeconds + trialTolerance ? {} : revisionGoals(estimate, target)
   const { seconds, invalid, tooLong } = animationTiming(estimate, target)
   const filmPrice = points(seconds)
   // A lost response may have reserved the last points. Allow the same key to retrieve it.
@@ -426,7 +434,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       await new Promise(resolve => setTimeout(resolve, 4000))
       r = await submit()
     }
-    if (r.status === 402 || r.status === 400) pendingTrial.current = undefined
+    if ((r.status === 402 || r.status === 400) && !pendingTrial.current?.draft) pendingTrial.current = undefined
     if (r.status === 402) {
       attempts.current.delete(ref)
       throw Error('请先补充积分，当前余额不足。')
@@ -438,7 +446,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     }
     if (endpoint === 'draft' && r.status === 422) {
       attempts.current.delete(ref)
-      setFailure(true)
+      if (!pendingTrial.current?.draft) setFailure(true)
       return
     }
     if (!r.ok) throw Error()
@@ -471,7 +479,9 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     if (!response.ok) throw Error('请刷新后重试，暂时无法找回剧本。')
     const draft = await response.json() as Draft & { targetSeconds?: number }
     setChoice(draft.targetSeconds ?? 'auto')
-    review(draft, true)
+    const goal = trial ? Math.min(defaultSeconds, affordableSeconds(balance ?? 0)) : 0
+    if (goal) await reviewTrialDraft(draft, goal, true)
+    else review(draft, true)
   }
   function draftRoles(draft: Draft, restoring = false) {
     const text = draft.script
@@ -508,32 +518,58 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       applyRevision(result, revision, goal, { script, map, estimate }, budgetGoal)
     })
   }
-  async function shortenTrialDraft(draft: Draft, goal: number) {
-    const { script, background } = draft
-    const map = draftRoles(draft)
-    const estimate = animationSeconds(script, lib.active)
-    wait('正在精简剧本…')
-    // One free attempt on a newly generated trial draft only. Never resubmit
-    // the paid draft or overwrite an edit in response to a timing change.
-    const result: Draft | undefined = await post('draft', {
-      revision: 'shorten', script, background, estimateSeconds: estimate,
-      targetSeconds: goal, roleInstructions, roles: map.groups.map(g => g.name),
-    }).catch(() => undefined)
-    review(draft, false, map)
-    if (!result) return setFailure(true)
-    applyRevision(result, 'shorten', goal, { script, map, estimate }, undefined, true)
+  async function reviewTrialDraft(draft: Draft, goal: number, restoring = false) {
+    // Tolerance only affects acceptance. Every rewrite targets the original video length.
+    const limit = goal + trialTolerance
+    let current = draft
+    let estimate = animationSeconds(current.script, lib.active)
+    let map = draftRoles(draft, restoring)
+    const revisions: string[] = []
+    const original = references(draft.script, lib.active)
+    let stalled = 0
+    if (estimate > limit) {
+      pendingTrial.current = { idea, seconds: goal, draft }
+      wait('正在精简剧本…')
+    }
+    // Continue from the best valid version. Only the editor's own estimate
+    // can pass the gate. Keep the initial paid draft ID throughout.
+    while (estimate > limit) {
+      const result: Draft | undefined = await post('draft', {
+        revision: 'shorten', script: current.script, background: draft.background,
+        estimateSeconds: estimate, targetSeconds: goal, roleInstructions,
+        roles: map.groups.map(g => g.name),
+      }).catch(() => undefined)
+      if (result?.draftId) revisions.push(result.draftId)
+      const text = result?.script ?? ''
+      const next = animationSeconds(text, lib.active)
+      const ids = new Set(references(text, lib.active).map(r => r.id))
+      if (result && next > 0 && next < estimate && text.length <= fastScriptLimit &&
+          !unknownMention(text, lib.active) && original.every(r => ids.has(r.id))) {
+        const fresh = readStoryRoles(text, result.roles, result.uncertain, lib.active)
+        map = revisionCast(current.script, map, text, fresh).roles
+        current = result
+        estimate = next
+        stalled = 0
+      } else if (++stalled >= 3) {
+        // Do not spin through provider failures or offer a second paid draft.
+        throw Error('请稍后继续精简，剧本已保存，无需再次扣分。')
+      }
+    }
+    pendingTrial.current = undefined
+    review({ ...draft, script: current.script }, restoring, map)
+    revisionIds.current = revisions
   }
   function applyRevision(result: Draft, revision: 'shorten' | 'expand', goal: number,
     { script, map, estimate }: { script: string; map: StoryRoles; estimate: number },
-    budgetGoal?: number, automatic = false) {
+    budgetGoal?: number) {
     // A successful writer request still costs money if the user undoes it.
     if (result.draftId) revisionIds.current.push(result.draftId)
     const text = result.script
     const next = animationSeconds(text, lib.active)
     if (!next || text.length > fastScriptLimit || next > maxSeconds ||
         (revision === 'shorten' ? next >= estimate : next <= estimate) ||
-        (automatic ? next > goal : Math.abs(next - goal) >= Math.abs(estimate - goal))) {
-      setNotice(automatic ? '自动精简未达到试用时长，已保留原稿。' : '改写结果未更接近目标时长，已保留原稿。')
+        Math.abs(next - goal) >= Math.abs(estimate - goal)) {
+      setNotice('改写结果未更接近目标时长，已保留原稿。')
       return
     }
     const selectedIds = new Set(references(text, lib.active).map((r) => r.id))
@@ -559,6 +595,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     void act('正在编剧…', async () => {
       setFailure(undefined)
       try {
+        if (retryTrial?.draft) return await reviewTrialDraft(retryTrial.draft, retryTrial.seconds)
         if (trialSeconds) pendingTrial.current = { idea, seconds: trialSeconds }
         const result = await post('draft', {
           idea,
@@ -567,11 +604,9 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
           roles: references(idea, lib.active).map((r) => r.name),
         })
         pendingTrial.current = undefined
-        if (result) {
-          if (trialSeconds && animationSeconds(result.script, lib.active) > trialSeconds) {
-            await shortenTrialDraft(result, trialSeconds)
-          } else review(result)
-        }
+        if (!result) return
+        if (trialSeconds) await reviewTrialDraft(result, trialSeconds)
+        else review(result)
       } catch (e) {
         if (e instanceof Error && e.message.startsWith('请')) throw e
         throw Error('请保留当前输入，编剧结果暂未确认。请稍后重试。')
@@ -742,7 +777,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
               {trial ? (lang === 'en' ? 'Not enough trial credits for a new script and video.' : '试用积分不足以制作新剧本和动画。')
                 : <>{ui('生成新剧本需要')} {draftPrice} {ui('积分，当前积分不足。')}</>}
             </div></div>}
-            {topic && (!!draftId.current || latestDraftId) && <button type="button" className="sm-instant"
+            {topic && !retryTrial?.draft && (!!draftId.current || latestDraftId) && <button type="button" className="sm-instant"
               disabled={!!busy || !lib.ready}
               onClick={() => draftId.current ? show(true) : void act('正在载入…', restoreDraft)}>
               {draftId.current ? ui('返回已生成的剧本') : ui('找回剧本原稿（不扣积分）')}
@@ -751,14 +786,11 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
               type="button"
               onPointerEnter={prepareLogin} onFocus={prepareLogin}
               onClick={login ?? (draftShort ? buy : next)}
-              disabled={!!busy || (!draftShort && (invalid || !(topic ? idea : script).trim() || (topic && !login && !enabled)))}
+              disabled={!!busy || (!draftShort && (invalid || (!retryTrial?.draft && !(topic ? idea : script).trim()) || (topic && !login && !enabled)))}
             >
-              <Icon name="wand" />{draftShort ? (lang === "en" ? "Buy credits to continue" : "购买积分并继续") : topic ? (failure ? ui('重新生成剧本') : ui('生成剧本')) : ui('确认剧本与角色')}
+              <Icon name="wand" />{draftShort ? (lang === "en" ? "Buy credits to continue" : "购买积分并继续") : retryTrial?.draft && !busy ? ui('继续精简（免费）') : topic ? (failure ? ui('重新生成剧本') : ui('生成剧本')) : ui('确认剧本与角色')}
             </button>)}
-            {welcome && trial && balance === welcomePoints && !latestDraftId && <p className="an-welcome">
-              {lang === 'en' ? `You received ${welcomePoints} free credits for about ${defaultSeconds} seconds of animation.`
-                : `首次登录已赠送 ${welcomePoints} 积分，可免费制作约 ${defaultSeconds} 秒动画。`}
-            </p>}
+
           </>
         ) : (
           <fieldset disabled={!!busy} className="an-form">
@@ -798,24 +830,24 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             <div className="an-role-heading">
               <h2>{ui('本片角色')}</h2>
               <small>{ui('可更换默认形象')}</small>
-              <button type="button" onClick={() => pick(who === -1 ? undefined : -1)}>
-                <Icon name="plus" /> {ui('添加角色')}
-              </button>
             </div>
             <div className="an-picks an-cast">
               {map.groups.map((g, i) => {
+                const { name, detail } = castLabels[i]
                 const person = g.pick ? profileFor(g.pick, lib.active) : undefined
                 return (
                   <div className="an-character" key={i}>
-                    {person ? <PortraitImage role={person} /> : <span aria-hidden="true" className="an-initial">{Array.from(g.name)[0]}</span>}
+                    {person ? <PortraitImage role={person} /> : <span aria-hidden="true" className="an-initial">{Array.from(name)[0]}</span>}
                     <div>
-                      <strong>{g.name}</strong>
-                      {person && roleName(person) !== g.name && <small>{roleName(person)}</small>}
+                      <strong title={g.name} dir="auto">{name}</strong>
+                      {detail && <small dir="auto">{detail}</small>}
                     </div>
                     <div className="an-character-actions">
-                      {!person && <span className="an-ai-tag">{ui('AI 设计')}</span>}
-                      <button type="button" aria-label={g.name + ui('，更换形象')} aria-expanded={who === i}
-                        onClick={() => pick(who === i ? undefined : i)}>
+                      <span className={person ? 'an-current-look' : 'an-ai-tag'}>
+                        {person ? roleName(person) : ui('AI 设计')} <span aria-hidden="true">✓</span>
+                      </span>
+                      <button type="button" aria-label={(detail ?? name) + ui('，更换形象')} title={g.name} aria-haspopup="dialog"
+                        onClick={() => pick(i)}>
                         {ui('更换形象')}
                       </button>
                     </div>
@@ -823,28 +855,8 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 )
               })}
             </div>
-            {who !== undefined && (
-              <div className="an-picks">
-                {[...lib.active, ...registry.values()].map((p) => (
-                  <button
-                    type="button"
-                    key={p.id}
-                    onClick={() => {
-                      const groups = [...map.groups]
-                      if (who === -1) groups.push({ name: roleName(p), pick: p.id })
-                      else groups[who] = { ...groups[who], pick: p.id }
-                      cast({ ...map, groups })
-                      pick(undefined)
-                    }}
-                  >
-                    <PortraitImage role={p} />
-                    {roleName(p)}
-                  </button>
-                ))}
-                <button type="button" onClick={() => pick(undefined)}>
-                  {ui('关闭')}
-                </button>
-              </div>
+            {who !== undefined && map.groups[who] && (
+              <CastLookPicker map={map} group={who} label={castLabels[who].detail ?? castLabels[who].name} onChange={cast} close={() => pick(undefined)} />
             )}
             <h2>{ui('动画设置')}</h2>
             <div className="st-settings">

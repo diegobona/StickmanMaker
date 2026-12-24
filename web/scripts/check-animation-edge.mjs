@@ -1,11 +1,53 @@
+import { castNames } from '../src/stickman/castNames.ts'
 import { examples, drawExamples } from '../src/stickman/examples.ts'
 import assert from 'node:assert/strict'
-import { affordableSeconds } from '../src/stickman/animation.ts'
+import { affordableSeconds, animationCast } from '../src/stickman/animation.ts'
+import { editRoles, readStoryRoles } from '../src/stickman/storyRoles.ts'
 for (const [balance, expected] of [[300,30],[270,27],[479,47],[99,0],[100,10],[2000,180]])
   assert.equal(affordableSeconds(balance),expected)
 import { chromium } from '@playwright/test'
 import catalog from '../renderer/story/cast.json' with { type: 'json' }
 import { animationRequest, animationSeconds, animationTiming, estimateAnimationCost, revisionGoals, revisionCast } from '../src/stickman/animation.ts'
+// Removing an earlier @ must also drop its reference from the film request
+// without shifting another character's portrait or deleting untagged cast.
+{
+  const script = 'Action: @classic walks past @xiaoyu.'
+  const roles = readStoryRoles(script, [{name:'Silent extra', mentions:[]}], [], [])
+  roles.groups[0].pick = 'teacher'
+  const edited = editRoles(roles,script,script+'!',[])
+  assert.equal(edited.groups.length,3)
+  const next = script.replace('@classic ','')+'!'
+  const clean = editRoles(edited,script+'!',next,[])
+  assert.deepEqual(clean.groups.map(g=>g.name),['小雨','Silent extra'])
+  assert.equal(castNames(next,clean,'Character')[0].name,'xiaoyu')
+  const cast = animationCast(next,clean)
+  assert.deepEqual(cast.map(g=>g.portrait),['xiaoyu'])
+  assert.equal(cast[0].mentions[0].word,'@xiaoyu')
+}
+// Cast labels are derived for display only, without editing the production payload.
+for (const [description, name, pronoun] of [
+  ['Overconfident gym newbie','Newbie','his'], ['Strong elderly grandma','Grandma','she'],
+  ['戴军帽的指挥官','指挥官','他'], ['迷子の少女ユキ','ユキ','彼女'],
+  ['La médecin Élodie','Élodie','elle'], ['المعلّمة ليلى','ليلى','هي'],
+  ['Опытная врач Анна','Анна','она'], ['वैज्ञानिक मीरा','मीरा','वह'],
+]) {
+  const script = '动作：'+pronoun+' '+name
+  const map = readStoryRoles(script,[{name:description,mentions:[[1,pronoun],[1,name]]}],[])
+  const before = animationCast(script,map)
+  assert.deepEqual(castNames(script,map,'Character'),[{name}])
+  assert.deepEqual(animationCast(script,map),before)
+  assert.equal(before[0].name,description)
+}
+{
+  const text = 'Sam: Hi.\nSam: Hello.\n动作：his'
+  const map = readStoryRoles(text,[
+    {name:'Pilot',mentions:[[1,'Sam']]},{name:'Mechanic',mentions:[[2,'Sam']]},
+    {name:'Visitor',mentions:[[3,'his']]}
+  ],[])
+  assert.deepEqual(castNames(text,map,'Character'),[
+    {name:'Sam',detail:'Pilot'},{name:'Sam',detail:'Mechanic'},{name:'Visitor'}
+  ])
+}
 assert.deepEqual(revisionGoals(200),{})
 assert.deepEqual(revisionGoals(86),{})
 assert.equal(revisionGoals(181,180).shorten,180)
@@ -93,7 +135,7 @@ const resumes = []
 const draftKeys = []
 const drafts = []
 const revisions = []
-let rewriteOutput
+let rewriteOutput, draftOutput, draftCast
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 910 }, serviceWorkers: 'block' })
   page.setDefaultTimeout(10000)
@@ -118,10 +160,11 @@ try {
       const body = req.postDataJSON()
       if (body.revision) {
         revisions.push({id,body})
-        if (!rewriteOutput) return route.fulfill({status:422,json:{failedDraft:{
+        const output=Array.isArray(rewriteOutput) ? rewriteOutput.shift() : rewriteOutput
+        if (!output) return route.fulfill({status:422,json:{failedDraft:{
           id,model:body.model,started:Date.now()/1000,reason:'format',billing:'pending',
         }}})
-        return route.fulfill({json:{draftId:id,script:rewriteOutput,background:'ignored',roles:[],uncertain:[]}})
+        return route.fulfill({json:{draftId:id,script:output,background:'ignored',roles:[],uncertain:[]}})
       }
       draftKeys.push(id)
       drafts.push(req.postDataJSON())
@@ -134,8 +177,8 @@ try {
       }
       tasks.balance -= tasks.draftPrice
       tasks.latestDraftId=id
-      reads['/api/stickman/animation/'+id+'/draft']={draftId:id,draftPoints:30,script:story,background:'山顶',roles:['小明'],uncertain:[]}
-      return route.fulfill({json:{draftId:id,draftPoints:tasks.draftPrice,script:story,background:'山顶',roles:['小明'],uncertain:[]}})
+      reads['/api/stickman/animation/'+id+'/draft']={draftId:id,draftPoints:30,script:draftOutput ?? story,background:'山顶',...(draftCast ?? {roles:['小明'],uncertain:[]})}
+      return route.fulfill({json:{draftId:id,draftPoints:tasks.draftPrice,script:draftOutput ?? story,background:'山顶',...(draftCast ?? {roles:['小明'],uncertain:[]})}})
     }
     if (u.pathname === '/api/stickman/animation/resume') {
       resumes.push(req.postDataJSON())
@@ -355,7 +398,7 @@ try {
   const custom = length.getByRole('spinbutton')
   await page.locator('#animation-input').fill('小明听见敲窗声')
   assert.equal(await timing('30 秒').getAttribute('aria-pressed'),'true')
-  assert.match(await info.innerText(),/30 秒 · 预计共 330 积分/)
+  assert.match(await info.innerText(),/30 秒 · 共 330 积分/)
   assert.equal(await page.locator('label:visible').filter({hasText:/视频语言|视频风格/}).count(),0)
   await timing('自定义').click()
   for(const s of ['','9','181','13.5']) {
@@ -363,8 +406,8 @@ try {
     assert.ok(await button('生成剧本').isDisabled())
   }
   await custom.fill('46')
-  assert.match(await info.innerText(),/46 秒 · 预计共 490 积分/)
-  assert.match(await info.innerText(),/成功后扣 30 积分，精简和扩充免费/)
+  assert.match(await info.innerText(),/46 秒 · 共 490 积分/)
+  assert.match(await info.innerText(),/剧本 30 积分 \+ 动画 460 积分/)
   await timing('自动').click()
   await button('生成剧本').click()
   await page.getByText(/编剧结果暂未确认/).waitFor()
@@ -381,13 +424,28 @@ try {
   assert.equal(draftKeys.length,3)
   await page.getByText('可更换默认形象').waitFor()
   assert.equal(await page.locator('.an-text button').filter({hasText:'添加角色'}).count(),0)
-  assert.equal(await page.locator('.an-role-heading button').count(),1)
+  assert.equal(await page.locator('.an-role-heading button').count(),0)
   assert.equal(await page.getByText(/在「本片角色」更换默认形象/).count(),0)
-  await page.locator('.an-cast').getByRole('button',{name:/更换形象/}).first().click()
+  const changeLook=page.locator('.an-cast').getByRole('button',{name:/更换形象/}).first()
+  const lookDialog=page.locator('dialog.sr-cast')
+  const selectedLook=lookDialog.locator('.sr-grid [aria-pressed=true], .sr-ai[aria-pressed=true]')
+  await changeLook.click()
+  await lookDialog.getByText('我的定制角色',{exact:true}).click()
+  await lookDialog.getByText('公共角色',{exact:true}).click()
+  await lookDialog.locator('.sr-grid button').filter({hasText:'小美'}).first().click()
+  await page.locator('.an-current-look').getByText('✓').first().waitFor()
+  await changeLook.click()
+  assert.equal(await selectedLook.count(),1)
+  assert.match(await selectedLook.innerText(),/小美/)
+  await lookDialog.locator('.sr-ai').click()
+  await page.locator('.an-character').first().locator('.an-ai-tag').waitFor()
+  await changeLook.click()
+  assert.equal(await selectedLook.count(),1)
+  assert.match(await selectedLook.innerText(),/AI 设计/)
+  await page.keyboard.press('Escape')
+  await lookDialog.waitFor({state:'hidden'})
   assert.match(await step.innerText(),/生成动画/)
   await page.locator('.an-config label').filter({hasText:'视频风格'}).locator('select').selectOption('粉笔黑板火柴人')
-  await page.locator('.an-picks').nth(1).locator('button').first().click()
-  await page.locator('.an-picks').first().locator('button').first().getByText('更换形象').waitFor()
   assert.equal(await page.locator('.an-picks').count(),1)
   assert.equal(await page.locator('.an-form').getByText(/输入 @/).count(),1)
   assert.deepEqual(await page.locator('.sr-edit-tips li').allTextContents(),
@@ -401,6 +459,7 @@ try {
   assert.equal(await page.getByText(/成片后额外检查画面/).count(),0)
   await reviewLength.selectOption('120')
   await rewrite.getByText('AI 扩充至约 120 秒').waitFor()
+  assert.doesNotMatch(await rewrite.innerText(), /不扣积分|免费/)
   assert.doesNotMatch(await page.locator('.an-config').innerText(),/改用|自然表演|过多留白|节奏可能/)
   await reviewLength.selectOption('custom')
   await customTarget.fill('47')
@@ -553,21 +612,139 @@ try {
   await page.keyboard.press('Shift+Digit2')
   await page.getByRole('dialog').getByText('在光标处添加角色').waitFor()
   await button('关闭选角').click()
+  const castCards = page.locator('.an-cast .an-character')
+  const originalCast = await castCards.allTextContents()
+  const addClassic = async () => {
+    await page.keyboard.press('Shift+Digit2')
+    await page.getByRole('dialog').locator('.sr-grid button').filter({hasText:'经典火柴人'}).click()
+    await editor.locator('.sr-tag').filter({hasText:'@经典火柴人'}).first().waitFor()
+  }
+  await editor.press('Control+End')
+  await editor.press('Enter')
+  await page.keyboard.insertText('动作：')
+  const originalText = await editor.textContent()
+  await addClassic()
+  await addClassic()
+  assert.equal(await castCards.count(),originalCast.length+1)
+  await editor.press('Backspace')
+  assert.equal(await castCards.count(),originalCast.length+1)
+  await editor.press('Backspace')
+  assert.deepEqual(await castCards.allTextContents(),originalCast)
+  assert.equal(await editor.textContent(),originalText)
+  await addClassic()
+  await editor.press('Backspace')
+  await editor.press('Control+z')
+  await castCards.filter({hasText:'经典火柴人'}).waitFor()
+  await editor.press('Control+End')
+  await editor.press('ArrowLeft')
+  await editor.press('Delete')
+  assert.deepEqual(await castCards.allTextContents(),originalCast)
+  assert.equal(await editor.textContent(),originalText)
+  // Identical 45s scripts: only a newly generated trial draft is shortened.
+  const timedStory = seconds => story+'\n静默：'+(seconds-estimate(story+'\n静默：10秒')+10)+'秒'
+  draftOutput=timedStory(45)
+  assert.equal(estimate(draftOutput),45)
+  rewriteOutput=[timedStory(43),timedStory(41),timedStory(40)]
+  const initialRevisions=revisions.length
+  const createTestDraft=async()=>{
+    await page.locator('#animation-input').fill('做一个60秒的短片')
+    await button('生成剧本').click()
+    await page.locator('.an-steps [aria-current=step]').filter({hasText:'生成动画'}).waitFor()
+  }
+  tasks.balance=6600
+  await page.reload()
+  await timing('30 秒').click()
+  await createTestDraft()
+  assert.equal(revisions.length,initialRevisions)
+  assert.equal(await scriptTime.textContent(),'当前剧本预计时长约 45 秒')
   tasks.trial=true
   tasks.balance=330
   await page.reload()
   const trial=page.locator('.an-trial-length')
-  await trial.getByText('30 秒视频 · 免费试用').waitFor()
+  await trial.getByText('免费试用 · 30 秒').waitFor()
+  assert.match(await info.innerText(), /剧本 30 积分 \+ 动画 300 积分/)
+  assert.equal(await page.locator('.an-welcome').count(),0)
   assert.equal(await timing('自动').count(),0)
-  await page.locator('#animation-input').fill('做一个60秒的短片')
-  await button('生成剧本').click()
-  await page.locator('.an-steps [aria-current=step]').filter({hasText:'生成动画'}).waitFor()
+  await createTestDraft()
+  assert.equal(revisions.length,initialRevisions+3)
+  assert.deepEqual(revisions.slice(initialRevisions).map(r=>r.body.estimateSeconds),[45,43,41])
+  assert.equal(revisions.at(-1).body.script,timedStory(41))
+  assert.deepEqual(revisions.slice(initialRevisions).map(r=>r.body.targetSeconds),[30,30,30])
+  assert.equal(revisions.at(-1).body.revision,'shorten')
+  assert.equal(revisions[initialRevisions].body.targetSeconds,30)
+  assert.equal(revisions[initialRevisions].body.estimateSeconds,45)
+  assert.equal(revisions.at(-1).body.background,'山顶')
+  assert.deepEqual(revisions[initialRevisions].body.roles,['小明'])
+  assert.equal(await scriptTime.textContent(),'当前剧本预计时长约 40 秒')
+  if (isolated) {
+    await button('切换语言').click()
+    await button('English').click()
+    await page.getByText('You can change each character’s look.').waitFor()
+    assert.match(await editor.textContent(),/Silence: \d+ sec/)
+    assert.doesNotMatch(await editor.textContent(),/秒/)
+    await button('Language').click()
+    await button('中文').click()
+  }
+  assert.equal(await rewrite.getByText('AI 精简至约 30 秒').count(),0)
+  await button('生成动画 · 300 积分').waitFor()
   assert.equal(drafts.at(-1).targetSeconds,30)
   assert.equal(tasks.balance,300)
-  await trial.getByText('30 秒视频 · 免费试用').waitFor()
+  await trial.getByText('免费试用 · 30 秒').waitFor()
   assert.equal(await reviewLength.count(),0)
   await button('上一步').click()
-  await trial.getByText('27 秒视频 · 免费试用').waitFor()
+  await trial.getByText('免费试用 · 27 秒').waitFor()
+  // Provider failure and a non-improving draft must not leak through the gate.
+  rewriteOutput=[undefined,timedStory(45),timedStory(27)]
+  await createTestDraft()
+  assert.deepEqual(revisions.slice(initialRevisions+3).map(r=>r.body.targetSeconds),[27,27,27])
+  assert.equal(await scriptTime.textContent(),'当前剧本预计时长约 27 秒')
+  assert.equal(revisions.length,initialRevisions+6)
+  assert.equal(tasks.balance,270)
+  tasks.balance=330
+  await page.reload()
+  await trial.getByText('免费试用 · 30 秒').waitFor()
+  rewriteOutput=undefined
+  await page.locator('#animation-input').fill('试用免费恢复')
+  await button('生成剧本').click()
+  const resumeShortening=button('继续精简（免费）')
+  await resumeShortening.waitFor()
+  assert.equal(await editor.count(),0)
+  assert.equal(tasks.balance,300)
+  const chargedDraftCount=drafts.length
+  rewriteOutput=timedStory(29)
+  await resumeShortening.click()
+  await editor.waitFor()
+  assert.equal(await scriptTime.textContent(),'当前剧本预计时长约 29 秒')
+  assert.equal(tasks.balance,300)
+  assert.equal(drafts.length,chargedDraftCount)
+  // Recovering the original after a reload also runs the free gate.
+  await page.reload()
+  await button('找回剧本原稿（不扣积分）').click()
+  await editor.waitFor()
+  assert.equal(await scriptTime.textContent(),'当前剧本预计时长约 29 秒')
+  assert.equal(tasks.balance,300)
+  assert.equal(drafts.length,chargedDraftCount)
+  const beforeExact=revisions.length
+  tasks.balance=330
+  await page.reload()
+  await trial.getByText('免费试用 · 30 秒').waitFor()
+  draftOutput=timedStory(40)
+  await createTestDraft()
+  assert.equal(revisions.length,beforeExact)
+  assert.equal(await scriptTime.textContent(),'当前剧本预计时长约 40 秒')
+  assert.equal(tasks.balance,300)
+  assert.equal(await rewrite.getByText('AI 精简至约 30 秒').count(),0)
+  await button('生成动画 · 300 积分').waitFor()
+  assert.equal(drafts.at(-1).targetSeconds,30)
+  tasks.balance=330
+  await page.reload()
+  await trial.getByText('免费试用 · 30 秒').waitFor()
+  draftOutput=timedStory(41)
+  rewriteOutput=timedStory(30)
+  await createTestDraft()
+  assert.equal(revisions.length,beforeExact+1)
+  assert.equal(await scriptTime.textContent(),'当前剧本预计时长约 30 秒')
+  await button('上一步').click()
   tasks.balance=0
   await update({finished:true,movie:true,stage:'已完成'})
   await button('购买积分并继续').waitFor()
@@ -586,6 +763,82 @@ try {
   await page.locator('.sm-credits').click()
   await offer.getByText('暂时无法购买').waitFor()
   assert.equal(await offer.locator('a').count(),0)
+  if (isolated) {
+    await page.keyboard.press('Escape')
+    draftOutput='Action: Mira waves at @classic while he waits. She smiles.'
+    draftCast={roles:[{name:'Mira, a young musician',mentions:[[1,'Mira'],[1,'She']]}],uncertain:[[1,'he']]}
+    await createTestDraft()
+    const tag = name => editor.locator('.sr-tag').filter({hasText:new RegExp('^'+name+'$')})
+    const color = item => item.evaluate(el=>getComputedStyle(el).color)
+    const inline = page.locator('dialog[aria-labelledby="sr-title"]')
+    const aiChoice = inline.locator('.sr-ai')
+    const miraCard = castCards.filter({hasText:'Mira'})
+    const originalStory = await editor.textContent()
+    const miraName = miraCard.locator('strong')
+    assert.equal(await miraName.innerText(),'Mira')
+    // The Change look button's hit target covers the whole card, including the name.
+    const bounds = await miraName.boundingBox()
+    await page.mouse.move(bounds.x+2,bounds.y+2)
+    assert.equal(await miraCard.evaluate(card =>
+      card.querySelector('[title]:hover')?.title), 'Mira, a young musician')
+    await tag('Mira').click()
+    await aiChoice.getByText('AI 设计').waitFor()
+    assert.equal(await aiChoice.getAttribute('aria-pressed'),'true')
+    await inline.locator('.sr-grid button').filter({hasText:'阿杰'}).click()
+    await miraCard.locator('.an-current-look').getByText('阿杰',{exact:false}).waitFor()
+    await tag('Mira').click()
+    assert.equal(await aiChoice.getAttribute('aria-pressed'),'false')
+    await aiChoice.click()
+    await miraCard.locator('.an-ai-tag').waitFor()
+    assert.equal(await editor.textContent(),originalStory)
+    const green = await color(tag('@classic'))
+    assert.equal(await color(tag('Mira')),green)
+    assert.equal(await tag('Mira').getAttribute('data-prefix'),'✦')
+    assert.equal(await tag('Mira').getAttribute('data-label'),'')
+    assert.match(await tag('Mira').getAttribute('title'),/AI 设计/)
+    assert.equal(await color(tag('he')),'rgb(245, 196, 131)')
+    assert.notEqual(green,await color(tag('he')))
+    await button('切换语言').click()
+    await button('English').click()
+    await page.getByText('You can change each character’s look.').waitFor()
+    assert.match(await tag('Mira').getAttribute('title'),/AI design/)
+    assert.equal(await tag('he').getAttribute('data-label'),'Review')
+    assert.equal(await color(tag('Mira')),green)
+    assert.equal(await color(tag('@classic')),green)
+    // Cast changes replace prior overrides for the same character only.
+    await tag('Mira').click()
+    await inline.locator('.sr-grid button').filter({hasText:'Xiaomei'}).click()
+    await tag('She').click()
+    await inline.locator('.sr-grid button').filter({hasText:'Ajie'}).click()
+    assert.match(await tag('Mira').getAttribute('title'),/Xiaomei/)
+    assert.match(await tag('She').getAttribute('title'),/Ajie/)
+    await tag('She').click()
+    await inline.locator('.sr-grid [aria-pressed=true]').filter({hasText:'Ajie'}).waitFor()
+    await aiChoice.getByText('AI design').click()
+    assert.match(await tag('She').getAttribute('title'),/AI design/)
+    await tag('She').click()
+    assert.equal(await aiChoice.getAttribute('aria-pressed'),'true')
+    assert.equal(await inline.locator('.sr-grid [aria-pressed=true]').count(),0)
+    await page.keyboard.press('Escape')
+    assert.equal(await editor.textContent(),originalStory)
+    assert.match(await tag('Mira').getAttribute('title'),/AI design/)
+    await miraCard.getByRole('button').click()
+    assert.equal(await lookDialog.locator('h2').innerText(),'Change look for Mira')
+    await lookDialog.locator('.sr-grid button').filter({hasText:'Xiaomei'}).click()
+    assert.equal(await miraName.innerText(),'Mira')
+    await tag('She').click()
+    await inline.locator('.sr-grid button').filter({hasText:'Ajie'}).click()
+    await miraCard.getByRole('button').click()
+    await lookDialog.locator('.sr-grid button').filter({hasText:'Xiaoyu'}).click()
+    for (const name of ['Mira','She']) assert.match(await tag(name).getAttribute('title'),/Xiaoyu/)
+    await miraCard.getByRole('button').click()
+    await lookDialog.locator('.sr-ai').click()
+    for (const name of ['Mira','She']) assert.match(await tag(name).getAttribute('title'),/AI design/)
+    assert.match(await tag('@classic').getAttribute('title'),/Stickman/)
+    assert.equal(await tag('he').getAttribute('data-label'),'Review')
+    assert.equal(await editor.textContent(),originalStory)
+    assert.equal(await color(tag('he')),'rgb(245, 196, 131)')
+  }
   assert.deepEqual(errors, [])
   console.log('Edge: creation, current job, refresh, versions, works, playback, download, reuse, credits and resume OK')
 } finally {
