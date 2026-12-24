@@ -261,7 +261,9 @@ export async function sendLogin(db: Database, env: IdentityEnv, request: Request
   }
 }
 
-export async function redeemLogin(db: Database, login: unknown, url: URL, request?: Request) {
+export type SignupGrant = { environment: 'test' | 'live'; units: number }
+
+export async function redeemLogin(db: Database, login: unknown, url: URL, request?: Request, grant?: SignupGrant & { id: string }) {
   if (!validToken(login)) throw new CommerceError('invalid_link', 401)
   const hash = await digest(login)
   const existing = await sql(db, `SELECT u.id FROM starter_login_links l
@@ -289,6 +291,23 @@ export async function redeemLogin(db: Database, login: unknown, url: URL, reques
       SELECT ?, u.id, a.id, ? FROM starter_users u JOIN starter_accounts a ON a.personal_user = u.id
         JOIN starter_login_links l ON l.login_hash = u.login_hash WHERE l.token_hash = ? AND l.consumed_by = ?`,
     claim, now() + sessionAge, hash, claim),
+    // Only this transaction's newly inserted user and personal account can match.
+    // A stable provider-specific ID also prevents re-grants after account deletion.
+    ...(grant && !existing ? [
+      sql(db, `INSERT INTO starter_orders(id, account_id, buyer_id, request_key, provider, environment, sku,
+          product_ref, kind, units, minor_amount, currency, status, created)
+        SELECT ?, account_id, user_id, 'signup-welcome', 'admin', ?, 'signup-welcome',
+          'signup-welcome', 'pack', ?, 0, 'USD', 'paid', unixepoch()
+        FROM starter_sessions WHERE token_hash = ? AND user_id = ? AND account_id = ?
+        ON CONFLICT(id) DO NOTHING`, grant.id, grant.environment, grant.units, claim, user, account),
+      sql(db, `INSERT INTO starter_charges(id, order_id, provider, environment, payment_ref, cycle_ref,
+          minor_amount, currency, units)
+        SELECT id, id, provider, environment, id, 'one', 0, currency, units FROM starter_orders
+        WHERE id = ? AND account_id = ?`, grant.id, account),
+      sql(db, `INSERT INTO starter_credit_batches(id, account_id, units, starts)
+        SELECT id, account_id, units, unixepoch() FROM starter_orders WHERE id = ? AND account_id = ?`,
+      grant.id, account),
+    ] : []),
     sql(db, 'UPDATE starter_session_details SET browser = ? WHERE token_hash = ?', browser, claim),
     sql(db, 'DELETE FROM starter_sessions WHERE expires <= unixepoch()'),
   ])

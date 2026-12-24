@@ -5,6 +5,7 @@ import {
 } from './accounts.ts'
 import { applyEvent, catalog, checkout, entitlements, mode, portal, providers, type Adapters, type BillingEnv } from './billing.ts'
 import { CommerceError, digest, now, sql, token, type Database } from './db.ts'
+import { welcomePoints } from '../stickman/creditPack.ts'
 import {
   displayProfile, profileCookie, beginGoogle, beginGoogleLink, beginGoogleOneTap, finishGoogle, finishGoogleOneTap, googleEnabled, googleOneTapClientId,
 } from './google.ts'
@@ -162,7 +163,9 @@ export async function commerce(request: Request, env: BillingEnv & ResourcesEnv 
     if (method === 'POST' && (action === 'google/one-tap/start' || action === 'google/one-tap')) {
       if (!googleOneTapClientId(env)) throw new CommerceError('not_found', 404)
       const data = await body(request)
-      if (action === 'google/one-tap') return await finishGoogleOneTap(db, env, request, data, headers)
+      if (action === 'google/one-tap') return await finishGoogleOneTap(db, env, request, data, headers,
+        env.COMMERCE_GOOGLE_ONLY === 'true' && env.COMMERCE_LOCAL_PREVIEW !== 'true'
+          ? { environment, units: welcomePoints } : undefined)
       await enforceRateLimit(db, env, request, RATE_LIMITS.googleStart)
       const start = await beginGoogleOneTap(db, request)
       return json({ nonce: start.nonce }, 200, { 'Set-Cookie': start.cookie })
@@ -267,7 +270,11 @@ export async function commerce(request: Request, env: BillingEnv & ResourcesEnv 
           }).catch(() => console.error('Acceptance credit adjustment unavailable'))
         }
       }
+      const welcome = source === 'session' && kind === 'personal' && env.COMMERCE_GOOGLE_ONLY === 'true' &&
+        await sql(db, `SELECT 1 FROM starter_orders WHERE account_id = ? AND request_key = 'signup-welcome'
+          AND provider = 'admin' AND environment = ? AND status = 'paid'`, accountId, environment).first()
       return json({ accountId, scopeVersion, session, profile, settings, role, kind, teams, agent: env.COMMERCE_AGENT === 'true',
+        ...(welcome ? { welcome: true } : {}),
         ...(source === 'session' && env.MEDIA_BUCKET ? { files: true } : {}),
         accounts: source === 'session' ? (await listAccounts(db, context, teams)).results : [] })
     }

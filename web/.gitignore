@@ -17,3 +17,8 @@ renderer/preview-cache/*.img
 # Fixed, short UI audition clips only. Rendered media stays ignored.
 !/public/stickman-voices/zh-*.mp3
 !/public/stickman-voices/en-*.mp3
+# Public inspiration gallery
+!/public/inspiration/twogirl.mp4
+!/public/inspiration/btc.mp4
+!/public/inspiration/facebook.mp4
+!/public/inspiration/yunshi.mp4

@@ -218,6 +218,24 @@ test('One Tap requires explicit opt-in, a valid Google credential and a single-u
   assert.equal((await account.json()).settings.method, 'google')
   assert.equal(f.sqlite.prepare('SELECT count(*) AS count FROM starter_sessions').get()!.count, 1)
   assert.equal(f.passwordless.length, 0)
+  const studio = { ...env, COMMERCE_GOOGLE_ONLY: 'true' }
+  const login = async (sub: string) => {
+    const flow = await begin({ ...profile, sub })
+    const result = await commerce(request(finish, flow.form, flow.cookie), studio)
+    assert.equal(result.status, 200)
+    const auth = result.headers.getSetCookie().find(item => item.startsWith('starter_account='))!.split(';')[0]
+    const view = await (await commerce(request('account', undefined, auth), studio)).json()
+    const scope = view.accountId + ':' + view.scopeVersion
+    const access = await commerce(request('entitlements', undefined, auth, scope), studio)
+    assert.equal((await access.json()).units, sub === 'new-studio' ? 300 : 0)
+    return view
+  }
+  assert.equal((await login('one-tap-user')).welcome, undefined)
+  const [a,b] = await Promise.all([login('new-studio'), login('new-studio')])
+  assert.ok(a.welcome && b.welcome)
+  assert.equal(a.accountId, b.accountId)
+  await login('new-studio')
+  assert.equal(f.sqlite.prepare('SELECT sum(units) AS n FROM starter_credit_batches').get()!.n, 300)
 })
 
 test('OAuth and One Tap share a Google subject but only an explicit link joins the email account', async t => {

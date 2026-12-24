@@ -1,6 +1,6 @@
 import {
   assertUserActive, emailAddress, issueSessionForUser, loginHash, redeemLogin, scopeGuard,
-  type AccountContext, type IdentityEnv,
+  type AccountContext, type IdentityEnv, type SignupGrant,
 } from './accounts.ts'
 import { bytes, CommerceError, digest, now, same, sql, token, validToken, type Database } from './db.ts'
 import { locale } from './messages.ts'
@@ -122,7 +122,7 @@ export async function displayProfile(request: Request, env: IdentityEnv, credent
   return JSON.parse(decodeURIComponent(payload))
 }
 
-export async function finishGoogleOneTap(db: Database, env: IdentityEnv, request: Request, data: Record<string, unknown>, headers: HeadersInit) {
+export async function finishGoogleOneTap(db: Database, env: IdentityEnv, request: Request, data: Record<string, unknown>, headers: HeadersInit, grant?: SignupGrant) {
   const client = googleOneTapClientId(env)
   const verifier = readBinding(request, oneTapBinding(request).name)
   const { nonce, credential } = data
@@ -137,7 +137,7 @@ export async function finishGoogleOneTap(db: Database, env: IdentityEnv, request
   const result = new Headers(headers)
   result.append('Set-Cookie', oneTapBinding(request).cookie(''))
   const url = new URL(request.url)
-  const session = await googleSession(db, subjectHash, url, request)
+  const session = await googleSession(db, subjectHash, url, request, grant)
   result.append('Set-Cookie', session)
   const { name, email, picture } = identity
   const payload = encodeURIComponent(JSON.stringify({ name, email, picture }))
@@ -361,7 +361,7 @@ export async function finishGoogle(db: Database, env: IdentityEnv, request: Requ
   return new Response(null, { status: 303, headers: result })
 }
 
-async function googleSession(db: Database, subjectHash: string, url: URL, request: Request) {
+async function googleSession(db: Database, subjectHash: string, url: URL, request: Request, grant?: SignupGrant) {
   // Standard Google sign-in: ONLY follow an explicitly verified link in starter_identities.
   // Never auto-merge based on an OAuth email claim alone.
   let linkedUser: { user_id: string } | null = null
@@ -375,5 +375,7 @@ async function googleSession(db: Database, subjectHash: string, url: URL, reques
   if (linkedUser) return issueSessionForUser(db, linkedUser.user_id, url, request)
   const login = token()
   await sql(db, 'INSERT INTO starter_login_links VALUES (?, ?, ?, NULL)', await digest(login), 'google:' + subjectHash, now() + 60).run()
-  return redeemLogin(db, login, url, request)
+  return redeemLogin(db, login, url, request, grant && {
+    ...grant, id: 'welcome-' + await digest('welcome:' + grant.environment + ':' + subjectHash),
+  })
 }

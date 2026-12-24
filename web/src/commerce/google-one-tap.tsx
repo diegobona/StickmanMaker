@@ -10,19 +10,19 @@ interface GoogleIdentity {
   prompt(): void
   cancel(): void
   disableAutoSelect?(): void
-  renderButton(parent: HTMLElement, options: { type: 'standard'; text: 'continue_with'; shape: 'pill'; locale?: string }): void
+  renderButton(parent: HTMLElement, options: { type: 'standard'; text: 'continue_with'; shape: 'pill'; locale?: string; theme?: 'filled_black'; width?: number }): void
 }
 
 const identity = () => (window as Window & { google?: { accounts?: { id?: GoogleIdentity } } }).google?.accounts?.id
 let loading: Promise<GoogleIdentity> | undefined
 
-function loadIdentity() {
+function loadIdentity(locale?: string) {
   const ready = identity()
   if (ready) return Promise.resolve(ready)
   if (!loading) {
     loading = new Promise<GoogleIdentity>((resolve, reject) => {
       const script = document.createElement('script')
-      script.src = 'https://accounts.google.com/gsi/client'
+      script.src = 'https://accounts.google.com/gsi/client' + (locale ? '?hl=' + encodeURIComponent(locale) : '')
       script.async = true
       script.referrerPolicy = location.protocol === 'http:' ? 'no-referrer-when-downgrade' : 'strict-origin'
       const failed = () => {
@@ -73,7 +73,7 @@ export function GoogleOneTap(props: Props) {
     let active: GoogleIdentity | undefined
     let submitted = false
     async function mount() {
-      const id = await loadIdentity()
+      const id = await loadIdentity(locale)
       if (signal.aborted) return
       const { nonce } = await current.current.start(signal)
       if (signal.aborted) return
@@ -90,7 +90,23 @@ export function GoogleOneTap(props: Props) {
           })
         },
       })
-      if (showButton && container) id.renderButton(container, { type: 'standard', text: 'continue_with', shape: 'pill', locale })
+      if (showButton && container) {
+        // The SDK's temporary label can use the first locale loaded on this page.
+        // Wait for the localized Google frame, with a fallback for unframed buttons.
+        if (locale) {
+          container.style.visibility = 'hidden'
+          const reveal = () => { if (!signal.aborted) container.style.visibility = '' }
+          container.addEventListener('load', event => {
+            if (event.target instanceof HTMLIFrameElement) reveal()
+          }, { capture: true, signal })
+          const timeout = window.setTimeout(reveal, 3000)
+          signal.addEventListener('abort', () => clearTimeout(timeout), { once: true })
+        }
+        id.renderButton(container, {
+          type: 'standard', text: 'continue_with', shape: 'pill', locale,
+          ...(locale ? { theme: 'filled_black' as const, width: Math.min(268, container.clientWidth || 268) } : {}),
+        })
+      }
       if (location.protocol === 'https:' && !prompted.current && !current.current.busy) {
         prompted.current = true
         id.prompt()

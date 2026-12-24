@@ -1,12 +1,46 @@
 import { useStudioLocale } from './studioLocale'
 import { Compartment, EditorState, Transaction } from '@codemirror/state'
-import { Decoration, EditorView, keymap } from '@codemirror/view'
+import { Decoration, EditorView, keymap, WidgetType } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { registry, profileFor } from './identities.ts'
 import { useLibrary } from './RoleLibrary.tsx'
 import { fastScriptLimit } from './script.ts'
 import type { StoryRoles } from './storyRoles.ts'
+
+const englishLabels = new Map(Object.entries({
+  旁白: 'Narration', 解说: 'Narration', 画面: 'Visual', 动作: 'Action', 出场: 'Entrance',
+  静默: 'Silence', 停顿: 'Pause', 对白: 'Dialogue', 台词: 'Dialogue', 画外音: 'Voice-over',
+  心声: 'Thought', 内心独白: 'Inner monologue', 音效: 'Sound effect', 字幕: 'Subtitles',
+  转场: 'Transition', 镜头: 'Shot', 场景: 'Scene', 背景音乐: 'Background music',
+}))
+
+class ScriptLabel extends WidgetType {
+  readonly label: string
+  constructor(label: string) { super(); this.label = label }
+  eq(other: ScriptLabel) { return this.label === other.label }
+  toDOM() {
+    const span = document.createElement('span')
+    span.textContent = this.label
+    return span
+  }
+}
+
+// Preserve source offsets for role bindings, timing, undo and production.
+function localizedLabels(text: string) {
+  const ranges = []
+  for (const match of text.matchAll(/^(\s*)(?:【([^】\n]+)】|\[([^\]\n]+)\]|([\p{Script=Han}]+)[ \t]*[:：])/gmu)) {
+    const name = match[2] ?? match[3] ?? match[4]
+    const label = englishLabels.get(name)
+    if (!label) continue
+    const from = match.index + match[1].length
+    const to = match.index + match[0].length
+    const title = match[4] ? label + ':' : '[' + label + ']'
+    const widget = new ScriptLabel(title + (text[to] && !/\s/.test(text[to]) ? ' ' : ''))
+    ranges.push(Decoration.replace({widget}).range(from, to))
+  }
+  return Decoration.set(ranges)
+}
 
 type Props = {
   editorId?: string
@@ -182,6 +216,7 @@ export function InlineStory(props: Props) {
         },
       }).range(h.start, h.end)
     })
+    const labels = lang === 'en' ? localizedLabels(text) : Decoration.none
     const before = view.state.doc.toString()
     const different = before !== text
     // A picker insertion is one undoable edit at the caret. Loading a different
@@ -201,6 +236,8 @@ export function InlineStory(props: Props) {
           : {}),
       effects: layers.current.reconfigure([
         EditorView.decorations.of(Decoration.set(marks, true)),
+        EditorView.decorations.of(labels),
+        EditorView.atomicRanges.of(() => labels),
         EditorView.editable.of(!disabled),
         EditorState.readOnly.of(disabled),
       ]),

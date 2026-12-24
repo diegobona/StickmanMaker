@@ -45,12 +45,21 @@ main.sm {
 .sm .sm-pack :is(a,button:disabled) {display:block;width:100%;text-align:center;text-decoration:none;border-radius:10px;font-weight:600;background:var(--accent);color:var(--deep);margin-top:22px;padding:12px;border:0}
 .sm .sm-pack button:disabled {background:var(--control);color:var(--muted);opacity:1}
 .sm .sm-account {gap:18px}
+.sm .sm-guest {grid-column:-2}
+.sm .sm-top .sm-sign-in {border:0;border-radius:22px;background:var(--accent);color:var(--deep);padding:8px 16px;white-space:nowrap;font-weight:600}
+.sm .sm-auth {text-align:center;width:min(360px,94vw)}
+.sm .sm-auth .sm-google {margin-inline:auto;width:min(268px,100%);min-height:40px;color-scheme:light}
+.sm .sm-auth .sm-google>div {display:flex;justify-content:center;min-height:40px}
+.sm .sm-top .sm-locale {position:relative;z-index:6}
 .sm .sm-top .sm-language {
-  display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;
-  padding:7px 10px;border:1px solid var(--edge);border-radius:20px;
-  background:transparent;color:var(--muted);font-size:14px;min-height:36px;
+  display:grid;place-items:center;width:38px;height:38px;padding:0;border:1px solid var(--edge);
+  border-radius:50%;background:transparent;color:var(--ink)
 }
-.sm .sm-top>.sm-language {grid-column:-2;justify-self:end}
+.sm .sm-locales {position:absolute;right:0;top:calc(100% + 7px);width:150px;border:1px solid var(--edge);border-radius:10px;padding:5px;background:var(--panel);box-shadow:0 10px 26px #0005}
+.sm .sm-locales button {display:flex;align-items:center;width:100%;gap:12px;padding:9px;border:0;background:none;color:var(--ink);font-size:16px;border-radius:6px}
+.sm .sm-locales button small {font-size:11px;font-weight:700;width:20px;color:var(--muted)}
+.sm .sm-locales button:is(:hover,:focus-visible) {background:var(--control)}
+.sm .sm-locales button[aria-pressed=true] small {color:var(--accent)}
 .sm .sm-top .sm-language:hover,.sm .sm-top .sm-language:focus-visible {color:var(--accent);border-color:currentColor}
 .sm[lang=en] .an-steps,.sm[lang=en] .an-role-heading,.sm[lang=en] .an-cost {flex-wrap:wrap}
 .sm[lang=en] .an-steps {font-size:clamp(13px,2vw,18px)}
@@ -61,8 +70,8 @@ main.sm {
   .sm[lang] .sm-top nav {grid-area:2 / 1 / 3 / -1;justify-content:center}
 }
 @media(max-width:530px){
-  .sm .sm-top .sm-language {padding:5px 7px;font-size:12px;min-height:32px}
-  .sm .sm-top .sm-language svg,.sm[lang=en] .sm-top nav svg {display:none}
+  .sm .sm-top .sm-language {width:34px;height:34px}
+  .sm[lang=en] .sm-top nav svg {display:none}
   .sm .sm-top .sm-account {gap:6px}
   .sm[lang=en] .an-steps {gap:6px}
 }
@@ -104,6 +113,12 @@ main.sm {
 }
 .sm .sm-create textarea:focus,.sm .sr-story:focus-within {outline:0;border-color:#478c79;box-shadow:0 0 0 4px #69dcc30d}
 .sm .an-prompt {position:relative}
+.sm .an-examples,.sm .an-examples dialog>div {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.sm .an-examples {margin-top:14px;color:var(--muted);font-size:14px}
+.sm .an-examples button {max-width:100%;padding:7px 13px;border-radius:20px;border:1px solid var(--edge);color:var(--ink);background:var(--control);font-size:14px;font-weight:500;white-space:normal;text-align:left}
+.sm .an-examples button:is(:hover,:focus-visible) {color:var(--accent);border-color:var(--accent)}
+.sm .an-examples dialog>div {justify-content:flex-end}
+.sm .an-examples dialog button:last-child {background:var(--accent);color:var(--deep)}
 .sm .sm-create .an-prompt textarea {margin:0;min-height:186px;height:186px;padding:23px 26px 46px;border-radius:15px;font:inherit;font-size:18px;line-height:1.96;letter-spacing:.4px}
 .sm .an-prompt span {position:absolute;bottom:15px;right:22px;color:#899da6;font-size:14px;pointer-events:none}
 .sm .an-length {margin:30px 0 0}
@@ -163,8 +178,11 @@ main.sm {
 
 .sm .an-config .an-summary {padding:0;border:0;margin-top:12px}
 .sm .an-script-heading {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
-.sm .an-script-heading small {font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.sm .an-script-heading small:not(:empty) {display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:20px;background:var(--soft);color:var(--accent);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.sm .an-script-heading small strong {font-size:18px;color:inherit;white-space:nowrap}
 .sm .an-config .an-rewrite:empty {display:none}
+.sm .an-welcome {color:var(--accent);font-size:14px}
+.sm .an-config .an-shortfall {color:var(--ink);font-size:15px}
 .sm .an-config .an-rewrite button {flex:1 0 auto}
 .sm .an-form>.st-tools {border-top:1px solid var(--line);padding:22px 34px 14px;justify-content:space-between}
 .sm .an-form>.st-tools button:first-child {display:flex;align-items:center;gap:8px;color:var(--muted);background:none}
@@ -240,10 +258,12 @@ main.sm {
 }
 
 .sm .sm-profile summary {position:relative}
-.sm .sm-profile summary::after {inset:0 -22px 0 0}
-.sm .sm-profile {margin-right:22px}
+.sm .sm-profile summary::after {display:none}
+
 .sm .sm-account>svg {position:absolute;right:0}
 .sm .an-summary .an-go {flex-shrink:0}
+.sm .sm-inline-login {max-width:100%;align-self:center}
+.sm .sm-inline-login a {color:var(--accent)}
 .sm .an-gallery .an-quote p {color:var(--muted)}
 .sm .an-cover span {color:#fff}
 .sm .sm-create .an-grid>button {margin-top:20px}
@@ -319,4 +339,50 @@ main.sm {
   .sm .an-config .an-length {margin:14px 0}
   .sm .an-form>.st-tools {padding-top:14px;padding-bottom:8px}
   .sm .an-form>small {margin-bottom:12px}
+}
+@media(max-width:400px){
+  .sm .sm-top .sm-credits {padding:3px 5px;font-size:12px;gap:2px}
+  .sm .sm-top .sm-credits svg {width:15px}
+  .sm .sm-top .sm-profile summary {width:32px;height:32px}
+  .sm .sm-top .sm-language {width:32px;height:32px}
+}
+.sm .an-examples .an-example {position:relative}
+.sm .an-examples .an-example:is(:hover,:focus-visible)::after {
+  content:attr(data-genre);position:absolute;z-index:3;left:50%;bottom:calc(100% + 7px);transform:translateX(-50%);
+  background:var(--well);color:var(--accent);border:1px solid var(--edge);border-radius:8px;
+  padding:5px 10px;font-size:13px;white-space:nowrap;box-shadow:0 5px 14px #0004;pointer-events:none
+}
+.sm .an-examples .an-refresh {display:grid;place-items:center;width:36px;height:36px;padding:0;border-radius:50%;color:var(--muted)}
+@media(prefers-reduced-motion:no-preference){
+  .sm .an-refresh svg {transition:transform .25s}
+  .sm .an-refresh:hover svg {transform:rotate(90deg)}
+}
+.sm .inspire {max-width:952px;margin:48px auto 0}
+.sm .inspire h2 {font-size:24px;margin:0 0 20px}
+.sm .film-row {display:grid;grid-template-columns:256fr repeat(3,81fr);gap:14px}
+.sm .film-row article {min-width:0;display:flex;flex-direction:column;align-items:start}
+.sm .inspire button {padding:0;background:none;border:0;color:inherit;cursor:pointer}
+.sm .inspire .film-cover {display:block;width:100%;position:relative;text-align:left;font-size:14px;line-height:20px}
+.sm .film-cover img {display:block;width:100%;aspect-ratio:9/16;border-radius:14px;object-fit:cover}
+.sm .film-row article:first-child img {aspect-ratio:16/9}
+.sm .film-cover span,.sm .film-cover time {position:absolute;background:#081317d9;color:white;border-radius:7px;font-size:12px;padding:2px 7px}
+.sm .film-cover span {left:8px;top:8px}
+.sm .film-cover time {right:8px;bottom:38px}
+.sm .film-cover svg {position:absolute;width:40px;left:50%;top:calc(50% - 15px);transform:translate(-50%,-50%)}
+.sm .film-cover:hover img {outline:2px solid var(--accent)}
+.sm .film-cover strong {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-top:10px}
+.sm .inspire .film-use {font-size:14px;color:var(--accent);padding:6px 0}
+.sm .inspire .film-use:hover {text-decoration:underline}
+.sm .inspire dialog {width:min(680px,94vw);padding:20px;max-height:92dvh;border-radius:18px;box-sizing:border-box}
+.sm .inspire header {display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.sm .inspire header h2 {font-size:20px;margin:0}
+.sm .inspire header button {font-size:26px;width:36px}
+.sm .inspire dialog video {display:block;max-height:55dvh;object-fit:contain;background:#080e10}
+.sm .inspire dialog p {line-height:1.55;margin:14px 0}
+.sm .inspire dialog .film-use {background:var(--accent);color:var(--deep);font-weight:700;padding:10px 16px;border-radius:10px}
+@media(max-width:820px){
+  .sm .film-row {grid-template-columns:repeat(3,1fr);gap:10px}
+  .sm .film-row article:first-child {grid-column:1/-1}
+  .sm .film-cover span {font-size:11px;left:4px;top:5px;padding:1px 4px}
+  .sm .inspire .film-use {font-size:12px}
 }

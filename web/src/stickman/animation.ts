@@ -1,4 +1,5 @@
 import { maxSeconds, minSeconds, requestedSeconds, validDuration } from './duration.ts'
+import { pointsPerSecond } from './creditPack.ts'
 import { hanCount, readLabel, speakerName } from './script.ts'
 import { type Catalog, replaceReferences } from './identities.ts'
 import { retainPicks, type StoryRoles } from './storyRoles.ts'
@@ -95,6 +96,11 @@ export function animationTiming(estimate: number, target?: number) {
   const tooLong = estimate > maxSeconds
   const seconds = invalid || tooLong ? 0 : (target ?? estimate)
   return { invalid, tooLong, seconds, overrun: target && !invalid ? Math.max(0, estimate - target) : 0 }
+}
+
+export function affordableSeconds(balance: number, draftCredit: number) {
+  const seconds = Math.floor((balance + draftCredit) / pointsPerSecond)
+  return seconds >= minSeconds ? Math.min(seconds, maxSeconds) : 0
 }
 
 export function revisionGoals(estimate: number, target?: number) {

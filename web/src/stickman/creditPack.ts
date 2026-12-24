@@ -4,6 +4,8 @@ export const pack = {
 } as const
 export const pointsPerSecond = 10
 export const newScriptPoints = 30
+export const welcomePoints = 300
+export const defaultSeconds = 30
 export const packPrice = '$' + (pack.amount / 100).toFixed(2)
 export const packLink = (locale: string) => '/account?sku=' + pack.sku + '&lang=' + locale
 

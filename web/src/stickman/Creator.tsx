@@ -15,7 +15,7 @@ import { LibraryProvider, LibraryPage } from './RoleLibrary.tsx'
 import './creator.css'
 import './mint.css'
 
-type Scope = { accountId: string; scopeVersion: number; profile?: {name?: string; email?: string; picture?: string} }
+type Scope = { accountId: string; scopeVersion: number; welcome?: boolean; profile?: {name?: string; email?: string; picture?: string} }
 type Item = { id: string; title: string; state: string; stage: string }
 type Job = Item & {
   engine?: 'fast' | 'studio' | null
@@ -333,7 +333,7 @@ const menu = [
 
 type BillingOffer = Parameters<typeof matchesPack>[0] & { available: boolean }
 
-function CreditOffer({ scope, local, credits }: { scope: Scope; local: boolean; credits?: number }) {
+function CreditOffer({ scope, local, credits, trigger }: { scope: Scope; local: boolean; credits?: number; trigger: React.Ref<HTMLButtonElement> }) {
   const { ui, lang } = useStudioLocale()
   const dialog = useRef<HTMLDialogElement>(null)
   const [available, setAvailable] = useState<boolean>()
@@ -348,7 +348,7 @@ function CreditOffer({ scope, local, credits }: { scope: Scope; local: boolean; 
     }
   }
   return <>
-    <button type="button" className="sm-credits" title={ui('购买积分')} aria-haspopup="dialog"
+    <button ref={trigger} type="button" className="sm-credits" title={ui('购买积分')} aria-haspopup="dialog"
       aria-label={ui('可用积分') + ' ' + (credits ?? ui('加载中')) + ui('，购买积分')} onClick={() => void open()}>
       <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
         <circle cx="8.5" cy="8.5" r="6.5" />
@@ -373,12 +373,21 @@ export function Creator() {
   const { ui, lang } = useStudioLocale()
   const [running, setRunning] = useState(0)
   const [clientId, setClientId] = useState<string>()
-  const prompted = useRef(false)
+  // The explicit sign-in dialog already contains Google's button.
+  const prompted = useRef(true)
+  const signInDialog = useRef<HTMLDialogElement>(null)
+  const [signingIn, setSigningIn] = useState(false)
+  const signInLabel = lang === 'en' ? 'Sign in' : '登录'
+  function openLogin() {
+    setSigningIn(true)
+    signInDialog.current?.showModal()
+  }
   const [scope, setScope] = useState<Scope>()
   const [avatarFailed, setAvatarFailed] = useState(false)
   const profile = scope?.profile
   const accountName = profile?.name || profile?.email?.split('@')[0] || ui('我的账户')
   const accountMenu = useRef<HTMLDetailsElement>(null)
+  const creditOffer = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     function dismiss(event: PointerEvent) {
       const menu = accountMenu.current
@@ -400,7 +409,8 @@ export function Creator() {
   const [status, setStatus] = useState('loading')
   const [animationReady, setAnimationReady] = useState(true)
   const [balance, setBalance] = useState<Balance>()
-  const [workspace, setWorkspace] = useState<'studio' | 'auto' | 'library' | 'works' | 'animation'>('animation')
+  const [requestedWorkspace, setWorkspace] = useState<'studio' | 'auto' | 'library' | 'works' | 'animation'>('animation')
+  const workspace = scope ? requestedWorkspace : 'animation'
   const [useFast, setFast] = useState(true)
   const [items, setItems] = useState<Item[]>([])
   const [selected, select] = useState('')
@@ -526,6 +536,58 @@ export function Creator() {
     setJob(undefined)
     submission.current = ''
   }
+  const accountScope = scope ? scope.accountId + ':' + scope.scopeVersion : ''
+  const login = !scope && status !== 'loading' ? (
+    <div className="sm-inline-login">
+      {clientId && <div className="sm-google">
+        <GoogleOneTap clientId={clientId} locale={lang === 'zh' ? 'zh-CN' : 'en'} prompted={prompted} showButton busy={busy} retry={ui('重新加载 Google 登录')}
+          start={signal => api('commerce/google/one-tap/start', undefined, {
+            signal, method:'POST', headers:{'Content-Type':'application/json'}, body:'{}',
+          })}
+          signIn={async form => {
+            setBusy(true)
+            setError('')
+            try {
+              await api('commerce/google/one-tap', undefined, {
+                method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(form),
+              })
+              setScope(await api<Scope>('commerce/account'))
+              setSigningIn(false)
+              return true
+            } catch {
+              setError('Google 登录未完成，请重试。')
+              return false
+            } finally {
+              setBusy(false)
+            }
+          }}
+        />
+      </div>}
+      {status === 'local' ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              await api('commerce/local-sign-in', undefined, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: '{}',
+              })
+              setScope(await api<Scope>('commerce/account'))
+              setSigningIn(false)
+            })
+          }
+        >
+          {ui('使用本地测试账户')}
+        </button>
+      ) : clientId ? null : status === 'ready' ? (
+        <a href={'/account?lang=' + lang}>{ui('使用 Google 登录')}</a>
+      ) : (
+        <p>{ui('登录暂不可用，请稍后重试。')}</p>
+      )}
+    </div>
+  ) : null
   return (
     <main lang={lang} className="sm">
       <header className="sm-top">
@@ -539,7 +601,10 @@ export function Creator() {
           </svg>
           Stickman Studio
         </strong>
-        {!scope && <LanguageSwitch />}
+        {!scope && <div className="sm-account sm-guest">
+          <button type="button" className="sm-sign-in" onClick={openLogin} disabled={status === 'loading'}>{signInLabel}</button>
+          <LanguageSwitch />
+        </div>}
         {scope && <>
           <nav aria-label={ui('主菜单')}>
             {menu.map(([key, href, title]) => (
@@ -550,8 +615,7 @@ export function Creator() {
             ))}
           </nav>
           <div className="sm-account">
-            <LanguageSwitch />
-            <CreditOffer key={scope.accountId} scope={scope} local={status === 'local'} credits={credits} />
+            <CreditOffer key={scope.accountId} trigger={creditOffer} scope={scope} local={status === 'local'} credits={credits} />
             <details className="sm-profile" ref={accountMenu}
               onKeyDown={event => {
                 if (event.key === 'Escape') {
@@ -590,82 +654,33 @@ export function Creator() {
                 </button>
               </div>
             </details>
-            <Icon name="chev" />
+            <LanguageSwitch />
           </div>
         </>}
       </header>
-      {error && <p role="alert">{ui(error)}</p>}
-      {!scope ? (
-        <section className="sm-login">
-          <h1>{ui('创作火柴人短视频')}</h1>
-          <p>{ui('从一句创意到完整剧本，用 AI 制作自己的火柴人动画。')}</p>
-          <a href={'/pricing?lang=' + lang}>{ui('查看积分包')}</a>
-          {!animationReady && <p role="status">{ui('动画制作暂未开放。')}</p>}
-          {clientId && <div className="sm-google">
-            <GoogleOneTap clientId={clientId} locale={lang === 'zh' ? 'zh-CN' : 'en'} prompted={prompted} showButton busy={busy} retry={ui('重新加载 Google 登录')}
-              start={signal => api('commerce/google/one-tap/start', undefined, {
-                signal, method:'POST', headers:{'Content-Type':'application/json'}, body:'{}',
-              })}
-              signIn={async form => {
-                setBusy(true)
-                setError('')
-                try {
-                  await api('commerce/google/one-tap', undefined, {
-                    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(form),
-                  })
-                  setScope(await api<Scope>('commerce/account'))
-                  return true
-                } catch {
-                  setError('Google 登录未完成，请重试。')
-                  return false
-                } finally {
-                  setBusy(false)
-                }
-              }}
-            />
-          </div>}
-          {status === 'local' ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await api('commerce/local-sign-in', undefined, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: '{}',
-                  })
-                  setScope(await api<Scope>('commerce/account'))
-                })
-              }
-            >
-              {ui('使用本地测试账户')}
-            </button>
-          ) : status === 'loading' ? (
-            <p>{ui('正在连接…')}</p>
-          ) : clientId ? null : status === 'ready' ? (
-            <a href={'/account?lang=' + lang}>{ui('使用 Google 登录')}</a>
-          ) : (
-            <p>{ui('登录暂不可用，请稍后重试。')}</p>
-          )}
-        </section>
-      ) : !animationReady ? (
+      {!scope && <dialog className="sm-pack sm-auth" ref={signInDialog} onClose={() => setSigningIn(false)} aria-labelledby="sm-auth-title">
+        <button className="sm-pack-close" type="button" aria-label={lang === 'en' ? 'Close' : '关闭'} onClick={() => signInDialog.current?.close()}>×</button>
+        <h2 id="sm-auth-title">{signInLabel}</h2>
+        {signingIn && login}
+        {error && <p role="alert">{ui(error)}</p>}
+      </dialog>}
+      {error && !signingIn && <p role="alert">{ui(error)}</p>}
+      {!animationReady ? (
         <section className="sm-login">
           <h1>{ui('已登录 Stickman Studio')}</h1>
           <p role="status">{ui('动画制作暂未开放。')}</p>
           <a href={'/pricing?lang=' + lang}>{ui('查看积分包')}</a>
         </section>
       ) : (
-        <LibraryProvider
-          key={scope.accountId + ':' + scope.scopeVersion}
-          scope={scope.accountId + ':' + scope.scopeVersion}
-        >
+        <LibraryProvider scope={accountScope}>
           <div className={'sm-grid' + (workspace === 'animation' ? ' sm-create' : '') + (['library','animation','works'].includes(workspace) ? ' rl-wide' : '')}>
             <section>
               {workspace === 'library' && <LibraryPage />}
               <div hidden={workspace !== 'animation' && workspace !== 'works'}>
-                <Animation works={workspace === 'works'} setRunning={setRunning} balance={credits} setBalance={setCredits} active={workspace === 'animation'} scope={scope.accountId + ':' + scope.scopeVersion} />
+                <Animation login={!scope && status !== 'loading' ? openLogin : undefined} welcome={scope?.welcome} buy={() => creditOffer.current?.click()}
+                  works={workspace === 'works'} setRunning={setRunning} balance={credits} setBalance={setCredits} active={workspace === 'animation'} scope={accountScope} />
               </div>
+              {scope && <>
               <div hidden={workspace !== 'studio'}>
                 <Studio
                   enabled={!!balance?.studio}
@@ -746,8 +761,9 @@ export function Creator() {
                   </button>
                 ))}
               </div>
+              </>}
             </section>
-            <section hidden={workspace === 'library' || workspace === 'animation' || (workspace === 'works' && !items.length)} aria-label="成片预览">
+            {scope && <section hidden={workspace === 'library' || workspace === 'animation' || (workspace === 'works' && !items.length)} aria-label="成片预览">
               <h2>{job ? '项目详情' : '成片预览'}</h2>
               {job && job.id === selected ? (
                 <>
@@ -879,7 +895,7 @@ export function Creator() {
               ) : (
                 <p>选择项目即可查看进度或下载成片。</p>
               )}
-            </section>
+            </section>}
           </div>
         </LibraryProvider>
       )}

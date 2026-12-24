@@ -1,10 +1,13 @@
+import { Inspiration, type Film } from './Inspiration.tsx'
+import { drawExamples, type Example } from './examples.ts'
 import { useStudioLocale } from './studioLocale'
-import { pointsPerSecond } from './creditPack.ts'
+import { defaultSeconds, pointsPerSecond, welcomePoints } from './creditPack.ts'
 import { Icon, PaperPlane } from './StudioArt.tsx'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import {
   animationCast,
+  affordableSeconds,
   animationRequest,
   animationSeconds,
   animationStyles,
@@ -87,6 +90,8 @@ function Progress({ job, estimate }: { job: Task; estimate: number }) {
 
 const presets = [30, 60, 90, 120]
 type DurationChoice = 'auto' | 'custom' | number
+
+
 
 function FilmLength({
   target, estimate, detected, custom, choose, disabled, writing, jobs, action, draftPrice,
@@ -198,7 +203,10 @@ function Film({job, scope, preview}: {job: Task; scope: string; preview: boolean
   </>
 }
 
-export function Animation({ scope, active, works, setRunning, balance, setBalance }: {
+export function Animation({ scope, active, works, setRunning, balance, setBalance, welcome, buy, login }: {
+  login?: () => void
+  welcome?: boolean
+  buy: () => void
   works: boolean
   setRunning: (count: number) => void
   scope: string
@@ -210,7 +218,35 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const lib = useLibrary()
   const allowScriptInput = false
   const [topic, setTopic] = useState(true)
-  const [idea, setIdea] = useState('')
+  const [examples, setExamples] = useState(() => drawExamples())
+  const [input, setIdea] = useState<string | Example>('')
+  const idea = typeof input === 'string' ? input : input.prompt[lang]
+  const ideaInput = useRef<HTMLTextAreaElement>(null)
+  const replaceDialog = useRef<HTMLDialogElement>(null)
+  const [suggestion, setSuggestion] = useState<Example | Film>()
+  function offerExample(example: Example | Film) {
+    if (!idea.trim() || input === example) return fillExample(example)
+    setSuggestion(example)
+    replaceDialog.current?.showModal()
+  }
+  function fillExample(example: Example | Film) {
+    if ('ratio' in example) {
+      aspect(example.ratio)
+      setChoice(example.seconds)
+      setNotice('')
+      ideaInput.current?.scrollIntoView({block:'center'})
+    }
+    setIdea(example)
+    setFailure(undefined)
+    warn('')
+    requestAnimationFrame(() => {
+      const input = ideaInput.current
+      if (!input) return
+      input.focus()
+      input.setSelectionRange(0, 0)
+      input.scrollTop = 0
+    })
+  }
   const [script, write] = useState('')
   const [bg, background] = useState('')
   const [map, cast] = useState<StoryRoles>({ groups: [], hits: [] })
@@ -224,9 +260,11 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const [busy, wait] = useState('')
   const [issue, warn] = useState('')
   const storageKey = 'current-animation:' + scope
-  const [current, setCurrent] = useState(() => {
-    try { return sessionStorage.getItem(storageKey) || '' } catch { return '' }
-  })
+  const [current, setCurrent] = useState('')
+  useEffect(() => {
+    if (!scope) return
+    try { setCurrent(sessionStorage.getItem(storageKey) || '') } catch { /* Storage may be disabled. */ }
+  }, [scope, storageKey])
   const [filter, setFilter] = useState(0)
   const [loaded, setLoaded] = useState(false)
   const [offline, setOffline] = useState(false)
@@ -251,12 +289,12 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const [latestDraftId, setLatestDraftId] = useState<string>()
   const [draftPrice, setDraftPrice] = useState(0)
   const [draftCredit, setDraftCredit] = useState(0)
-  const [undo, setUndo] = useState<{ script: string; map: StoryRoles; revision?: string }>()
+  const [undo, setUndo] = useState<{ script: string; map: StoryRoles; revision?: string; timing?: { choice?: DurationChoice; custom: string } }>()
   const [notice, setNotice] = useState('')
   const [choice, setChoice] = useState<DurationChoice>()
   const [customSeconds, setCustomSeconds] = useState('')
   const requested = topic && choice === undefined ? animationRequest(idea) : undefined
-  const selected = choice ?? requested ?? 'auto'
+  const selected = choice ?? requested ?? (topic ? defaultSeconds : 'auto')
   const target = selected === 'custom' ? Number(customSeconds) : selected === 'auto' ? undefined : selected
   const writing = topic && !confirm
   const estimate = writing ? 0 : animationSeconds(script, lib.active)
@@ -267,6 +305,8 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const canRetry = (endpoint: string) => Array.from(attempts.current.keys()).some(key => key.startsWith(endpoint))
   const draftShort = balance !== undefined && balance < draftPrice && !canRetry('draft')
   const filmShort = balance !== undefined && balance < filmPrice && !canRetry('film')
+  const affordable = filmShort ? affordableSeconds(balance, draftCredit) : 0
+  const buyButton = <button type="button" className="sm-instant" aria-haspopup="dialog" onClick={buy}>{ui('购买积分')}</button>
   const lengthPicker = (action?: ReactNode) => (
     <FilmLength action={action} jobs={jobs} target={target} estimate={estimate} detected={requested !== undefined}
       disabled={!!busy} writing={writing} draftPrice={draftPrice}
@@ -283,6 +323,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const api = '/api/stickman/animation/'
   const headers = { 'X-Account-Scope': scope }
   useEffect(() => {
+    if (!scope) return
     const abort = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     async function update() {
@@ -425,8 +466,8 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     background(draft.background)
     show(true)
   }
-  function revise(revision: 'shorten' | 'expand') {
-    const goal = goals[revision]
+  function revise(revision: 'shorten' | 'expand', budgetGoal?: number) {
+    const goal = budgetGoal ?? goals[revision]
     if (!enabled || !goal) return
     void act(revision === 'shorten' ? '正在精简剧本…' : '正在扩充剧本…', async () => {
       pick(undefined)
@@ -456,7 +497,8 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       }
       const fresh = readStoryRoles(text, result.roles, result.uncertain, lib.active)
       const { roles, checkLooks } = revisionCast(script, map, text, fresh)
-      setUndo({ script, map, revision: result.draftId })
+      setUndo({ script, map, revision: result.draftId, timing: budgetGoal ? { choice, custom: customSeconds } : undefined })
+      if (budgetGoal) setChoice(budgetGoal)
       write(text)
       cast(roles)
       setNotice(checkLooks ? '部分原句已改写，请核对这些位置的角色造型。' : '')
@@ -468,6 +510,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       review({ script, background: bg, roles: [], uncertain: [] })
       return
     }
+    setIdea(idea) // Keep the submitted language fixed for retries.
     void act('正在编剧…', async () => {
       setFailure(undefined)
       try {
@@ -604,6 +647,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             <div className="an-prompt">
             <textarea
               id="animation-input"
+              ref={ideaInput}
               placeholder={topic ? ui('比如，一个小火柴人捡到了迷路的星星，想送它回家…') : undefined}
               aria-label={topic ? ui('创作主题') : ui('原稿')}
               rows={topic ? 5 : 10}
@@ -619,8 +663,31 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             />
             <span>{topic ? idea.length : script.length} / {topic ? 500 : fastScriptLimit}</span>
             </div>
+            {topic && <div className="an-examples">
+              <span>{lang === 'en' ? 'Need an idea?' : '试试这些灵感'}</span>
+              {examples.map(example => <button type="button" key={example.en} className="an-example" data-genre={example.genre[lang]} aria-description={example.genre[lang]} disabled={!!busy}
+                onClick={() => offerExample(example)}>{example[lang]}</button>)}
+              <button type="button" className="an-refresh" disabled={!!busy}
+                aria-label={lang === 'en' ? 'More ideas' : '换一批'} title={lang === 'en' ? 'More ideas' : '换一批'}
+                onClick={() => setExamples(drawExamples)}>
+                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M20 10a8 8 0 0 0-14-3L3 10m0-6v6h6M4 14a8 8 0 0 0 14 3l3-3m0 6v-6h-6"/>
+                </svg>
+              </button>
+              <dialog className="sm-pack" ref={replaceDialog} aria-labelledby="example-title">
+                <h2 id="example-title">{lang === 'en' ? 'Replace your current idea?' : '替换当前文案？'}</h2>
+                <p lang={lang}>{suggestion?.prompt[lang]}</p>
+                <div>
+                  <button type="button" onClick={() => replaceDialog.current?.close()}>{lang === 'en' ? 'Cancel' : '取消'}</button>
+                  <button type="button" onClick={() => {
+                    replaceDialog.current?.close()
+                    if (suggestion) fillExample(suggestion)
+                  }}>{lang === 'en' ? 'Use example' : '使用示例'}</button>
+                </div>
+              </dialog>
+            </div>}
             {topic && failure && <p role="alert">{ui('编剧未完成，已保留输入，请重试。')}</p>}
-            {topic && !busy && draftShort && <p role="alert">{ui('生成新剧本需要')} {draftPrice} {ui('积分，当前积分不足。')}</p>}
+            {topic && !busy && draftShort && <div className="an-rewrite"><div role="alert">{ui('生成新剧本需要')} {draftPrice} {ui('积分，当前积分不足。')}</div>{buyButton}</div>}
             {topic && (!!draftCredit || latestDraftId) && <button type="button" className="sm-instant"
               disabled={!!busy || !lib.ready}
               onClick={() => draftCredit ? show(true) : void act('正在载入…', restoreDraft)}>
@@ -628,11 +695,15 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             </button>}
             {lengthPicker(<button className="an-go"
               type="button"
-              onClick={next}
-              disabled={!!busy || invalid || !(topic ? idea : script).trim() || (topic && (!enabled || draftShort))}
+              onClick={login ?? next}
+              disabled={!!busy || invalid || !(topic ? idea : script).trim() || (topic && !login && (!enabled || draftShort))}
             >
               <Icon name="wand" />{topic ? (failure ? ui('重新生成剧本') : ui('生成剧本')) : ui('确认剧本与角色')}
             </button>)}
+            {welcome && balance === welcomePoints && !latestDraftId && <p className="an-welcome">
+              {lang === 'en' ? `You received ${welcomePoints} free credits for about ${welcomePoints / pointsPerSecond} seconds of animation.`
+                : `首次登录已赠送 ${welcomePoints} 积分，可免费制作约 ${welcomePoints / pointsPerSecond} 秒动画。`}
+            </p>}
           </>
         ) : (
           <fieldset disabled={!!busy} className="an-form">
@@ -650,7 +721,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             </label>
             <div className="an-script-heading">
               <h2>{ui('剧本正文')}</h2>
-              <small aria-live="polite">{estimate > 0 && <>{ui('当前剧本预计时长约')} {estimate} {ui('秒')}</>}</small>
+              <small aria-live="polite">{estimate > 0 && <><Icon name="timer" />{ui('当前剧本预计时长约')} <strong>{estimate} {ui('秒')}</strong></>}</small>
             </div>
             <RoleScript
               key={undo?.revision ?? 'original'}
@@ -741,12 +812,24 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             </div>
             {lengthPicker()}
             <div className="an-rewrite">
-              {goals.shorten && (
+              {filmShort && <div role="alert" className="an-shortfall">
+                {lang === 'en' ? `You need ${filmPrice - balance} more credits for ${seconds} seconds.`
+                  : `积分不足，制作 ${seconds} 秒动画还差 ${filmPrice - balance} 积分。`}
+              </div>}
+              {!!affordable && !!estimate && (estimate > affordable
+                ? <button type="button" disabled={!enabled} onClick={() => revise('shorten', affordable)}>
+                    {ui('AI 精简至约')} {affordable} {ui('秒')}
+                  </button>
+                : <button type="button" disabled={!enabled} onClick={() => setChoice(estimate)}>
+                    {lang === 'en' ? `Use ${estimate} seconds` : `按剧本时长制作（${estimate} 秒）`}
+                  </button>)}
+              {filmShort && buyButton}
+              {!filmShort && goals.shorten && (
                 <button type="button" disabled={!enabled} onClick={() => revise('shorten')}>
                   {ui('AI 精简至约')} {goals.shorten} {ui('秒')}
                 </button>
               )}
-              {goals.expand && (
+              {!filmShort && goals.expand && (
                 <button type="button" disabled={!enabled} onClick={() => revise('expand')}>
                   {ui('AI 扩充至约')} {goals.expand} {ui('秒')}
                 </button>
@@ -754,6 +837,10 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
               {undo && (
                 <button type="button" onClick={() => {
                   write(undo.script)
+                  if (undo.timing) {
+                    setChoice(undo.timing.choice)
+                    setCustomSeconds(undo.timing.custom)
+                  }
                   cast(undo.map)
                   pick(undefined)
                   setUndo(undefined)
@@ -794,7 +881,6 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 <Icon name="make" />{ui('生成动画')}<span className="an-accessible">{!!seconds && !!estimate && !tooLong && ' · ' + filmPrice + ' ' + ui('积分')}</span>
               </button>
             </div>
-            {filmShort && <p role="alert">{ui('积分不足，请先补充积分。')}</p>}
             <small>{!!draftCredit && !!seconds && !tooLong && (lang === "en" ? `${points(seconds)} credits including the script. ` : `含剧本共 ${points(seconds)} 积分。`)}{ui('动画提交后预留积分，未生成可用视频将退回动画积分。')}</small>
           </fieldset>
         )}
@@ -804,6 +890,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       {busy && !busy.includes('剧本') && <p role="status">{ui(busy)}</p>}
       {issue && <p role="alert">{ui(issue)}</p>}
       {offline && <p role="status">{ui('暂时无法更新任务，正在重试。')}</p>}
+      {!works && !current && writing && !busy && <Inspiration lang={lang} apply={offerExample} />}
       {works && <>
         <h1>{ui('我的作品')}</h1>
         <div className="an-filters">

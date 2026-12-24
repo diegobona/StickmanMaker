@@ -56,6 +56,7 @@ export function LibraryProvider({ scope, children }: { scope: string; children: 
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: bound to the account scope and explicit refreshes
   useEffect(() => {
+    if (!scope) return
     const control = new AbortController()
     warn('')
     void request('', { signal: control.signal })
