@@ -1,3 +1,4 @@
+import { pack, packPrice } from '../stickman/creditPack.ts'
 import type { MarketingCopy } from './types'
 
 export interface PublicPricingOffer {
@@ -51,47 +52,12 @@ export interface PublicPricingConfig {
   }
 }
 
-/**
- * Single public pricing configuration shared by `/pricing` and waitlist source tracking.
- * Default values match the illustrative catalog in `commerce/setup.md`:
- * - `pro-monthly` ($9/mo, 100 credits/cycle)
- * - `credits-100` ($5, 100 one-time credits)
- * - `watermark-removal` ($7.50 one-time feature unlock)
- * Yearly billing toggle stays hidden until `yearlySku` and `yearlyPriceDisplay` are configured.
- * Individual offers can be disabled (`enabled: false`) or omitted so `/pricing` never renders
- * checkout buttons for SKUs absent from `COMMERCE_CATALOG`.
- */
+// The account page checks actual channel availability before enabling checkout.
 export const publicPricingConfig: PublicPricingConfig = {
-  catalogConfigured: false,
-  capabilities: {
-    teams: false,
-    agentApi: false,
-  },
+  catalogConfigured: true,
+  capabilities: { teams: false, agentApi: false },
   offers: {
-    subscription: {
-      sku: 'pro-monthly',
-      kind: 'subscription',
-      enabled: true,
-      interval: 'monthly',
-      priceDisplay: '$9',
-      monthlyPriceAmount: 9,
-      units: 100,
-      featured: true,
-    },
-    credits: {
-      sku: 'credits-100',
-      kind: 'pack',
-      enabled: true,
-      priceDisplay: '$5',
-      units: 100,
-    },
-    feature: {
-      sku: 'watermark-removal',
-      kind: 'feature',
-      enabled: true,
-      priceDisplay: '$7.50',
-      units: 0,
-    },
+    credits: { sku: pack.sku, kind: pack.kind, priceDisplay: packPrice, units: pack.units },
   },
 }
 

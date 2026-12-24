@@ -118,7 +118,7 @@ export const ja: MarketingCopy = {
       '有効期限なしの {units} 汎用クレジット',
       '失敗・キャンセル時は予約クレジットを自動返還',
       'Web スタジオ・REST API・MCP で共通利用',
-      '/account で残高と利用履歴を即時確認',
+      '何度でも購入でき、残高に加算されます',
     ],
     creditsCta: 'クレジットパックへ進む',
     featureName: '透かし解除ライセンス',

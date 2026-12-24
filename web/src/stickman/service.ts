@@ -1,3 +1,4 @@
+import { animationCommerce, usesCommerce } from './animationCredits.ts'
 import { resolveAccount, requireCurrentScope } from '../commerce/accounts.ts'
 import type { BillingEnv } from '../commerce/billing.ts'
 import {ImageFailure,saveImageReport} from './imageDiagnostics.ts'
@@ -37,6 +38,8 @@ type Ticket = { id: string; version: 1 }
 type Queue = { send(ticket: Ticket): Promise<void> }
 type Bindings = {
   STICKMAN_ANIMATION_LOCAL?: string
+  STICKMAN_ANIMATION_SERVICE?: { fetch(request: Request): Promise<Response> }
+  STICKMAN_ANIMATION_SIGNING_KEY?: string
   STICKMAN_VOICE?: string
   STICKMAN_BUCKET?: Bucket
   STICKMAN_QUEUE?: Queue
@@ -73,7 +76,20 @@ export async function stickmanHttp(request: Request, env: Env) {
     const url = new URL(request.url)
     const route = url.pathname.slice(prefix.length)
     const bucket = env.STICKMAN_BUCKET
-    if (!bucket || !env.STICKMAN_QUEUE) return missing()
+    const animation = route.startsWith('animation/')
+    const remote = env.STICKMAN_ANIMATION_SERVICE
+    if (remote && route === 'animation/health' && request.method === 'GET') {
+      const key = env.STICKMAN_ANIMATION_SIGNING_KEY
+      const stamp = request.headers.get('x-stamp') ?? ''
+      if (!key || !/^\d{13}$/.test(stamp) || Math.abs(Date.now()-Number(stamp))>60000 ||
+        !same(hex(await mac(bytes(key),'readiness:'+stamp)),request.headers.get('x-probe')??'')) return missing()
+      const signature = hex(await mac(bytes(key),['animation-v1',stamp,'operations','health','-',''].join('\n')))
+      return remote.fetch(new Request('https://animation.internal/health', {
+        headers:{'x-owner':'operations','x-stamp':stamp,'x-signature':signature,'idempotency-key':'-'},
+      }))
+    }
+    const roles = route === 'library' || route.startsWith('library/')
+    if ((!bucket || !env.STICKMAN_QUEUE) && !(remote && (animation || (bucket && roles)))) return missing()
     const { db } = await bindEnvironment(request, env)
     const scope = await resolveAccount(request, env)
     const signedDownload =
@@ -88,43 +104,81 @@ export async function stickmanHttp(request: Request, env: Env) {
         fast: fastAvailable(env), images: env.STICKMAN_IMAGE_ENABLED === 'true', propImages: env.STICKMAN_PROP_ENABLED === 'true' })
     }
     if (request.method === 'POST' && request.headers.get('origin') !== url.origin) return missing()
-    if (route.startsWith('animation/') && localPreview(request, env) && scope.role === 'owner') {
+    if (animation && (remote || localPreview(request, env)) && scope.role === 'owner') {
       // Only the customer projection is available through the account API.
       const path = route.slice('animation/'.length)
       const post = request.method === 'POST'
-      if (post ? !['draft','film','resume'].includes(path) : request.method !== 'GET' ||
-        (path !== 'jobs' && !/^[0-9a-f-]{36}\/(original|checked|previous|cover|story)$/.test(path))) return missing()
-      const key = env.STICKMAN_ANIMATION_LOCAL
+      const remoteMovie = remote && /^[0-9a-f-]{36}\/(original|checked|previous)$/.test(path)
+      const head = Boolean(remoteMovie && request.method==='HEAD')
+      if (post ? !['draft','film','resume'].includes(path) : (!head && request.method !== 'GET') ||
+        (path !== 'jobs' && !/^[0-9a-f-]{36}\/(original|checked|previous|cover|story|draft)$/.test(path))) return missing()
+      const key = remote ? env.STICKMAN_ANIMATION_SIGNING_KEY : env.STICKMAN_ANIMATION_LOCAL
       const id = post ? request.headers.get('idempotency-key') : '-'
       if (!key || !id || (post && !idPattern.test(id))) return missing()
       if (post && (!request.headers.get('content-type')?.startsWith('application/json') ||
           Number(request.headers.get('content-length')) > 24*1024*1024)) return missing()
       const body = post ? await request.text() : ''
       if (body.length > 24*1024*1024) return missing()
-      const stamp = String(Date.now())
-      const signed = ['animation-v1',stamp,owner,'customer/'+path,id,body].join('\n')
-      const signature = hex(await mac(bytes(key),signed))
-      try {
-        const result = await fetch('http://127.0.0.1:19350/customer/'+path,{
+      const send = async (signedPath: string) => {
+        const stamp = String(Date.now())
+        const signed = ['animation-v1',stamp,owner,signedPath,id,body].join('\n')
+        const signature = hex(await mac(bytes(key),signed))
+        const init: RequestInit = {
           method:request.method, body:post?body:undefined, redirect:'error',
           headers:{'x-owner':owner,'x-stamp':stamp,'x-signature':signature,'idempotency-key':id},
-        })
+        }
+        // The hosted path is a private service binding only. Never forward a
+        // browser-supplied origin, session cookie or authorization header.
+        if (remote) {
+          const internal = new Request('https://animation.internal/'+signedPath,init)
+          if (remoteMovie && !head) {
+            for (const name of ['Range','If-Range']) {
+              const value = request.headers.get(name)
+              if (value) internal.headers.set(name,value)
+            }
+          }
+          return remote.fetch(internal)
+        }
+        return fetch('http://127.0.0.1:19350/'+signedPath,init)
+      }
+      try {
+        if (post && !body) return json({error:'invalid_input'},400)
+        const useLedger = (post || path==='jobs' || path.endsWith('/draft')) && (remote || await usesCommerce(db,scope,env))
+        const result = useLedger ? await animationCommerce(db,scope,path,id,body,send) : await send('customer/'+path)
         if (result.status===402) return json({error:'insufficient_points'},402)
+        if (path==='film' && result.status===409 && (await result.json() as {error?:string}).error==='draft_credit_changed')
+          return json({error:'draft_credit_changed'},409)
         if (path==='draft' && result.status===422) return json({error:'draft_failed'},422)
+        if (remoteMovie && (result.ok || result.status===416)) {
+          const headers = new Headers({'Cache-Control':'private, no-store, no-transform',
+            'X-Content-Type-Options':'nosniff','Content-Type':'video/mp4'})
+          for (const name of ['Accept-Ranges','Content-Range','Content-Length','ETag']) {
+            const value = result.headers.get(name)
+            if (value) headers.set(name,value)
+          }
+          return new Response(head || result.status===416 ? null : result.body,{status:result.status,headers})
+        }
+        if (remoteMovie && result.status===404) return missing()
         if (!result.ok) return json({error:'unavailable'},503)
         if (post) {
-          const {id,script,background,roles,uncertain,draftId}=await result.json() as Record<string, unknown>
-          return json(path==='draft'?{script,background,roles,uncertain,draftId}:{id},result.status)
+          if (path==='draft' && result.status===202) return json({pending:true},202)
+          const {id,script,background,roles,uncertain,draftId,draftPoints}=await result.json() as Record<string, unknown>
+          return json(path==='draft'?{script,background,roles,uncertain,draftId,draftPoints}:{id},result.status)
         }
         return new Response(result.body,{status:result.status,headers:{
           'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
-          'Content-Type':path.endsWith('/cover')?'image/jpeg':path.endsWith('/story')||path==='jobs'?'application/json':'video/mp4',
+          'Content-Type':path.endsWith('/cover')?'image/jpeg':path.endsWith('/story')||path.endsWith('/draft')||path==='jobs'?'application/json':'video/mp4',
         }})
-      } catch {
+      } catch (error) {
+        if (error instanceof CommerceError && error.status === 402) return json({error:'insufficient_points'},402)
         return json({error:'unavailable'},503)
       }
     }
-    if((route==='library'||route.startsWith('library/'))&&localPreview(request,env)&&scope.role==='owner'){
+    if (bucket && roles && remote && scope.role === 'owner') {
+      return await library({db,scope,env,bucket},route.slice(8),request)
+    }
+    if (!bucket || !env.STICKMAN_QUEUE) return missing()
+    if(roles&&localPreview(request,env)&&scope.role==='owner'){
       return await library({db,scope,env,bucket,vision:localPortrait},route.slice(8),request)
     }
     if(route.startsWith('guide/') && localPreview(request,env) && scope.role==='owner' && env.STICKMAN_VOICE==='af_heart'){

@@ -6,8 +6,8 @@
   "seo": {
     "siteName": "Stickman Studio",
     "title": "Stickman Studio",
-    "description": "将英文文案转为带配音、字幕和音乐的 30 秒火柴人短片。",
-    "siteUrl": "",
+    "description": "用 AI 将创意或剧本制作成火柴人动画，自定义角色形象、画面风格和视频时长。",
+    "siteUrl": "https://stickman-animation-maker.com",
     "ogImage": "/sample/poster.jpg",
     "twitterCard": "summary_large_image"
   },

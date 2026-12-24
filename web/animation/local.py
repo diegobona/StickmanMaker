@@ -142,7 +142,7 @@ def resume(owner,body,token,*,allow_limit_upgrade=False,allow_finish=False):
             if not ((upgrade or finish) and current.get("model")==HELIUM and not summary(folder,{})["pending"]):
                 raise ValueError("recovery blocked")
         snapshot=json.loads((folder/"script.json").read_text())
-        if current.get("points",0)>account_view.balance(account_view.statuses(owner)):
+        if not current.get("commerce") and current.get("points",0)>account_view.balance(owner):
             raise InsufficientPoints()
         snapshot["inspect"]=current.get("inspect",False)
         # Archive each completed interval. Never include the time between user clicks.
@@ -290,9 +290,15 @@ class Handler(BaseHTTPRequestHandler):
             signature,self.headers.get("x-signature","")):
             return self.reply(403,{})
         owner=STORE/hashlib.sha256(account.encode()).hexdigest()
-        public=path.startswith("customer/")
+        # The worker signs the ledger and the exact A7S reservation in the path.
+        # A browser cannot opt out of Commerce or choose a cheaper quote.
+        commerce=path.startswith("commerce/")
+        public=commerce or path.startswith("customer/")
         if public:
-            path=path[len("customer/"):]
+            path=path.split("/",1)[1]
+        if commerce and self.command=="POST":
+            amount,path=path.split("/",1)
+            reserved=int(amount)
         if self.command=="GET":
             if path.startswith("operations/") and not public:
                 if account != "operations":
@@ -310,14 +316,23 @@ class Handler(BaseHTTPRequestHandler):
                 path=m[2]+"/"+m[3]
             if path=="jobs":
                 if public:
-                    return self.reply(200,account_view.public_jobs(owner,ENABLED and ANTIGRAVITY,recovery_mode))
+                    with SUBMIT:
+                        data=account_view.public_jobs(owner,ENABLED and ANTIGRAVITY,recovery_mode,commerce)
+                    return self.reply(200,data)
                 statuses=sorted(owner.glob("*/status.json"),key=lambda p:p.stat().st_mtime,reverse=True)
                 return self.reply(200,dict(enabled=ENABLED,pipeline=7,defaultEngine="antigravity",
                                            imageTools=True,antigravity=ANTIGRAVITY,
                                            failedDrafts=draft_records.recent(owner),
                                            jobs=[report(p) for p in statuses]))
-            if public and (extra:=re.fullmatch(f"({ID})/(cover|story)",path)):
+            if public and (extra:=re.fullmatch(f"({ID})/(cover|story|draft)",path)):
                 folder=owner/extra[1]
+                if extra[2]=="draft":
+                    if not (folder/"draft.json").is_file() or not account_view.draft_credit(
+                            owner,account_view.statuses(owner),extra[1],commerce):
+                        return self.reply(404,{})
+                    source=json.loads((folder/"draft.json").read_text())
+                    return self.reply(200,{k:source.get(k) for k in
+                        ("script","background","roles","uncertain","draftId","draftPoints","targetSeconds")})
                 job=json.loads((folder/"status.json").read_text())
                 if extra[2]=="story":
                     source=json.loads((folder/"script.json").read_text())
@@ -354,6 +369,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not re.fullmatch(ID,body["id"]):
                         return self.reply(400,{})
                     current=json.loads((owner/body["id"]/"status.json").read_text())
+                    if bool(current.get("commerce"))!=commerce or (commerce and reserved!=current.get("points")):
+                        return self.reply(400,{})
                     body=dict(id=current['id'],attempt=body['attempt'],engine='antigravity',
                               offlineOnly=recovery_mode(owner/current['id'],current)=='offline')
                 return self.reply(202,resume(owner,body,ident))
@@ -394,48 +411,78 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(400,{})
             elif not isinstance(body.get("idea"),str) or not 0<len(body["idea"].strip())<=500:
                 return self.reply(400,{})
-        if path=="film":
-            with SUBMIT:
-                return self.create(owner,ident,body,path,raw,public,draft_ids)
-        return self.create(owner,ident,body,path,raw,public,[])
-
-    def create(self,owner,ident,body,path,raw,public,draft_ids):
-        model=body["model"]
+            draft_ids=[]
         folder=owner/ident
-        if public and path=="film" and not folder.exists():
-            if body["seconds"]*account_view.RATE>account_view.balance(account_view.statuses(owner)):
-                raise InsufficientPoints()
-        fingerprint=hashlib.sha256(path.encode()+raw).hexdigest()
-        try:
-            folder.mkdir(parents=True)
-        except FileExistsError:
-            if (folder/"hash").read_text()!=fingerprint:
-                return self.reply(409,{})
-            if path=="film":
-                if not (folder/"status.json").exists():
+        fingerprint=hashlib.sha256((self.path if commerce else path).encode()+raw).hexdigest()
+        with SUBMIT:
+            # Replays must work even when the original used the last points.
+            if folder.exists():
+                if (folder/"hash").read_text()!=fingerprint:
                     return self.reply(409,{})
-                return self.reply(200,{"id":ident})
-            if not (folder/"draft.json").is_file():
-                failed = draft_records.failure(folder)
-                if failed:
-                    return self.reply(422, {"failedDraft":failed})
-                return self.reply(409,{"error":"draft_pending"})
-            return self.reply(200,json.loads((folder/"draft.json").read_text()))
-        (folder/"hash").write_text(fingerprint)
-        if path=="draft":
-            start=time.time()
+                if path=="film":
+                    if not (folder/"status.json").exists():
+                        return self.reply(409,{})
+                    return self.reply(200,{"id":ident})
+                if not (folder/"draft.json").is_file():
+                    failed = draft_records.failure(folder)
+                    if failed:
+                        return self.reply(422, {"failedDraft":failed})
+                    return self.reply(409,{"error":"draft_pending"})
+                return self.reply(200,json.loads((folder/"draft.json").read_text()))
+            price=credit=0
+            if public:
+                jobs=account_view.statuses(owner)
+                if path=="film":
+                    credit=account_view.draft_credit(owner,jobs,body.get("draftId"),commerce)
+                    # Do not silently charge full price on a stale discounted quote.
+                    if body.pop("draftCredit",credit)!=credit:
+                        return self.reply(409,{"error":"draft_credit_changed"})
+                    price=body["seconds"]*account_view.RATE-credit
+                elif "revision" not in body:
+                    price=account_view.DRAFT_PRICE
+                if commerce and reserved!=price:
+                    return self.reply(400,{})
+                if not commerce and price and price>account_view.balance(owner,jobs):
+                    raise InsufficientPoints()
+            folder.mkdir(parents=True)
+            (folder/"hash").write_text(fingerprint)
+            if path=="film":
+                return self.queue_film(folder,body,public,draft_ids,price,credit,commerce)
+            if price and not commerce:
+                account_view.draft_holds.add(folder)
+
+        # Do not hold the submission lock while waiting for the writer.
+        start=time.time()
+        result=None
+        try:
             result=draft_records.generate(folder,KEY,model,body)
-            if result is None:
-                return self.reply(422, {"failedDraft":draft_records.failure(folder)})
-            result.update(draftId=ident, draftSeconds=round(time.time()-start,1))
-            save(folder/"draft.json",result)
-            return self.reply(200,result)
+        finally:
+            with SUBMIT:
+                account_view.draft_holds.discard(folder)
+                if result is not None:
+                    result.update(draftId=ident, draftSeconds=round(time.time()-start,1), draftPoints=price)
+                    if commerce:
+                        result["commerce"]=True
+                    if price:
+                        result["targetSeconds"]=body.get("targetSeconds")
+                    save(folder/"draft.json",result)
+        if result is None:
+            return self.reply(422, {"failedDraft":draft_records.failure(folder)})
+        return self.reply(200,result)
+
+    def queue_film(self,folder,body,public,draft_ids,price,credit,commerce):
+        owner,ident=folder.parent,folder.name
+        model=body["model"]
         engine=body["engine"]
         pipeline=7 if engine=="antigravity" else (6 if model==HELIUM else 5)
         status=dict(id=ident,model=model,pipeline=pipeline,engine=engine,title=body["script"].strip().splitlines()[0][:36],stage="排队中",
                     submitted=time.time(), duration=body["seconds"], inspect=body.get("inspect",False))
         if public:
-            status["points"]=body["seconds"]*account_view.RATE
+            status["points"]=price
+            if commerce:
+                status["commerce"]=True
+            if credit:
+                status.update(draftCredit=credit,creditedDraftId=body["draftId"])
         if pipeline==7:
             # Persist the confirmed inputs before acknowledging a queued job.
             batch.provision(folder,body,pipeline=7)

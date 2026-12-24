@@ -15,6 +15,10 @@ export default {
     await Promise.all([sweepJobs(env), base.scheduled(event, env)])
   },
   fetch(request: Request, env: Env) {
+    const url = new URL(request.url)
+    if (env.COMMERCE_ORIGIN === 'https://stickman-animation-maker.com' && url.hostname === 'www.stickman-animation-maker.com') {
+      return Response.redirect(env.COMMERCE_ORIGIN + url.pathname + url.search, 308)
+    }
     if (/^\/(admin\/animation\/?|api\/admin\/animation\/.*)$/.test(new URL(request.url).pathname))
       return animationAdmin(request, env)
     if (new URL(request.url).pathname.startsWith('/api/stickman/')) return stickmanHttp(request, env)

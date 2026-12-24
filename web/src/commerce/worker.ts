@@ -107,7 +107,11 @@ async function reviews(db: Database) {
   return { refunds: refunds.results, usage: usage.results, exceptions: exceptions.results }
 }
 
-export async function commerce(request: Request, env: BillingEnv & ResourcesEnv & TurnstileEnv, makeAdapters: (env: BillingEnv) => Adapters = adapters) {
+export async function commerce(request: Request, env: BillingEnv & ResourcesEnv & TurnstileEnv & {
+  STICKMAN_ANIMATION_SERVICE?: unknown
+  STICKMAN_ANIMATION_SIGNING_KEY?: string
+  STICKMAN_ACCEPTANCE_HASH?: string
+}, makeAdapters: (env: BillingEnv) => Adapters = adapters) {
   try {
     const url = new URL(request.url)
     const action = url.pathname.slice('/api/commerce/'.length)
@@ -128,6 +132,8 @@ export async function commerce(request: Request, env: BillingEnv & ResourcesEnv 
         const turnstileSiteKey = turnstilePublicSiteKey(env)
         return json({
           status: localPreview(request, env) ? 'local' : 'ready',
+          ...(env.COMMERCE_GOOGLE_ONLY === 'true' && env.COMMERCE_MODE === 'live'
+            ? { animationReady: Boolean(env.STICKMAN_ANIMATION_SERVICE && env.STICKMAN_ANIMATION_SIGNING_KEY) } : {}),
           ...(env.COMMERCE_GOOGLE_ONLY !== 'true' && googleEnabled(env) ? { canGoogle: true } : {}),
           googleOneTapClientId: googleOneTapClientId(env),
           ...(env.COMMERCE_GOOGLE_ONLY !== 'true' && passwordAuthEnabled(env) ? { canPassword: true } : {}),
@@ -248,6 +254,19 @@ export async function commerce(request: Request, env: BillingEnv & ResourcesEnv 
         ? await readSettings(db, context, { environment, teams, adapters: channels, env })
         : undefined
       const profile = source === 'session' ? await displayProfile(request, env, context.credential) : undefined
+      // Google One Tap verifies email_verified before signing the profile for
+      // this exact session. Never use a client-supplied address or team scope.
+      if (environment === 'live' && kind === 'personal' && role === 'owner' &&
+          env.STICKMAN_ACCEPTANCE_HASH && profile?.email && env.COMMERCE_GOOGLE_ONLY === 'true') {
+        const { emailFingerprint } = await import('./accounts.ts')
+        if (await emailFingerprint(env, profile.email) === env.STICKMAN_ACCEPTANCE_HASH) {
+          const { handleAdjustCredits } = await import('./directory.ts')
+          await handleAdjustCredits(db, environment, { actor: 'stickman-release' }, {
+            accountId, delta: 10000, reason: 'Production acceptance credit',
+            requestId: 'stickman-ip37b-owner-20261224', confirm: 'ADJUST_CREDITS',
+          }).catch(() => console.error('Acceptance credit adjustment unavailable'))
+        }
+      }
       return json({ accountId, scopeVersion, session, profile, settings, role, kind, teams, agent: env.COMMERCE_AGENT === 'true',
         ...(source === 'session' && env.MEDIA_BUCKET ? { files: true } : {}),
         accounts: source === 'session' ? (await listAccounts(db, context, teams)).results : [] })

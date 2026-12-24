@@ -72,13 +72,14 @@ if(server)await server.listen()
 const origin = server ? new URL(server.resolvedUrls.local[0]).origin : 'http://127.0.0.1:5251'
 const reads = {
   '/api/commerce/entitlements': { units: 900 },
+  '/api/commerce/billing': { products: [{ sku:'stickman-2400',kind:'pack',currency:'USD',amount:990,units:2400,available:false }] },
   '/api/commerce/status': { status: 'local' },
   '/api/commerce/account': { accountId: 'lab', scopeVersion: '1' },
   '/api/stickman/balance': { voice: 'af_heart', seconds: 900, fast: true, localPlanner: false },
   '/api/stickman/projects': [],
   '/api/stickman/characters': { version: 1, spec: catalog.defaults },
   '/api/stickman/library': { profiles: [], ai: false },
-  '/api/stickman/animation/jobs': { enabled: true, balance: 10000, jobs: [] },
+  '/api/stickman/animation/jobs': { enabled: true, draftPrice: 30, balance: 10000, jobs: [] },
 }
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 const payloads = [],
@@ -126,7 +127,10 @@ try {
         reads['/api/stickman/animation/jobs'].failedDrafts = [{...failedDraft,billing:'settled',cny:.03815}]
         return route.fulfill({status:422, json:{failedDraft}})
       }
-      return route.fulfill({json:{draftId:id,script:story,background:'山顶',roles:['小明'],uncertain:[]}})
+      tasks.balance -= tasks.draftPrice
+      tasks.latestDraftId=id
+      reads['/api/stickman/animation/'+id+'/draft']={draftId:id,draftPoints:30,script:story,background:'山顶',roles:['小明'],uncertain:[]}
+      return route.fulfill({json:{draftId:id,draftPoints:tasks.draftPrice,script:story,background:'山顶',roles:['小明'],uncertain:[]}})
     }
     if (u.pathname === '/api/stickman/animation/resume') {
       resumes.push(req.postDataJSON())
@@ -135,6 +139,10 @@ try {
     }
     if (u.pathname === '/api/stickman/animation/film') {
       payloads.push(req.postDataJSON())
+      delete tasks.latestDraftId
+      job.draftCredit=payloads.at(-1).draftCredit
+      job.points=job.duration*10-job.draftCredit
+      tasks.balance-=job.points
       tasks.jobs=[older,job]
       return route.fulfill({ json: { id: job.id } })
     }
@@ -158,6 +166,14 @@ try {
     const badge = await page.locator('.sm-credits').boundingBox()
     assert.ok(badge.x > width / 2 && badge.x + badge.width <= width)
   }
+  await page.locator('.sm-credits').click()
+  const offer=page.getByRole('dialog',{name:'购买积分'})
+  await offer.getByText('本地预览，支付未开启').waitFor()
+  assert.match(await offer.innerText(),/2,400 积分/)
+  assert.match(await offer.innerText(),/\$9\.90/)
+  assert.match(await offer.innerText(),/永久有效，可重复购买/)
+  assert.equal(await offer.locator('a').count(),0)
+  await button('关闭积分包').click()
   assert.equal(await button('文案生成').count(),0)
   await page.locator('#animation-input').fill('@')
   assert.doesNotMatch(await page.locator('.an-grid').innerText(),/输入 @|角色库|更换形象/)
@@ -175,13 +191,22 @@ try {
     assert.ok(await button('生成剧本').isDisabled())
   }
   await custom.fill('46')
-  assert.match(await info.innerText(),/46 秒 · 预计 460 积分/)
+  assert.match(await info.innerText(),/46 秒 · 预计共 460 积分/)
+  assert.match(await info.innerText(),/成功后扣 30 积分，生成动画时自动抵扣一次/)
   await timing('自动').click()
   await button('生成剧本').click()
   await page.getByText(/编剧结果暂未确认/).waitFor()
   await button('生成剧本').click()
   await button('重新生成剧本').click()
   assert.equal(draftKeys[0],draftKeys[1])
+  assert.notEqual(draftKeys[1],draftKeys[2])
+  await page.locator('.sm-credits b').getByText('9,970').waitFor()
+  await button('上一步').click()
+  await button('返回已生成的剧本').click()
+  await page.reload()
+  await button('找回剧本原稿（不扣积分）').click()
+  await page.locator('.sm-credits b').getByText('9,970').waitFor()
+  assert.equal(draftKeys.length,3)
   await page.getByText('可更换默认形象').waitFor()
   assert.equal(await page.locator('.an-text button').filter({hasText:'添加角色'}).count(),0)
   assert.equal(await page.locator('.an-role-heading button').count(),1)
@@ -208,7 +233,7 @@ try {
   await reviewLength.selectOption('custom')
   await customTarget.fill('47')
   await rewrite.getByText('AI 扩充至约 47 秒').waitFor()
-  assert.match(await page.locator('.an-cost').innerText(), /470 积分/)
+  assert.match(await page.locator('.an-cost').innerText(), /剧本抵扣 30 积分，本次需 440 积分/)
   await customTarget.fill('181')
   assert.equal(await rewrite.locator('button').count(),0)
   await customTarget.fill('13')
@@ -221,7 +246,8 @@ try {
   assert.equal(revisions[0].body.targetSeconds,13)
   assert.deepEqual(revisions[0].body.roles,['小明'])
   assert.equal(await scriptTime.innerText(),'当前剧本预计时长约 '+estimate(rewriteOutput)+' 秒')
-  await button('生成动画 · 130 积分').waitFor()
+  await button('生成动画 · 100 积分').waitFor()
+  assert.equal(tasks.balance,9970)
   await customTarget.fill('10')
   await rewrite.getByText('AI 精简至约 10 秒').waitFor()
   await button('撤销改写').click()
@@ -234,7 +260,8 @@ try {
   await menu('角色库').click()
   await menu('首页').click()
   assert.match(await step.innerText(),/生成动画/)
-  await button('生成动画 · 100 积分').click()
+  await button('生成动画 · 70 积分').click()
+  await page.locator('.sm-credits b').getByText('9,900').waitFor()
   await page.getByText(job.title,{exact:true}).waitFor()
   assert.equal(await page.getByText(older.title,{exact:true}).count(),0)
   assert.equal(await page.locator('#animation-input').isVisible(),false)
@@ -243,6 +270,8 @@ try {
   await page.locator('.an-count').getByText('1').waitFor()
   assert.equal(payloads.length,1)
   assert.equal(payloads[0].inspect,false)
+  assert.equal(payloads[0].draftId,draftKeys[2])
+  assert.equal(payloads[0].draftCredit,30)
   assert.ok(!('style' in drafts[0]) && !('language' in drafts[0]))
   assert.equal(payloads[0].style,'粉笔黑板火柴人')
   for(const field of ['engine','model','imageTools']) assert.ok(!(field in payloads[0]))
@@ -260,14 +289,14 @@ try {
   await page.waitForFunction(()=>document.querySelector('.an-grid video')?.readyState>=1)
   const first = await page.locator('.an-grid video').getAttribute('src')
   await update({finished:true,movie:true,stage:'已完成',version:'2'})
-  await page.getByText('实际消耗 100 积分').waitFor()
+  await page.getByText('实际消耗 100 积分（含剧本 30 积分）').waitFor()
   await menu('下载视频').waitFor()
   assert.notEqual(await page.locator('.an-grid video').getAttribute('src'),first)
-  await update({finished:true,points:0,stage:'生成未完成',recoverable:true,quote:460,attempt:1})
-  await page.getByText(/实际消耗 0 积分.*已退回/).waitFor()
-  await button('恢复生成 · 460 积分').click()
-  await button('恢复生成 · 460 积分').waitFor({state:'hidden'})
-  assert.deepEqual(resumes.at(-1),{id:job.id,attempt:1})
+  await update({finished:true,points:0,stage:'生成未完成',recoverable:true,quote:70,attempt:1})
+  await page.getByText(/实际消耗 30 积分.*动画预留积分已退回/).waitFor()
+  await button('恢复生成 · 70 积分').click()
+  await button('恢复生成 · 70 积分').waitFor({state:'hidden'})
+  assert.deepEqual(resumes.at(-1),{id:job.id,attempt:1,quote:70})
   await button('继续创作').click()
   await page.locator('#animation-input').waitFor()
   assert.equal(await page.locator('.an-quote').count(),0)
@@ -284,14 +313,22 @@ try {
   await button('重新创作').click()
   await page.locator('.an-steps [aria-current=step]').filter({hasText:'生成动画'}).waitFor()
   await button('上一步').click()
-  reads['/api/stickman/animation/jobs'].balance=99
+  tasks.balance=29
+  await update({finished:true,movie:true,stage:'已完成'})
+  await page.locator('.sm-credits b').getByText('29').waitFor()
+  await page.locator('#animation-input').fill('测试余额不足')
+  assert.ok(await button('生成剧本').isDisabled())
+  assert.equal(draftKeys.length,3)
+  tasks.balance=99
   await update({finished:true,movie:true,stage:'已完成'})
   await page.locator('.sm-credits b').getByText('99').waitFor()
   await page.locator('#animation-input').fill('小明听见敲窗声')
   await button('生成剧本').click()
   await page.getByText(/积分不足/).waitFor()
-  assert.ok(await button('生成动画 · 100 积分').isDisabled())
+  assert.ok(await button('生成动画 · 70 积分').isDisabled())
+  assert.equal(tasks.balance,69)
   await reviewLength.selectOption('60')
+  assert.match(await page.locator('.an-cost').innerText(), /本次需 570 积分/)
   await rewrite.getByText('AI 扩充至约 60 秒').waitFor()
   const editor = page.locator('.an-text .cm-content')
   await editor.focus()
@@ -314,6 +351,18 @@ try {
   await page.keyboard.press('Shift+Digit2')
   await page.getByRole('dialog').getByText('在光标处添加角色').waitFor()
   await button('关闭选角').click()
+  reads['/api/commerce/status'].status='ready'
+  const product=reads['/api/commerce/billing'].products[0]
+  product.available=true
+  await page.reload()
+  await page.locator('.sm-credits').click()
+  const pay=offer.getByRole('link',{name:'前往结账 · $9.90'})
+  assert.equal(await pay.getAttribute('href'),'/account?sku=stickman-2400&lang=zh')
+  await page.keyboard.press('Escape')
+  product.units=100
+  await page.locator('.sm-credits').click()
+  await offer.getByText('暂时无法购买').waitFor()
+  assert.equal(await offer.locator('a').count(),0)
   assert.deepEqual(errors, [])
   console.log('Edge: creation, current job, refresh, versions, works, playback, download, reuse, credits and resume OK')
 } finally {

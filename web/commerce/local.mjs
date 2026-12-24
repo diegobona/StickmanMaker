@@ -1,3 +1,4 @@
+import { pack } from '../src/stickman/creditPack.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -63,12 +64,15 @@ export function serializeD1Batch(statements) {
 export function buildLocalGrantSimulation({
   units,
   sku = 'credits-100',
-  amount = 500,
+  amount = sku === pack.sku ? pack.amount : 500,
   currency = 'USD',
   loginHash = 'starter-local-preview-user',
   nowEpoch = Math.floor(Date.now() / 1000),
 }) {
   const parsedUnits = Number(units)
+  if (sku === pack.sku && (parsedUnits !== pack.units || amount !== pack.amount || currency !== pack.currency)) {
+    throw new Error('Invalid Stickman pack')
+  }
   if (!Number.isSafeInteger(parsedUnits) || parsedUnits <= 0 || parsedUnits > 1_000_000) {
     throw new Error('Simulation units must be a positive integer between 1 and 1,000,000.')
   }

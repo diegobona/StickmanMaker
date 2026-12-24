@@ -118,7 +118,7 @@ export const fr: MarketingCopy = {
       '{units} crédits polyvalents sans date d’expiration',
       'Libération automatique des crédits en cas d’échec ou d’annulation',
       'Compatible studio web, API REST et MCP',
-      'Solde et historique instantanés dans /account',
+      'Les crédits se cumulent à chaque achat',
     ],
     creditsCta: 'Choisir le pack crédits',
     featureName: 'Suppression du filigrane',

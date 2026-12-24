@@ -1,10 +1,12 @@
 """Exercise the real draft handler and SSE parser with an offline fake upstream."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import hmac
 import io
 import json
 from pathlib import Path
 import tempfile
+from threading import Event
 import time
 import unittest
 from unittest.mock import patch
@@ -42,7 +44,7 @@ class Writer(unittest.TestCase):
 
     def request(self, key, path="draft"):
         handler = object.__new__(local.Handler)
-        raw = json.dumps(self.body).encode() if path in ("draft","film") else b""
+        raw = json.dumps(self.body).encode() if key!="-" and path.split("/")[-1] in ("draft","film","resume") else b""
         stamp = str(int(time.time()*1000))
         secret = hmac.digest(local.KEY,b"animation-local-v1","sha256").hex().encode()
         header = f"animation-v1\n{stamp}\ntester\n{path}\n{key}\n".encode()
@@ -54,6 +56,151 @@ class Writer(unittest.TestCase):
         handler.command = "POST" if raw else "GET"
         handler.reply = lambda status, data: (status,data)
         return handler.handle_task()
+
+    def account(self):
+        return self.request("-", "customer/jobs")[1]
+
+    def test_paid_draft_free_rewrites_and_single_discount(self):
+        self.send.side_effect=[Stream(json.dumps(dict(script="ok",background="")),"stop",1) for _ in range(3)]
+        draft=str(uuid.uuid4())
+        self.body["targetSeconds"]=47
+        self.assertEqual(self.account()["draftPrice"],30)
+        response=self.request(draft,"customer/draft")
+        self.assertEqual(response[1]["draftPoints"],30)
+        self.assertEqual(self.request(draft,"customer/draft"),response)
+        self.assertEqual(self.account()["balance"],9970)
+        revisions=[]
+        for mode,seconds in [("expand",60),("shorten",20)]:
+            self.body=dict(roles=[],roleInstructions="",script="ok",background="",estimateSeconds=30,
+                           revision=mode,targetSeconds=seconds)
+            revisions.append(str(uuid.uuid4()))
+            self.assertEqual(self.request(revisions[-1],"customer/draft")[1]["draftPoints"],0)
+            self.assertEqual(self.account()["balance"],9970)
+        self.assertEqual(self.account()["latestDraftId"],draft)
+        status,original=self.request("-",f"customer/{draft}/draft")
+        self.assertEqual((status,original["targetSeconds"],original["draftPoints"]),(200,47,30))
+        self.assertNotIn("draftSeconds",original)
+        self.assertEqual(self.send.call_count,3)
+        self.body=dict(script="edited",background="",ratio="9:16",style="彩色手绘火柴人",
+                       images=[],characters=[],seconds=60,draftId=draft,revisionIds=revisions,draftCredit=30)
+        film=str(uuid.uuid4())
+        with patch.object(local.POOL,"submit") as submit:
+            with patch("animation_account.STARTING_POINTS",599),self.assertRaises(local.InsufficientPoints):
+                self.request(film,"customer/film")
+            with patch("animation_account.STARTING_POINTS",600):
+                self.assertEqual(self.request(film,"customer/film")[0],202)
+                self.assertEqual(self.request(film,"customer/film")[0],200)
+                self.assertEqual(self.account()["balance"],0)
+            submit.assert_called_once()
+            self.assertNotIn("draftCredit",submit.call_args.args[2])
+            self.assertIsNone(self.account()["latestDraftId"])
+            self.assertEqual(self.request("-",f"customer/{draft}/draft")[0],404)
+            path=self.owner/film/"status.json"
+            state=ledger.read(path)
+            self.assertEqual((state["points"],state["draftCredit"]),(570,30))
+            self.assertEqual(self.account()["balance"],9400)
+            runner.save(path,dict(state,finished=time.time(),movie=False))
+            self.assertEqual(self.account()["balance"],9970)
+            with patch.object(local,"recovery_mode",return_value="offline"):
+                self.assertEqual(self.account()["jobs"][0]["quote"],570)
+                self.body=dict(id=film,attempt=0)
+                token=str(uuid.uuid4())
+                self.assertEqual(self.request(token,"customer/resume")[0],202)
+                self.assertEqual(self.request(token,"customer/resume")[0],202)
+                self.assertEqual(submit.call_count,2)
+            runner.save(path,dict(ledger.read(path),finished=time.time(),movie=True))
+            self.assertEqual(self.account()["balance"],9400)
+            self.body=dict(script="edited",background="",ratio="9:16",style="彩色手绘火柴人",
+                           images=[],characters=[],seconds=47,draftId=draft,draftCredit=30)
+            other=str(uuid.uuid4())
+            self.assertEqual(self.request(other,"customer/film")[0],409)
+            self.body["draftCredit"]=0
+            self.assertEqual(self.request(other,"customer/film")[0],202)
+            self.assertEqual(self.account()["balance"],8930)
+
+    def test_failed_and_concurrent_draft_holds(self):
+        self.enterContext(patch("animation_account.STARTING_POINTS",30))
+        self.send.side_effect=[Stream()]
+        failed=str(uuid.uuid4())
+        self.assertEqual(self.request(failed,"customer/draft")[0],422)
+        self.assertEqual(self.account()["balance"],30)
+        started,finish=Event(),Event()
+        def delayed(*args):
+            started.set()
+            self.assertTrue(finish.wait(5))
+            return dict(script="ok",background="")
+        draft=str(uuid.uuid4())
+        with patch.object(draft_records,"generate",side_effect=delayed) as write, ThreadPoolExecutor(1) as pool:
+            pending=pool.submit(self.request,draft,"customer/draft")
+            try:
+                self.assertTrue(started.wait(5))
+                self.assertEqual(self.account()["balance"],0)
+                self.assertEqual(self.request(draft,"customer/draft")[0],409)
+                with self.assertRaises(local.InsufficientPoints):
+                    self.request(str(uuid.uuid4()),"customer/draft")
+            finally:
+                finish.set()
+            result=pending.result()
+            self.assertEqual(self.request(draft,"customer/draft"),result)
+            write.assert_called_once()
+        self.assertEqual(self.account()["balance"],0)
+        self.assertFalse(local.account_view.draft_holds)
+
+    def test_no_retroactive_or_foreign_discount(self):
+        key=str(uuid.uuid4())
+        self.body=dict(script="ok",background="",ratio="9:16",style="彩色手绘火柴人",
+                       images=[],characters=[],seconds=47,draftId=key,draftCredit=30)
+        other=local.STORE/"other"/key
+        other.mkdir(parents=True)
+        runner.save(other/"draft.json",dict(draftPoints=30))
+        self.assertEqual(self.request(str(uuid.uuid4()),"customer/film")[0],400)
+        (self.owner/key).mkdir(parents=True)
+        runner.save(self.owner/key/"draft.json",dict(draftSeconds=1))
+        self.assertEqual(self.account()["balance"],10000)
+        with patch.object(local.POOL,"submit"):
+            self.assertEqual(self.request(str(uuid.uuid4()),"customer/film")[0],409)
+            self.body.pop("draftCredit")
+            self.assertEqual(self.request(str(uuid.uuid4()),"customer/film")[0],202)
+            self.assertEqual(self.account()["balance"],9530)
+
+    def test_commerce_uses_only_reserved_points_and_reports_outcomes(self):
+        def account():
+            return self.request("-","commerce/jobs")[1]
+
+        self.enterContext(patch("animation_account.STARTING_POINTS",0))
+        self.send.side_effect=[Stream(json.dumps(dict(script="ok",background="")),"stop",1),Stream()]
+        draft,failed,film,retry=[str(uuid.uuid4()) for _ in range(4)]
+        self.assertEqual(self.request(draft,"commerce/0/draft")[0],400)
+        self.send.assert_not_called()
+        self.assertEqual(self.request(draft,"commerce/30/draft")[0],200)
+        self.assertEqual(self.request(failed,"commerce/30/draft")[0],422)
+        self.assertEqual(account()["outcomes"],{draft:"spent",failed:"released"})
+        self.assertNotIn("balance",account())
+        self.assertEqual(account()["latestDraftId"],draft)
+        self.assertIsNone(self.account()["latestDraftId"])
+        self.assertEqual(self.request("-",f"commerce/{draft}/draft")[0],200)
+        self.assertEqual(self.request("-",f"customer/{draft}/draft")[0],404)
+        self.body=dict(script="ok",background="",ratio="9:16",style="彩色手绘火柴人",
+                       images=[],characters=[],seconds=60,draftId=draft,draftCredit=30)
+        with patch.object(local.POOL,"submit") as submit,patch.object(local,"recovery_mode",return_value="offline"):
+            self.assertEqual(self.request(film,"commerce/540/film")[0],400)
+            self.assertEqual(self.request(film,"commerce/570/film")[0],202)
+            self.assertEqual(self.request(film,"commerce/570/film")[0],200)
+            self.assertEqual(self.request(str(uuid.uuid4()),"commerce/570/film")[0],409)
+            submit.assert_called_once()
+            self.assertNotIn(film,account()["outcomes"])
+            self.assertEqual(self.account()["balance"],0)
+            path=self.owner/film/"status.json"
+            runner.save(path,dict(ledger.read(path),finished=time.time(),movie=False))
+            self.assertEqual(account()["outcomes"][film],"released")
+            self.body=dict(id=film,attempt=0,quote=570)
+            self.assertEqual(self.request(retry,"commerce/30/resume")[0],400)
+            self.assertEqual(self.request(retry,"commerce/570/resume")[0],202)
+            self.assertEqual(self.request(retry,"commerce/570/resume")[0],202)
+            self.assertEqual(submit.call_count,2)
+            runner.save(path,dict(ledger.read(path),finished=time.time(),movie=True))
+            self.assertEqual(account()["outcomes"],{draft:"spent",failed:"released",film:"released",retry:"spent"})
+            self.assertEqual(self.account()["balance"],0)
 
     def test_writer_keeps_source_language(self):
         for idea in ("قصة القمر", "星を探す旅", "Un sueño en el mar"):

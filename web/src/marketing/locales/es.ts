@@ -118,7 +118,7 @@ export const es: MarketingCopy = {
       '{units} créditos de uso general sin fecha de caducidad',
       'Liberación automática de créditos si una tarea falla o se cancela',
       'Compatible con estudio web, API REST y MCP',
-      'Saldo e historial en tiempo real en /account',
+      'Los créditos se acumulan con cada compra',
     ],
     creditsCta: 'Elegir paquete de créditos',
     featureName: 'Eliminación de marca de agua',

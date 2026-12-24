@@ -1,4 +1,4 @@
-"""Local preview only. Each atomic job status is also its account's points entry."""
+"""Local preview only. Successful drafts and film statuses are the points ledger."""
 from functools import lru_cache
 import json
 import subprocess
@@ -9,13 +9,41 @@ from ledger import read, tokens
 
 STARTING_POINTS = 10_000
 RATE = 10
+DRAFT_PRICE = 30
+# The local service serializes admissions, not the long-running writer calls.
+# Only atomic draft.json receipts survive a restart.
+draft_holds = set()
 
 
-def balance(jobs):
+def paid_drafts(owner, commerce=False):
+    drafts = {}
+    for p in owner.glob('*/draft.json'):
+        draft = read(p)
+        if draft.get('draftPoints') and bool(draft.get('commerce')) == commerce:
+            drafts[p.parent.name] = draft['draftPoints']
+    return drafts
+
+
+def balance(owner, jobs=None, drafts=None):
+    if jobs is None:
+        jobs = statuses(owner)
+    if drafts is None:
+        drafts = paid_drafts(owner)
+    held = sum(DRAFT_PRICE for folder in draft_holds if folder.parent == owner)
     # Unfinished jobs reserve their full quote. On completion, only a delivered
     # movie consumes it. A resumed job reuses the same entry.
-    return STARTING_POINTS - sum(j.get('points', 0) for j in jobs
-                                 if not j.get('finished') or j.get('movie'))
+    films = sum(j.get('points', 0) for j in jobs
+                if not j.get('commerce') and (not j.get('finished') or j.get('movie')))
+    return STARTING_POINTS - sum(drafts.values()) - held - films
+
+
+def draft_credit(owner, jobs, draft_id, commerce=False):
+    # A revision is never a second voucher. A resume keeps the original job's
+    # net price, even after a failed attempt released its reservation.
+    if not draft_id or any(j.get('creditedDraftId') == draft_id for j in jobs):
+        return 0
+    draft = read(owner/draft_id/'draft.json')
+    return draft.get('draftPoints', 0) if bool(draft.get('commerce')) == commerce else 0
 
 
 def statuses(owner):
@@ -23,14 +51,20 @@ def statuses(owner):
     return [read(p) for p in paths]
 
 
-def public_jobs(owner, enabled, recovery_mode):
+def public_jobs(owner, enabled, recovery_mode, commerce=False):
     jobs = statuses(owner)
     rows = []
+    # Private receipts for the signed worker only. It owns the A7S reservations.
+    outcomes = {}
     for j in jobs:
         done, movie = bool(j.get('finished')), bool(j.get('movie'))
+        if j.get('commerce') and done:
+            outcomes[j.get('resumeToken', j['id'])] = 'spent' if movie else 'released'
         elapsed = j.get('finished', time.time()) - j['submitted']
         for i in range(j.get('attempt', 0)):
             prior = read(owner/j['id']/'attempts'/f'{i}.json')
+            if prior.get('commerce'):
+                outcomes[prior.get('resumeToken', j['id'])] = 'released'
             elapsed += prior['finished'] - prior['submitted']
         phase = ('已完成' if movie else '生成未完成') if done else (
             '正在检查画面' if movie else '正在制作动画' if j.get('started') else '正在排队')
@@ -43,11 +77,24 @@ def public_jobs(owner, enabled, recovery_mode):
             row['version']=str((folder/'movie.mp4').stat().st_mtime_ns)
         if 'points' in j:
             row['points'] = j['points'] if movie or not done else 0
-        if done and not movie and (owner/j['id']/'script.json').is_file():
+            if j.get('draftCredit'):
+                row['draftCredit'] = j['draftCredit']
+        if done and not movie and bool(j.get('commerce')) == commerce and (owner/j['id']/'script.json').is_file():
             if recovery_mode(owner/j['id'], j):
                 row.update(recoverable=True,attempt=j.get('attempt',0),quote=j.get('points',0))
         rows.append(row)
-    return dict(enabled=enabled,balance=balance(jobs),jobs=rows)
+    drafts = paid_drafts(owner, commerce)
+    unused = drafts.keys() - {j.get('creditedDraftId') for j in jobs}
+    latest = max(unused, key=lambda k: (owner/k/'draft.json').stat().st_mtime_ns, default=None)
+    data = dict(enabled=enabled, draftPrice=DRAFT_PRICE, latestDraftId=latest, jobs=rows)
+    if commerce:
+        outcomes.update(dict.fromkeys(drafts, 'spent'))
+        for path in owner.glob('*/draft-failure.json'):
+            outcomes[path.parent.name] = 'released'
+        data['outcomes'] = outcomes
+    else:
+        data['balance'] = balance(owner, jobs, drafts)
+    return data
 
 
 def pure(call):

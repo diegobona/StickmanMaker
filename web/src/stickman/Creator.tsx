@@ -1,3 +1,4 @@
+import { matchesPack, pack, packLink, packPrice, pointsPerSecond, newScriptPoints } from './creditPack.ts'
 import { Icon } from './StudioArt.tsx'
 import { GoogleOneTap, disableGoogleAutoSelect } from '../commerce/google-one-tap.tsx'
 import { imageMessages } from './imageMessages.ts'
@@ -329,6 +330,43 @@ const menu = [
   ['works', '#works', '我的作品'],
 ] as const
 
+type BillingOffer = Parameters<typeof matchesPack>[0] & { available: boolean }
+
+function CreditOffer({ scope, local, credits }: { scope: Scope; local: boolean; credits?: number }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [available, setAvailable] = useState<boolean>()
+  async function open() {
+    dialog.current?.showModal()
+    setAvailable(undefined)
+    try {
+      const { products } = await api<{products: BillingOffer[]}>('commerce/billing', scope)
+      setAvailable(!local && products.some(p => p.available && matchesPack(p)))
+    } catch {
+      setAvailable(false)
+    }
+  }
+  return <>
+    <button type="button" className="sm-credits" title="购买积分" aria-haspopup="dialog"
+      aria-label={'可用积分 ' + (credits ?? '加载中') + '，购买积分'} onClick={() => void open()}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+        <circle cx="8.5" cy="8.5" r="6.5" />
+        <path d="M8 6h1v5m8.6-2A6.5 6.5 0 1 1 9 17.6m8-4-2 2 2 2" />
+      </svg>
+      <b>{credits?.toLocaleString('zh-CN') ?? '…'}</b><span aria-hidden="true">＋</span>
+    </button>
+    <dialog className="sm-pack" ref={dialog} aria-labelledby="sm-pack-title">
+      <button type="button" className="sm-pack-close" aria-label="关闭积分包" onClick={() => dialog.current?.close()}>×</button>
+      <h2 id="sm-pack-title">购买积分</h2>
+      <div className="sm-pack-price"><strong>{pack.units.toLocaleString('zh-CN')} 积分</strong><b>{packPrice}</b></div>
+      <p>一次性购买，永久有效，可重复购买。</p>
+      <p>共可制作约 {pack.units / pointsPerSecond / 60} 分钟动画，单条最长 180 秒。新剧本扣 {newScriptPoints} 积分，生成动画时自动抵扣一次。</p>
+      {available
+        ? <a href={packLink('zh')} target="_blank" rel="noopener" onClick={() => dialog.current?.close()}>前往结账 · {packPrice}</a>
+        : <button type="button" disabled>{available === undefined ? '正在加载…' : local ? '本地预览，支付未开启' : '暂时无法购买'}</button>}
+    </dialog>
+  </>
+}
+
 export function Creator() {
   const [running, setRunning] = useState(0)
   const [clientId, setClientId] = useState<string>()
@@ -357,6 +395,7 @@ export function Creator() {
     return () => window.removeEventListener('hashchange', navigate)
   }, [])
   const [status, setStatus] = useState('loading')
+  const [animationReady, setAnimationReady] = useState(true)
   const [balance, setBalance] = useState<Balance>()
   const [workspace, setWorkspace] = useState<'studio' | 'auto' | 'library' | 'works' | 'animation'>('animation')
   const [useFast, setFast] = useState(true)
@@ -389,12 +428,13 @@ export function Creator() {
   }, [scope, status, adopt])
   useEffect(() => {
     let active = true
-    api<{ status: string; googleOneTapClientId?: string }>('commerce/status')
+    api<{ status: string; googleOneTapClientId?: string; animationReady?: boolean }>('commerce/status')
       .then(async (service) => {
         if (!active) return
         const account = await api<Scope>('commerce/account').catch(() => undefined)
         if (!active) return
         setClientId(service.googleOneTapClientId)
+        setAnimationReady(service.animationReady !== false)
         setScope(account)
         setStatus(service.status)
       })
@@ -403,9 +443,23 @@ export function Creator() {
       active = false
     }
   }, [])
+  // Checkout can return in another tab. The account balance also works when
+  // the local animation companion is not part of this deployment.
+  useEffect(() => {
+    if (!scope || status !== 'ready') return
+    const abort = new AbortController()
+    const sync = () => {
+      void api<{units:number}>('commerce/entitlements', scope, {signal:abort.signal})
+        .then(data => { if (!abort.signal.aborted) setCredits(data.units) })
+        .catch(() => { /* Retry next time this window gains focus. */ })
+    }
+    sync()
+    window.addEventListener('focus', sync)
+    return () => { abort.abort(); window.removeEventListener('focus', sync) }
+  }, [scope, status])
   // biome-ignore lint/correctness/useExhaustiveDependencies: rev refreshes the wallet and current project after a mutation.
   useEffect(() => {
-    if (!scope) return
+    if (!scope || status !== 'local') return
     let alive = true
     let timer: ReturnType<typeof setTimeout>
     async function refresh() {
@@ -433,7 +487,7 @@ export function Creator() {
       alive = false
       clearTimeout(timer)
     }
-  }, [scope, selected, rev])
+  }, [scope, selected, rev, status])
   async function run(fn: () => Promise<void>) {
     setBusy(true)
     setError('')
@@ -492,13 +546,7 @@ export function Creator() {
             ))}
           </nav>
           <div className="sm-account">
-            <span className="sm-credits" title="可用积分" aria-label={'可用积分 ' + (credits ?? '加载中')}>
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <circle cx="8.5" cy="8.5" r="6.5" />
-                <path d="M8 6h1v5m8.6-2A6.5 6.5 0 1 1 9 17.6m8-4-2 2 2 2" />
-              </svg>
-              <b>{credits?.toLocaleString('zh-CN') ?? '…'}</b>
-            </span>
+            <CreditOffer key={scope.accountId} scope={scope} local={status === 'local'} credits={credits} />
             <details className="sm-profile" ref={accountMenu}
               onKeyDown={event => {
                 if (event.key === 'Escape') {
@@ -545,6 +593,9 @@ export function Creator() {
       {!scope ? (
         <section className="sm-login">
           <h1>创作火柴人短视频</h1>
+          <p>从一句创意到完整剧本，用 AI 制作自己的火柴人动画。</p>
+          <a href="/pricing?lang=zh">查看积分包</a>
+          {!animationReady && <p role="status">动画制作暂未开放。</p>}
           {clientId && <div className="sm-google">
             <GoogleOneTap clientId={clientId} prompted={prompted} showButton busy={busy} retry="重新加载 Google 登录"
               start={signal => api('commerce/google/one-tap/start', undefined, {
@@ -590,8 +641,14 @@ export function Creator() {
           ) : clientId ? null : status === 'ready' ? (
             <a href="/account">使用 Google 登录</a>
           ) : (
-            <p>尚未配置登录，请启动本地预览。</p>
+            <p>登录暂不可用，请稍后重试。</p>
           )}
+        </section>
+      ) : !animationReady ? (
+        <section className="sm-login">
+          <h1>已登录 Stickman Studio</h1>
+          <p role="status">动画制作暂未开放。</p>
+          <a href="/pricing?lang=zh">查看积分包</a>
         </section>
       ) : (
         <LibraryProvider

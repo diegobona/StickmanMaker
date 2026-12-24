@@ -118,7 +118,7 @@ export const ko: MarketingCopy = {
       '유효기간이 없는 {units} 공용 크레딧',
       '작업 실패 또는 취소 시 예약 크레딧 자동 반환',
       '웹 스튜디오·REST API·MCP 공통 사용',
-      '/account에서 잔액과 원장 내역 즉시 확인',
+      '다시 구매하면 기존 잔액에 합산됩니다',
     ],
     creditsCta: '크레딧 팩 선택',
     featureName: '워터마크 제거',

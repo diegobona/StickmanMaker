@@ -118,7 +118,7 @@ export const de: MarketingCopy = {
       '{units} vielseitige Guthaben ohne Verfallsdatum',
       'Automatische Freigabe bei fehlgeschlagenen oder abgebrochenen Aufgaben',
       'Gilt für Web-Studio, REST-API und MCP',
-      'Sofortige Übersicht von Stand und Buchungen in /account',
+      'Weitere Käufe erhöhen dein vorhandenes Guthaben',
     ],
     creditsCta: 'Guthabenpaket wählen',
     featureName: 'Wasserzeichen entfernen',

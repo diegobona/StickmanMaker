@@ -35,6 +35,15 @@ main.sm {
 .sm .sm-top nav a[aria-current] {color:var(--accent);background:transparent;font-weight:600}
 .sm .sm-top nav a:hover {background:var(--control)}
 .sm .sm-credits {color:#f3c367;background:#342b1d;border:1px solid #50402a;padding:5px 14px 5px 12px}
+.sm .sm-credits {border-radius:24px;gap:6px;min-height:36px}
+.sm .sm-pack {width:min(410px,94vw);padding:26px;background:var(--panel);color:var(--ink);border:1px solid var(--edge);border-radius:18px;margin:auto}
+.sm-pack::backdrop {background:rgb(0 0 0 / .6)}
+.sm .sm-pack h2 {font-size:21px;margin:0 0 22px}
+.sm .sm-pack .sm-pack-close {position:absolute;right:12px;top:12px;padding:6px 12px;color:var(--muted);background:none;border:0;font-size:22px}
+.sm .sm-pack-price {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px;border-radius:12px;background:var(--soft);color:var(--accent);font-size:21px}
+.sm .sm-pack p {font-size:14px;line-height:1.65;margin:12px 0;color:var(--muted)}
+.sm .sm-pack :is(a,button:disabled) {display:block;width:100%;text-align:center;text-decoration:none;border-radius:10px;font-weight:600;background:var(--accent);color:var(--deep);margin-top:22px;padding:12px;border:0}
+.sm .sm-pack button:disabled {background:var(--control);color:var(--muted);opacity:1}
 .sm .sm-account {gap:18px}
 .sm-account>svg {color:var(--muted);margin-left:-12px;pointer-events:none}
 .sm .sm-profile summary {color:var(--accent);background:var(--soft);box-shadow:0 0 0 2px var(--edge)}

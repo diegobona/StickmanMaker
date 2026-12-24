@@ -1,3 +1,4 @@
+import { pointsPerSecond } from './creditPack.ts'
 import { Icon, PaperPlane } from './StudioArt.tsx'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
@@ -31,6 +32,7 @@ type Task = {
   duration: number
   movie: boolean
   points?: number
+  draftCredit?: number
   recoverable?: boolean
   attempt?: number
   quote?: number
@@ -38,8 +40,8 @@ type Task = {
   previous?: boolean
 }
 
-type Draft = { script: string; background: string; roles: unknown; uncertain: unknown; draftId?: string }
-const points = (seconds: number) => seconds * 10
+type Draft = { script: string; background: string; roles: unknown; uncertain: unknown; draftId?: string; draftPoints?: number }
+const points = (seconds: number) => seconds * pointsPerSecond
 // Display-only estimate from completed runs. Never infer a production deadline.
 function predicted(seconds: number, jobs: Task[]) {
   const samples = jobs.filter(j => j.finished && j.movie && j.duration && j.elapsed > 0).slice(0, 5)
@@ -69,8 +71,9 @@ function Progress({ job, estimate }: { job: Task; estimate: number }) {
       ? ' · 预计还需约 ' + Math.ceil(left / 60) + ' 分钟'
       : ' · 比预计稍久，仍在处理中')}</p>
     {job.points === undefined && job.finished && <p>历史作品 · 未扣积分</p>}
-    {job.points !== undefined && <p>{job.finished ? '实际消耗 ' : '预计消耗 '}{job.points} 积分
-      {job.finished && !job.movie && ' · 预留积分已退回'}</p>}
+    {job.points !== undefined && <p>{job.finished ? '实际消耗 ' : '预计消耗 '}{job.points + (job.draftCredit ?? 0)} 积分
+      {!!job.draftCredit && `（含剧本 ${job.draftCredit} 积分）`}
+      {job.finished && !job.movie && ' · 动画预留积分已退回'}</p>}
     {!job.finished && <small>{job.movie ? '可以先下载，检查完成后可查看最新版。' : '离开页面后仍会继续生成。'}</small>}
   </>
 }
@@ -79,7 +82,7 @@ const presets = [30, 60, 90, 120]
 type DurationChoice = 'auto' | 'custom' | number
 
 function FilmLength({
-  target, estimate, detected, custom, choose, disabled, writing, jobs, action,
+  target, estimate, detected, custom, choose, disabled, writing, jobs, action, draftPrice,
 }: {
   target?: number
   estimate: number
@@ -89,6 +92,7 @@ function FilmLength({
   disabled: boolean
   jobs: Task[]
   action?: ReactNode
+  draftPrice: number
   writing: boolean
 }) {
   const { seconds, invalid, tooLong } = animationTiming(estimate, target)
@@ -130,12 +134,13 @@ function FilmLength({
           <div aria-live="polite" className="an-length-info">
             {invalid ? <span role="alert">请输入 {minSeconds}～{maxSeconds} 之间的整数秒数。</span>
               : tooLong ? <span role="alert">剧本超过 {maxSeconds} 秒上限，请先精简或拆分。</span>
-              : !seconds ? (writing ? '按内容自动安排，剧本完成后显示时长和积分。' : '输入文案后自动估算。')
+              : !seconds ? (writing ? '按内容自动安排，剧本完成后显示时长和总积分。' : '输入文案后自动估算。')
               : <>
-                  <strong><Icon name="coin" />{target ? '目标' : '预计成片'} {seconds} 秒 · 预计 {points(seconds)} 积分</strong>
+                  <strong><Icon name="coin" />{target ? '目标' : '预计成片'} {seconds} 秒 · 预计共 {points(seconds)} 积分</strong>
                   <small><Icon name="timer" />预计制作约 {Math.ceil(predicted(seconds, jobs) / 60)} 分钟</small>
                   {detected && writing && <small>已从主题识别片长，可以直接调整。</small>}
                 </>}
+            {writing && draftPrice > 0 && <div>剧本生成成功后扣 {draftPrice} 积分，生成动画时自动抵扣一次。</div>}
           </div>
           {action}
         </div>
@@ -223,11 +228,19 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     } catch { /* The in-memory selection still works without storage. */ }
   }
   const [refresh, reload] = useState(0)
+  useEffect(() => {
+    const refreshBalance = () => reload(n => n + 1)
+    window.addEventListener('focus', refreshBalance)
+    return () => window.removeEventListener('focus', refreshBalance)
+  }, [])
   const pending = useRef(false)
   const attempts = useRef(new Map<string, string>())
   const reviewed = useRef('')
   const draftId = useRef<string | undefined>(undefined)
   const revisionIds = useRef<string[]>([])
+  const [latestDraftId, setLatestDraftId] = useState<string>()
+  const [draftPrice, setDraftPrice] = useState(0)
+  const [draftCredit, setDraftCredit] = useState(0)
   const [undo, setUndo] = useState<{ script: string; map: StoryRoles; revision?: string }>()
   const [notice, setNotice] = useState('')
   const [choice, setChoice] = useState<DurationChoice>()
@@ -239,9 +252,14 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const estimate = writing ? 0 : animationSeconds(script, lib.active)
   const goals = revisionGoals(estimate, target)
   const { seconds, invalid, tooLong } = animationTiming(estimate, target)
+  const filmPrice = Math.max(0, points(seconds) - draftCredit)
+  // A lost response may have reserved the last points. Allow the same key to retrieve it.
+  const canRetry = (endpoint: string) => Array.from(attempts.current.keys()).some(key => key.startsWith(endpoint))
+  const draftShort = balance !== undefined && balance < draftPrice && !canRetry('draft')
+  const filmShort = balance !== undefined && balance < filmPrice && !canRetry('film')
   const lengthPicker = (action?: ReactNode) => (
     <FilmLength action={action} jobs={jobs} target={target} estimate={estimate} detected={requested !== undefined}
-      disabled={!!busy} writing={writing}
+      disabled={!!busy} writing={writing} draftPrice={draftPrice}
       custom={selected === 'custom' ? customSeconds : typeof selected === 'number' && !presets.includes(selected) ? String(selected) : undefined}
       choose={(v, input) => {
         if (v === 'custom') setCustomSeconds(input ?? String(target || estimate || ''))
@@ -269,6 +287,8 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
         if (!abort.signal.aborted) {
           available(data.enabled === true)
           setBalance(data.balance)
+          setDraftPrice(data.draftPrice ?? 0)
+          setLatestDraftId(data.latestDraftId)
           const rows: Task[] = data.jobs
           list(rows)
           setLoaded(true)
@@ -321,14 +341,27 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     const ref = endpoint + Array.from(new Uint8Array(hash)).join('.')
     const key = attempts.current.get(ref) ?? crypto.randomUUID()
     attempts.current.set(ref, key)
-    const r = await fetch(api + endpoint, {
+    const submit = () => fetch(api + endpoint, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': key },
       body: payload,
     })
+    let r = await submit()
+    // Poll with the original key so a longer writer call survives the edge
+    // request timeout without a second reservation or another provider call.
+    while (endpoint === 'draft' && r.status === 202) {
+      await r.body?.cancel()
+      await new Promise(resolve => setTimeout(resolve, 4000))
+      r = await submit()
+    }
     if (r.status === 402) {
       attempts.current.delete(ref)
       throw Error('请先补充积分，当前余额不足。')
+    }
+    if (endpoint === 'film' && r.status === 409) {
+      attempts.current.delete(ref)
+      setDraftCredit(0)
+      throw Error('请先查看我的作品。该剧本已抵扣过，继续生成将按原价扣除。')
     }
     if (endpoint === 'draft' && r.status === 422) {
       attempts.current.delete(ref)
@@ -345,6 +378,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     setChoice(undefined)
     setCustomSeconds('')
     draftId.current = undefined
+    setDraftCredit(0)
     reviewed.current = ''
     write('')
     background('')
@@ -359,12 +393,20 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     setNotice('')
     setFailure(undefined)
   }
-  function review(draft: Draft) {
+  async function restoreDraft() {
+    const response = await fetch(api + latestDraftId + '/draft', { headers, cache: 'no-store' })
+    if (!response.ok) throw Error('请刷新后重试，暂时无法找回剧本。')
+    const draft = await response.json() as Draft & { targetSeconds?: number }
+    setChoice(draft.targetSeconds ?? 'auto')
+    review(draft, true)
+  }
+  function review(draft: Draft, restoring = false) {
     clearRevisions()
     draftId.current = draft.draftId
+    setDraftCredit(draft.draftPoints ?? 0)
     const text = draft.script
     const roles = readStoryRoles(text, draft.roles, draft.uncertain, lib.active)
-    const chosen = references(topic ? idea : script, lib.active)
+    const chosen = references(restoring ? '' : topic ? idea : script, lib.active)
     for (const group of roles.groups) group.pick ??= chosen.find((p) => p.name === group.name)?.id
     for (const role of chosen)
       if (!roles.groups.some((g) => g.pick === role.id)) roles.groups.push({ name: role.name, pick: role.id })
@@ -426,7 +468,8 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
           roles: references(idea, lib.active).map((r) => r.name),
         })
         if (result) review(result)
-      } catch {
+      } catch (e) {
+        if (e instanceof Error && e.message.startsWith('请')) throw e
         throw Error('请保留当前输入，编剧结果暂未确认。请稍后重试。')
       }
     })
@@ -464,8 +507,10 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       seconds,
       inspect: false,
       draftId: draftId.current,
+      draftCredit,
       revisionIds: revisionIds.current,
     })
+    setLatestDraftId(undefined)
     setIdea('')
     reset()
     track(result.id)
@@ -565,10 +610,16 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             <span>{topic ? idea.length : script.length} / {topic ? 500 : fastScriptLimit}</span>
             </div>
             {topic && failure && <p role="alert">编剧未完成，已保留输入，请重试。</p>}
+            {topic && !busy && draftShort && <p role="alert">生成新剧本需要 {draftPrice} 积分，当前积分不足。</p>}
+            {topic && (!!draftCredit || latestDraftId) && <button type="button" className="sm-instant"
+              disabled={!!busy || !lib.ready}
+              onClick={() => draftCredit ? show(true) : void act('正在载入…', restoreDraft)}>
+              {draftCredit ? '返回已生成的剧本' : '找回剧本原稿（不扣积分）'}
+            </button>}
             {lengthPicker(<button className="an-go"
               type="button"
               onClick={next}
-              disabled={!!busy || invalid || !(topic ? idea : script).trim() || (topic && !enabled)}
+              disabled={!!busy || invalid || !(topic ? idea : script).trim() || (topic && (!enabled || draftShort))}
             >
               <Icon name="wand" />{topic ? (failure ? '重新生成剧本' : '生成剧本') : '确认剧本与角色'}
             </button>)}
@@ -720,19 +771,21 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 <Icon name="back" />上一步
               </button>
               {!!seconds && !!estimate && !tooLong && <div className="an-cost">
-                <span><Icon name="coin" />预计消耗 {points(seconds)} 积分</span>
+                <span><Icon name="coin" />{draftCredit > 0
+                  ? `剧本抵扣 ${draftCredit} 积分，本次需 ${filmPrice} 积分`
+                  : `预计消耗 ${filmPrice} 积分`}</span>
                 <span><Icon name="timer" />预计制作约 {Math.ceil(predicted(seconds, jobs) / 60)} 分钟</span>
               </div>}
               <button
                 type="button"
-                disabled={!enabled || balance === undefined || balance < points(seconds) || !seconds || !estimate || tooLong || unknownMention(script, lib.active)}
+                disabled={!enabled || balance === undefined || filmShort || !seconds || !estimate || tooLong || unknownMention(script, lib.active)}
                 onClick={() => void act('提交中…', submit)}
               >
-                <Icon name="make" />生成动画<span className="an-accessible">{!!seconds && !!estimate && !tooLong && ' · ' + points(seconds) + ' 积分'}</span>
+                <Icon name="make" />生成动画<span className="an-accessible">{!!seconds && !!estimate && !tooLong && ' · ' + filmPrice + ' 积分'}</span>
               </button>
             </div>
-            {balance !== undefined && balance < points(seconds) && <p role="alert">积分不足，请先补充积分。</p>}
-            <small>提交后预留积分，成功交付后扣除。未生成可用视频将退回积分。</small>
+            {filmShort && <p role="alert">积分不足，请先补充积分。</p>}
+            <small>{!!draftCredit && !!seconds && !tooLong && `含剧本共 ${points(seconds)} 积分。`}动画提交后预留积分，未生成可用视频将退回动画积分。</small>
           </fieldset>
         )}
         </div>
@@ -760,7 +813,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             {j.recoverable && (
               <button type="button" disabled={!ready || !!busy || (balance ?? 0) < (j.quote ?? 0)}
                 onClick={() => void act('正在恢复…', async () => {
-                  await post('resume', { id: j.id, attempt: j.attempt })
+                  await post('resume', { id: j.id, attempt: j.attempt, quote: j.quote })
                   if (!works) track(j.id)
                   setFilter(0)
                   list(items => items.map(item => item.id === j.id ? { ...item, recoverable: false, finished: false,

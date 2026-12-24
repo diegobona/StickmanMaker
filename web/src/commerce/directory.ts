@@ -210,7 +210,7 @@ async function lookupExistingAdjustment(db: Database, requestId: string) {
     }>()
 }
 
-async function handleAdjustCredits(
+export async function handleAdjustCredits(
   db: Database,
   environment: string,
   actorInfo: { actor: string; userId?: string },

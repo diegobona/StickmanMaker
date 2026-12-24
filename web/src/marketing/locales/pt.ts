@@ -118,7 +118,7 @@ export const pt: MarketingCopy = {
       '{units} créditos de uso geral que nunca expiram',
       'Liberação automática em tarefas com falha ou canceladas',
       'Funciona no estúdio web, API REST e MCP',
-      'Saldo e extrato imediatos em /account',
+      'Os créditos se acumulam a cada compra',
     ],
     creditsCta: 'Escolher pacote de créditos',
     featureName: 'Remoção de marca d’água',

@@ -1,6 +1,6 @@
 import { bindings } from 'cf/config'
 
-export function commerceBindings(googleOnly = false) {
+export function commerceBindings(googleOnly = false, publicCatalog?: string) {
   const vars = process.env
   if (vars.STARTER_COMMERCE_ACTIVE !== 'true') return {}
   const id = vars.STARTER_COMMERCE_DB_ID
@@ -55,7 +55,8 @@ export function commerceBindings(googleOnly = false) {
       } : {}),
     } : {}),
     ...(vars.STARTER_COMMERCE_REVIEW === 'true' ? { COMMERCE_REVIEW_OWNER: bindings.secret() } : {}),
-    ...(waffo || dodo || stripe || waffoArchive || dodoArchive || stripeArchive || vars.STARTER_COMMERCE_CATALOG === 'true' ? { COMMERCE_CATALOG: bindings.secret() } : {}),
+    ...(publicCatalog ? { COMMERCE_CATALOG: bindings.text(publicCatalog) } :
+      waffo || dodo || stripe || waffoArchive || dodoArchive || stripeArchive || vars.STARTER_COMMERCE_CATALOG === 'true' ? { COMMERCE_CATALOG: bindings.secret() } : {}),
     ...(waffo || waffoArchive ? {
       WAFFO_ENABLED: bindings.text(String(waffo)), WAFFO_KEEP_EXISTING: bindings.text(String(waffoArchive)), WAFFO_MERCHANT_ID: bindings.secret(),
       WAFFO_PRIVATE_KEY: bindings.secret(), WAFFO_STORE_ID: bindings.secret(),

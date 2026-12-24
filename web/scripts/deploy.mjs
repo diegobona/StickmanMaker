@@ -59,9 +59,13 @@ async function deploy() {
   const database = owner || commerce
   const dbKey = owner ? 'STARTER_MEDIA_OWNER_DB_ID' : 'STARTER_COMMERCE_DB_ID'
   const origin = owner ? process.env.STARTER_MEDIA_OWNER_ORIGIN : process.env.STARTER_COMMERCE_ORIGIN
-  const requested = values.url ?? (database ? origin : undefined)
+  // Keep version readback on the authenticated Worker's workers.dev URL while
+  // Google sign-in and Commerce are locked to the canonical production host.
+  const customSite = commerce && !owner && process.env.STARTER_COMMERCE_MODE === 'live' &&
+    origin === 'https://stickman-animation-maker.com' && origin === site.seo?.siteUrl
+  const requested = values.url ?? (database && !customSite ? origin : undefined)
   let url = requested && targetOrigin(requested, name)
-  if (database && !dry && (!url || origin !== url)) throw new Error('Match the exact deployment origin and --url.')
+  if (database && !dry && !customSite && (!url || origin !== url)) throw new Error('Match the exact deployment origin and --url.')
   if (values['local-db'] && !database) throw new Error('--local-db requires Commerce or owner mode.')
   const secrets = await readSecrets(file)
   const account = dry ? undefined : verifyProfile(cf, values.profile)
@@ -79,7 +83,7 @@ async function deploy() {
   const worker = cf(['workers', 'get', name], { allowMissingWorker: true })
   if (worker && worker.name !== name) throw new Error('Unexpected Worker identity. Check --profile.')
   url ??= discoverOrigin(cf, name, worker)
-  if (worker && discoverOrigin(cf, name, worker) !== url) throw new Error('The active profile and --url do not match.')
+  if ((worker || (customSite && requested)) && discoverOrigin(cf, name, worker) !== url) throw new Error('The active profile and --url do not match.')
   const previous = worker && activeVersion(cf, name)
   const token = plan.protected ? secrets.VERSION_READ_TOKEN ?? process.env.STARTER_VERSION_READ_TOKEN : undefined
   if (plan.protected && !(token?.length >= 32)) throw new Error('Supply a valid STARTER_VERSION_READ_TOKEN for protected readback.')

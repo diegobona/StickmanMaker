@@ -2,6 +2,17 @@ import { expect } from '@playwright/test'
 import { marketingCopy } from '../../src/marketing/i18n'
 import { test } from '../fixtures'
 
+test('Pricing shows only the one-time credit pack and its checkout link', async ({ page }) => {
+  await page.goto('/pricing?lang=zh')
+  await expect(page.getByRole('heading', { name: '2,400 积分包' })).toBeVisible()
+  await expect(page.getByRole('article')).toHaveCount(1)
+  await expect(page.getByRole('article')).toContainText('$9.90')
+  await expect(page.getByRole('article')).toContainText('永久有效')
+  await expect(page.locator('header, nav, footer, select, button')).toHaveCount(0)
+  await expect(page.getByRole('link')).toHaveCount(1)
+  await expect(page.getByRole('link', { name: '购买积分包' })).toHaveAttribute('href', '/account?sku=stickman-2400&lang=zh')
+})
+
 test('marketing links keep the document, locale and blog history while Studio opens a fresh page', async ({ page }) => {
   const documents: string[] = []
   page.on('request', request => {

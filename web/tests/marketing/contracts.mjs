@@ -118,22 +118,21 @@ test('marketing copy provides full distinct localization across all 8 locales wi
     }
   }
 
-  // Public pricing configuration matches commerce/setup.md illustrative defaults (no fictional yearly SKU!)
-  assert.equal(publicPricingConfig.catalogConfigured, false)
-  assert.equal(publicPricingConfig.offers.subscription.sku, 'pro-monthly')
-  assert.equal(publicPricingConfig.offers.subscription.yearlySku, undefined)
-  assert.equal(publicPricingConfig.offers.subscription.priceDisplay, '$9')
-  assert.equal(publicPricingConfig.offers.credits.sku, 'credits-100')
-  assert.equal(publicPricingConfig.offers.credits.priceDisplay, '$5')
-  assert.equal(publicPricingConfig.offers.feature.sku, 'watermark-removal')
-  assert.equal(publicPricingConfig.offers.feature.priceDisplay, '$7.50')
+  assert.equal(publicPricingConfig.catalogConfigured, true)
+  assert.deepEqual(Object.keys(publicPricingConfig.offers), ['credits'])
+  assert.equal(publicPricingConfig.offers.credits.sku, 'stickman-2400')
+  assert.equal(publicPricingConfig.offers.credits.kind, 'pack')
+  assert.equal(publicPricingConfig.offers.credits.priceDisplay, '$9.90')
+  assert.equal(publicPricingConfig.offers.credits.units, 2400)
+  const exampleSubscription = { sku:'pro-monthly', kind:'subscription', interval:'monthly', priceDisplay:'$9', units:100 }
+  const exampleFeature = { sku:'watermark-removal', kind:'feature', priceDisplay:'$7.50' }
 
   // I13: Derived pricing hides interval toggle when no yearly SKU exists & omits disabled capabilities across all cards
   assert.equal(hasYearlyOffer(publicPricingConfig), false)
   const defaultDerived = derivePricingView(publicPricingConfig, english.pricing, 'en')
   assert.equal(defaultDerived.showIntervalToggle, false)
   assert.equal(defaultDerived.saveBadge, null)
-  assert.equal(defaultDerived.creditsName, '100-Credit Pack')
+  assert.equal(defaultDerived.creditsName, '2,400-Credit Pack')
   assert.equal(defaultDerived.subscriptionFeatures.some(line => /team|agent|mcp|rest/i.test(line)), false)
   assert.equal(defaultDerived.creditsFeatures.some(line => /mcp|rest/i.test(line)), false)
   assert.equal(defaultDerived.featureFeatures.some(line => /team/i.test(line)), false)
@@ -142,7 +141,7 @@ test('marketing copy provides full distinct localization across all 8 locales wi
 
   const zhCopy = marketingCopy('zh')
   const zhDefault = derivePricingView(publicPricingConfig, zhCopy.pricing, 'zh')
-  assert.equal(zhDefault.creditsName, '100 积分包')
+  assert.equal(zhDefault.creditsName, '2,400 积分包')
   assert.equal(zhDefault.featureFeatures.some(line => /团队/.test(line)), false)
   assert.doesNotMatch(zhCopy.pricing.subscriptionDesc, /团队/)
   assert.doesNotMatch(zhCopy.pricing.featureDesc, /团队/)
@@ -152,9 +151,9 @@ test('marketing copy provides full distinct localization across all 8 locales wi
     catalogConfigured: true,
     capabilities: { teams: false, agentApi: false },
     offers: {
-      subscription: { ...publicPricingConfig.offers.subscription, enabled: true },
+      subscription: { ...exampleSubscription, enabled: true },
       credits: { sku: 'credits-500', kind: 'pack', enabled: true, priceDisplay: '$5', units: 500 },
-      feature: { ...publicPricingConfig.offers.feature, enabled: false },
+      feature: { ...exampleFeature, enabled: false },
     },
   }
   const twoOfferZh = derivePricingView(twoOfferConfig, zhCopy.pricing, 'zh')
@@ -241,11 +240,6 @@ test('marketing copy provides full distinct localization across all 8 locales wi
   assert.equal(displayAnnualView.saveBadge, 'Save 17%')
   assert.equal(displayAnnualView.yearlyMonthlyDisplay, '$7.50')
   assert.equal(displayAnnualView.yearlyOffer?.monthlyDisplay, '$7.50')
-
-  // Verify pricing.tsx renders yearly price strictly via `yearlyOffer.monthlyDisplay` (never raw `yearlyPriceDisplay` next to `/ mo`).
-  const pricingRouteSource = readFileSync(new URL('../../src/routes/pricing.tsx', import.meta.url), 'utf8')
-  assert.match(pricingRouteSource, /yearlyOffer\.monthlyDisplay/)
-  assert.doesNotMatch(pricingRouteSource, /yearlyPriceDisplay/)
 
   // Unitless sub-monthly `yearlyPriceDisplay: '$7.50'` is rejected identically to unitless `yearlyPriceAmount: 7.5`.
   const unitlessDisplayOffer = {
@@ -406,7 +400,7 @@ test('marketing copy provides full distinct localization across all 8 locales wi
     capabilities: { teams: true, agentApi: true },
     offers: {
       subscription: {
-        ...publicPricingConfig.offers.subscription,
+        ...exampleSubscription,
         priceDisplay: '$10',
         monthlyPriceAmount: 10,
         units: 250,
@@ -419,7 +413,7 @@ test('marketing copy provides full distinct localization across all 8 locales wi
         sku: 'credits-500',
         units: 500,
       },
-      feature: publicPricingConfig.offers.feature,
+      feature: exampleFeature,
     },
   }
   assert.equal(hasYearlyOffer(customConfig), true)

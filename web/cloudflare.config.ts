@@ -1,3 +1,4 @@
+import { packCatalog } from './src/stickman/creditPack.ts'
 import { commerceBindings } from './commerce/bindings.ts'
 import { existsSync } from 'node:fs'
 import { bindings, defineConfig, defineContainer, exports, triggers } from 'cf/config'
@@ -9,6 +10,10 @@ import { checkRuntime } from './scripts/runtime.ts'
 
 checkRuntime(site)
 const stickman = process.env.STICKMAN_STAGE === 'local' && process.env.STARTER_COMMERCE_LOCAL_PREVIEW === 'true'
+// Keep the live price out of local previews, test builds and other storefronts.
+const studioLive = !stickman && process.env.STARTER_COMMERCE_MODE === 'live' &&
+  process.env.STARTER_COMMERCE_ORIGIN === 'https://stickman-animation-maker.com'
+const stripePriceId = process.env.STICKMAN_STRIPE_PRICE_ID ?? (studioLive ? 'price_1UprqWKmWtIG8s90lb6l6NFi' : undefined)
 const rendererQueue = starter.name + '-renders'
 const voice = stickman && existsSync(new URL('./renderer/local-voice/model.onnx', import.meta.url))
 const box = stickman && process.platform !== 'win32' ? defineContainer({
@@ -45,6 +50,7 @@ export default defineConfig({
     compatibilityFlags: ['nodejs_compat', 'fetch_redirect_error'],
     workersDev: true,
     previewUrls: false,
+    ...(studioLive ? { domains: ['stickman-animation-maker.com', 'www.stickman-animation-maker.com'] } : {}),
     assets: { runWorkerFirst: site.testProtection },
     triggers: [...media.triggers, ...(stickman ? [
       triggers.queue({ name: rendererQueue, maxBatchSize: 1, maxRetries: 3, maxConcurrency: 1, retryDelay: 10 }),
@@ -79,7 +85,14 @@ export default defineConfig({
       ASSETS: bindings.assets(),
       CF_VERSION_METADATA: bindings.versionMetadata(),
       DEMO_MODE: bindings.text('true'),
-      ...commerceBindings(true),
+      ...commerceBindings(true, packCatalog(stripePriceId)),
+      ...(!stickman && process.env.STARTER_COMMERCE_ACTIVE === 'true' && process.env.STICKMAN_ANIMATION_WORKER ? {
+        STICKMAN_ANIMATION_SERVICE: bindings.worker({ worker: process.env.STICKMAN_ANIMATION_WORKER }),
+        STICKMAN_ANIMATION_SIGNING_KEY: bindings.secret(),
+        STICKMAN_BUCKET: bindings.r2({ name: starter.name + '-animation-private' }),
+        ...(studioLive && process.env.STICKMAN_ACCEPTANCE_GRANT === 'true'
+          ? { STICKMAN_ACCEPTANCE_HASH: bindings.secret() } : {}),
+      } : {}),
       ...(media.enabled ? { DEMO_MODE: bindings.text('false') } : {}),
       DEMO_ACCESS_CODE: bindings.secret(),
       SESSION_SECRET: bindings.secret(),
