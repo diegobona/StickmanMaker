@@ -6,6 +6,14 @@ d=$(mktemp -d)
 trap 'rm -rf -- "$d"' EXIT
 out=.tools/ip37b
 mkdir -p "$out" "$d/opt/web/animation" "$d/etc/ssl/certs"
+# The shared renderer mounts this compatibility path even for English films.
+# Ship the same open font as the cloud replay, never the host Windows font.
+font=.tools/ip39/NotoSansCJKsc-Bold.otf
+license=.tools/ip39/FONT-LICENSE
+echo "b5f0d1a190a7f9b43c310a8850630af12553df32c4c050543f9059732d9b4c0a  $font" | sha256sum -c -
+echo "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2  $license" | sha256sum -c -
+install -Dm644 "$font" "$d/mnt/c/Windows/Fonts/msyhbd.ttc"
+install -Dm644 "$license" "$d/mnt/c/Windows/Fonts/NotoSansCJKsc-Bold-LICENSE"
 cp web/animation/container/live.py "$d/opt/web/animation/"
 cp web/animation/{runner,local,studio_begin,sdk_session,studio_api,film_language}.py "$d/opt/web/animation/"
 wheel=.tools/ip42/pycld2-0.42-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl

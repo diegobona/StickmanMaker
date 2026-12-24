@@ -18,6 +18,7 @@ from pathlib import Path
 import local
 import pycld2
 import sdk_film
+import studio_run
 from ledger import read, reconcile
 from runner import save
 
@@ -70,6 +71,20 @@ def artifact(name, path):
     return {"sha": sha, "bytes": path.stat().st_size}
 
 
+def restore_workspace(folder):
+    with tarfile.open(checkpoint, "r:gz") as tar:
+        for item in tar:
+            if item.isfile():
+                tar.extract(item, folder, filter="data")
+    # Checkpoints store regular files only. A preflight failure has no work
+    # entries, and the existing script.json makes provision skip its chown.
+    work = folder / "work"
+    work.mkdir(exist_ok=True)
+    os.chown(work, 65534, 65534)
+    for path in work.rglob("*"):
+        os.chown(path, 65534, 65534, follow_symlinks=False)
+
+
 def run(account, route, token, job):
     global state
     try:
@@ -77,10 +92,7 @@ def run(account, route, token, job):
         folder = root / job
         if route.endswith("/resume"):
             folder.mkdir(parents=True, exist_ok=True)
-            with tarfile.open(checkpoint, "r:gz") as tar:
-                for item in tar:
-                    if item.isfile():
-                        tar.extract(item, folder, filter="data")
+            restore_workspace(folder)
         code, result = invoke(account, route, token, incoming.read_bytes())
         if code not in (200, 202):
             state = {"phase": "failed", "status": code}
@@ -129,6 +141,18 @@ def run(account, route, token, job):
         state = {"phase": "failed", "status": 422, "category": type(exc).__name__}
 
 
+def probe_renderer():
+    # Dedicated readiness container only. Match the real sandbox path and UID.
+    folder = owner_path("readiness") / str(uuid.uuid4())
+    work = folder / "work"
+    work.mkdir(parents=True)
+    try:
+        os.chown(work, 65534, 65534)
+        studio_run.verify_runtime(work)
+    finally:
+        shutil.rmtree(folder)
+
+
 class Transport(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -144,12 +168,16 @@ class Transport(BaseHTTPRequestHandler):
         if self.path == "/state":
             return self.send(dict(state, boot=boot))
         if self.path == "/health":
+            try:
+                probe_renderer()
+            except Exception:
+                return self.send({"ready": False, "renderer": False}, 503)
             # TLS handshake only. No request, credential or prompt sent.
             host = "api.tu-zi.com"
             try:
                 with socket.create_connection((host, 443), 8) as sock:
                     with ssl.create_default_context().wrap_socket(sock, server_hostname=host):
-                        return self.send({"ready": True, "tls": True, "sdk": local.ANTIGRAVITY})
+                        return self.send({"ready": True, "tls": True, "sdk": local.ANTIGRAVITY, "renderer": True})
             except Exception as exc:
                 return self.send({"ready": False, "error": type(exc).__name__}, 503)
         path = outputs.get(self.path[1:])
