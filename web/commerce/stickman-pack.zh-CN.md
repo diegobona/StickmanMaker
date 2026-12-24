@@ -24,5 +24,5 @@ node scripts/check-animation-edge.mjs --offline
    - `checkout.session.async_payment_failed`、`checkout.session.expired`、`payment_intent.payment_failed`
    - `refund.created`、`refund.updated`
 4. 用服务端密钥绑定设置 `STRIPE_SECRET_KEY` 和对应事件目标的 `STRIPE_WEBHOOK_SECRET`。不要在聊天、源码、前端变量或日志里放密钥。使用 A7S 现有 Stripe 适配器验证签名和付款状态，返回页面只查询订单，不能发积分。
-5. 2026-12-24 已部署 [私有动画服务](../scripts/animation-live/cloudflare.config.ts)。正式站再发布时保留 `STICKMAN_ANIMATION_WORKER=stickman-studio-animation`，网站的 `STICKMAN_ANIMATION_SIGNING_KEY` 与私有服务的 `SIGNING` 配对。仅私有服务使用模型凭据 `STUDIO_KEY`。网站只通过私有绑定访问托管动画，既有本机预览仍连接本地助手。一次性验收积分已入账，后续发布无需开启 `STICKMAN_ACCEPTANCE_GRANT`。Stripe 仍关闭。
+5. 2026-12-24 已部署 [私有动画服务](../scripts/animation-live/cloudflare.config.ts)。正式站再发布时保留 `STICKMAN_ANIMATION_WORKER=stickman-studio-animation`，网站的 `STICKMAN_ANIMATION_SIGNING_KEY` 与私有服务的 `SIGNING` 配对。仅私有服务使用模型凭据 `STUDIO_KEY`。网站只通过私有绑定访问托管动画，既有本机预览仍连接本地助手。一次性验收积分已入账，后续发布无需开启 `STICKMAN_ACCEPTANCE_GRANT`。正式 Stripe 已开启，后续发布保留 STARTER_STRIPE_ENABLED=true 和两项 Stripe 密钥绑定。
 6. 用本机离线模拟验证成功到账 2,400 分、同一事件重放余额不变、第二单后共 4,800 分、退款回收对应批次。验证 60 秒成片先扣剧本 30 分，再预留 570 分，未交付时仅释放动画预留。正式环境只处理真实业务。

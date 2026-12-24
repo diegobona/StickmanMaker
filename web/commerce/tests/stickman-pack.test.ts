@@ -9,6 +9,20 @@ import { pack, packCatalog } from '../../src/stickman/creditPack.ts'
 import { stickmanHttp } from '../../src/stickman/service.ts'
 import { animationCommerce, usesCommerce } from '../../src/stickman/animationCredits.ts'
 import { fixture, origin, request, seedIdentity } from './fixture.ts'
+import { adapters } from '../../src/commerce/providers/index.ts'
+
+test('restricted Stripe keys only enable checkout in the matching mode', () => {
+  for (const mode of ['live','test'] as const) {
+    const env = { DEMO_MODE: 'false', COMMERCE_MODE: mode, COMMERCE_ORIGIN: 'https://example.test',
+      STRIPE_ENABLED: 'true', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' }
+    for (const prefix of ['sk','rk','pk']) {
+      for (const keyMode of ['live','test']) {
+        const config = { ...env, STRIPE_SECRET_KEY: prefix + '_' + keyMode + '_fixture' }
+        assert.equal(Boolean(adapters(config).stripe?.checkoutEnabled), prefix !== 'pk' && keyMode === mode)
+      }
+    }
+  }
+})
 
 test('single USD pack: signed Stripe callbacks, repeat purchases and animation billing use A7S', async t => {
   const { db, env, sqlite } = fixture()
@@ -21,7 +35,7 @@ test('single USD pack: signed Stripe callbacks, repeat purchases and animation b
   env.COMMERCE_CATALOG = packCatalog()
   assert.equal((await (await api('billing')).json()).products[0].available,false)
   const secret = 'whsec_' + crypto.randomUUID()
-  Object.assign(env, { STRIPE_ENABLED:'true', STRIPE_SECRET_KEY:'sk_test_' + crypto.randomUUID(),
+  Object.assign(env, { STRIPE_ENABLED:'true', STRIPE_SECRET_KEY:'rk_test_' + crypto.randomUUID(),
     STRIPE_WEBHOOK_SECRET:secret, COMMERCE_CATALOG:packCatalog('price_synthetic') })
   assert.deepEqual(catalog(env).products.map(({sku,kind,amount,currency,units}) => ({sku,kind,amount,currency,units})),
     [{sku:'stickman-2400',kind:'pack',amount:990,currency:'USD',units:2400}])

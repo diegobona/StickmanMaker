@@ -27,7 +27,7 @@ const factories = new Map<string, ProviderFactory>([
   ['stripe', (env, environment) => {
     const stripe = env.STRIPE_SECRET_KEY
     if ((env.STRIPE_ENABLED === 'true' || env.STRIPE_KEEP_EXISTING === 'true') &&
-        stripe?.startsWith(environment === 'test' ? 'sk_test_' : 'sk_live_') &&
+        stripe && (stripe.startsWith('sk_' + environment + '_') || stripe.startsWith('rk_' + environment + '_')) &&
         env.STRIPE_WEBHOOK_SECRET?.startsWith('whsec_')) {
       const adapter = stripeAdapter(environment, stripe, env.STRIPE_WEBHOOK_SECRET)
       adapter.checkoutEnabled = env.STRIPE_ENABLED === 'true'
