@@ -1,3 +1,4 @@
+import { useStudioLocale } from './studioLocale'
 import { useEffect, useRef, useState } from 'react'
 import { registry, type Profile } from './identities.ts'
 import { PortraitImage, useLibrary } from './RoleLibrary.tsx'
@@ -24,6 +25,7 @@ function Picker({
   onChange,
   insert,
 }: Props & { hit: RoleHit; close: () => void; insert: (p: Profile) => void }) {
+  const { ui, lang, roleName } = useStudioLocale()
   const library = useLibrary()
   const dialog = useRef<HTMLDialogElement>(null)
   const [tab, choose] = useState('全部')
@@ -64,7 +66,7 @@ function Picker({
   function select(p: Profile) {
     if (!word) return insert(p)
     if (!current) {
-      return move(map.groups.length, [...map.groups, { name: adding ? word : p.name, pick: p.id }])
+      return move(map.groups.length, [...map.groups, { name: adding ? word : roleName(p), pick: p.id }])
     }
     if (single) {
       return move(hit.group, map.groups, current.pick === p.id ? undefined : p.id)
@@ -82,33 +84,33 @@ function Picker({
       <div className="sr-bar">
         <h2 id="sr-title">
           {!word
-            ? '在光标处添加角色'
+            ? ui('在光标处添加角色')
             : current
-              ? '为「' + current.name + '」选形象'
+              ? ui('为「') + current.name + ui('」选形象')
               : adding
-                ? '标记「' + word + '」'
-                : '「' + word + '」指的是谁？'}
+                ? ui('标记「') + word + (lang === 'en' ? '”' : '」')
+                : (lang === 'en' ? 'Who does “' : '「') + word + ui('」指的是谁？')}
         </h2>
-        <button type="button" onClick={close} aria-label="关闭选角">
-          关闭
+        <button type="button" onClick={close} aria-label={ui('关闭选角')}>
+          {ui('关闭')}
         </button>
       </div>
       {current && (
         <div className="sr-bar">
-          <span>{single ? '只换这处参考图，声音不变。' : '全篇 ' + count + ' 处使用同一形象。'}</span>
+          <span>{single ? ui('只换这处参考图，声音不变。') : ui('全篇') + ' ' + count + ' ' + ui('处使用同一形象。')}</span>
           {current.pick && count > 1 && !adding && (
             <button type="button" onClick={() => all(!whole)}>
-              {whole ? '只改这处' : '改为全文替换'}
+              {whole ? ui('只改这处') : ui('改为全文替换')}
             </button>
           )}
         </div>
       )}
       {word && linkOne && !!others.length && (
         <div className="sr-existing">
-          <span>更改人物指向</span>
+          <span>{ui('更改人物指向')}</span>
           {others.map((g) => (
             <button key={g.i} type="button" onClick={() => move(g.i)}>
-              指向{g.name}
+              {ui('指向')} {g.name}
             </button>
           ))}
         </div>
@@ -124,19 +126,19 @@ function Picker({
               filter('')
             }}
           >
-            {t}
+            {ui(t)}
           </button>
         ))}
         <button type="button" onClick={() => library.create(select)}>
-          ＋ 创建角色
+          {ui('＋ 创建角色')}
         </button>
       </div>
       <input
         type="search"
         value={search}
         onChange={(e) => filter(e.target.value)}
-        aria-label="搜索形象"
-        placeholder="搜索角色名称"
+        aria-label={ui('搜索形象')}
+        placeholder={ui('搜索角色名称')}
       />
       <div className="sr-grid">
         {choices.map((p) => {
@@ -146,9 +148,9 @@ function Picker({
           return (
             <button type="button" key={p.id} aria-pressed={currentLook === p.id} onClick={() => select(p)}>
               <PortraitImage role={p} />
-              <span>{p.name}</span>
-              {!!used.length && <small>也用于{used.map((g) => g.name).join('、')}</small>}
-              {current?.pick === p.id && <small>默认造型</small>}
+              <span>{roleName(p)}</span>
+              {!!used.length && <small>{ui('也用于')} {used.map((g) => g.name).join(lang === 'en' ? ', ' : '、')}</small>}
+              {current?.pick === p.id && <small>{ui('默认造型')}</small>}
             </button>
           )
         })}
@@ -156,8 +158,8 @@ function Picker({
       {!choices.length && (
         <p>
           {tab === '我的定制角色' && !library.active.length
-            ? '还没有定制角色。点「创建角色」上传或用 AI 生成。'
-            : '未找到匹配的角色。'}
+            ? ui('还没有定制角色。点「创建角色」上传或用 AI 生成。')
+            : ui('未找到匹配的角色。')}
         </p>
       )}
       {!adding && !hit.manual && (
@@ -166,24 +168,25 @@ function Picker({
             type="button"
             onClick={() => change({ ...map, hits: map.hits.filter((h) => h.start !== hit.start) })}
           >
-            忽略这处
+            {ui('忽略这处')}
           </button>
           {current && count > 1 && !single && !map.hits.some((h) => h.group === hit.group && h.manual) && (
             <button
               type="button"
               onClick={() => change({ ...map, hits: map.hits.filter((h) => h.group !== hit.group) })}
             >
-              忽略这个角色
+              {ui('忽略这个角色')}
             </button>
           )}
         </div>
       )}
-      {hit.manual && <p>可在正文中直接删除手动输入的 @ 标记。</p>}
+      {hit.manual && <p>{ui('可在正文中直接删除手动输入的 @ 标记。')}</p>}
     </dialog>
   )
 }
 
 export function RoleScript(props: Props) {
+  const { ui, lang, roleName } = useStudioLocale()
   const { text, map, disabled, onEdit } = props
   const [hit, open] = useState<RoleHit>()
   const [cursor, place] = useState<number>()
@@ -213,7 +216,7 @@ export function RoleScript(props: Props) {
     const before = text.slice(0, hit.start)
     const after = text.slice(hit.end)
     const gap = /[a-z0-9._%+-]$/i.test(before) ? ' ' : ''
-    const token = '@' + p.name
+    const token = '@' + (lang === 'en' && !('origin' in p) ? p.id : p.name)
     const addition = gap + token + (/^[a-z0-9_]/i.test(after) ? ' ' : '')
     const next = before + addition + after
     open(undefined)
@@ -224,7 +227,7 @@ export function RoleScript(props: Props) {
     let inserted = result.hits.find((h) => h.start === start && h.end === end)
     if (!inserted && kind(next, start, end) === 'spoken') {
       let group = result.groups.findIndex((g) => g.pick === p.id)
-      if (group < 0) group = result.groups.push({ name: p.name, pick: p.id }) - 1
+      if (group < 0) group = result.groups.push({ name: roleName(p), pick: p.id }) - 1
       inserted = { start, end, group, manual: true }
       result.hits.push(inserted)
       result.hits.sort((a, b) => a.start - b.start)
@@ -250,7 +253,7 @@ export function RoleScript(props: Props) {
           onEdit(next, editRoles(map, text, next, active))
         }}
       />
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{ui(error)}</p>}
       {hit && <Picker {...props} hit={hit} insert={insert} close={() => open(undefined)} />}
     </>
   )

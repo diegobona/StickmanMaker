@@ -1,3 +1,4 @@
+import { useStudioLocale } from './studioLocale'
 import { createContext, useContext, useState, useRef, useEffect, type ReactNode } from 'react'
 import { imageMessages, isImageCode } from './imageMessages.ts'
 import type { PortraitNotes } from './portraitVision.ts'
@@ -104,6 +105,7 @@ export function LibraryProvider({ scope, children }: { scope: string; children: 
 }
 
 export function PortraitImage({ role, large = false }: { role: Profile; large?: boolean }) {
+  const { ui, roleName } = useStudioLocale()
   const { request } = useLibrary()
   const [uri, set] = useState('')
   const [error, fail] = useState(false)
@@ -135,10 +137,10 @@ export function PortraitImage({ role, large = false }: { role: Profile; large?: 
       src={src}
       width={large ? 216 : 64}
       height={large ? 324 : 96}
-      alt={large ? role.name + ' 标准形象' : ''}
+      alt={large ? roleName(role) + ' ' + ui('标准形象') : ''}
     />
   ) : (
-    <span>{error ? '加载失败' : '…'}</span>
+    <span>{error ? ui('加载失败') : '…'}</span>
   )
 }
 
@@ -167,6 +169,7 @@ async function normalize(file: Blob) {
   }
 }
 function RoleCreator({ enabled, close, done }: { enabled: boolean; close: () => void; done: OnSaved }) {
+  const { ui } = useStudioLocale()
   const { request, roles } = useLibrary()
   const modal = useRef<HTMLDialogElement>(null)
   const [origin, choose] = useState<'ai' | 'upload'>('upload')
@@ -250,20 +253,20 @@ function RoleCreator({ enabled, close, done }: { enabled: boolean; close: () => 
     <dialog
       ref={modal}
       className="rl-dialog"
-      aria-label="创建定制角色"
+      aria-label={ui('创建定制角色')}
       onCancel={(e) => {
         e.preventDefault()
         if (!busy) close()
       }}
     >
-      <h2>创建定制角色</h2>
+      <h2>{ui('创建定制角色')}</h2>
       <fieldset disabled={busy}>
         <label>
-          角色名称
+          {ui('角色名称')}
           <input
             type="text"
             maxLength={16}
-            placeholder="给角色起个名字"
+            placeholder={ui('给角色起个名字')}
             value={name}
             onChange={(e) => {
               saving.current = ''
@@ -284,14 +287,14 @@ function RoleCreator({ enabled, close, done }: { enabled: boolean; close: () => 
                 warn('')
               }}
             >
-              {o === 'ai' ? 'AI 生成' : '上传图片'}
+              {o === 'ai' ? ui('AI 生成') : ui('上传图片')}
             </button>
           ))}
         </div>
         {origin === 'upload' ? (
           <>
             <label>
-              选择角色图
+              {ui('选择角色图')}
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
@@ -302,36 +305,36 @@ function RoleCreator({ enabled, close, done }: { enabled: boolean; close: () => 
                 }}
               />
             </label>
-            <p>建议用单人全身图。支持 JPG、PNG、WebP，最大 8 MB。</p>
+            <p>{ui('建议用单人全身图。支持 JPG、PNG、WebP，最大 8 MB。')}</p>
           </>
         ) : (
           <>
             <label>
-              描述外形
+              {ui('描述外形')}
               <textarea
-                placeholder="写下发型、服饰、标志性配件，系统会统一成火柴人画风。"
+                placeholder={ui('写下发型、服饰、标志性配件，系统会统一成火柴人画风。')}
                 maxLength={500}
                 value={description}
                 onChange={(e) => describe(e.target.value)}
               />
             </label>
             <button type="button" disabled={!enabled || !description.trim()} onClick={() => void select()}>
-              {pictures.ai ? '重新生成' : '生成形象'} · 约 ¥0.02
+              {pictures.ai ? ui('重新生成') : ui('生成形象')} {ui('· 约 ¥0.02')}
             </button>
             {!enabled && <p>{errors.role_offline}</p>}
-            <p>只发送外形描述。每次点击生图可能产生接口费用。</p>
+            <p>{ui('只发送外形描述。每次点击生图可能产生接口费用。')}</p>
           </>
         )}
-        {url && <img src={url} alt="待保存的角色预览" className="rl-sample" />}
-        {picture && <p>保存时在本机识别外观。可在角色库中修改描述。</p>}
-        {waiting && <p role="status">{waiting}</p>}
-        {warning && <p role="alert">{warning}</p>}
+        {url && <img src={url} alt={ui('待保存的角色预览')} className="rl-sample" />}
+        {picture && <p>{ui('保存时在本机识别外观。可在角色库中修改描述。')}</p>}
+        {waiting && <p role="status">{ui(waiting)}</p>}
+        {warning && <p role="alert">{ui(warning)}</p>}
         <div className="rl-actions">
           <button type="button" onClick={close}>
-            取消
+            {ui('取消')}
           </button>
           <button type="button" disabled={!picture || !!problem || !name.trim()} onClick={() => void save()}>
-            保存角色
+            {ui('保存角色')}
           </button>
         </div>
       </fieldset>
@@ -340,6 +343,7 @@ function RoleCreator({ enabled, close, done }: { enabled: boolean; close: () => 
 }
 
 function PortraitDetails({ role }: { role: Personal }) {
+  const { ui } = useStudioLocale()
   const { request } = useLibrary()
   const call = useRef(request)
   call.current = request
@@ -386,38 +390,39 @@ function PortraitDetails({ role }: { role: Personal }) {
   return (
     <div className="rl-notes">
       <label>
-        外观描述
+        {ui('外观描述')}
         <textarea
           maxLength={400}
           disabled={busy}
-          aria-label="外观描述"
+          aria-label={ui('外观描述')}
           value={draft}
-          placeholder="可补充发型、服装、配饰或需要保留的特征"
+          placeholder={ui('可补充发型、服装、配饰或需要保留的特征')}
           onChange={(e) => edit(e.target.value)}
         />
       </label>
       <p role="status">
         {busy
-          ? '处理中…'
+          ? ui('处理中…')
           : notes
-            ? (notes.source === 'vision' ? '已在本机识别，可修改' : '已保存手动描述') + '。用于新分镜。'
-            : '尚未识别，首次生成分镜时会自动尝试。'}
+            ? (notes.source === 'vision' ? ui('已在本机识别，可修改') : ui('已保存手动描述')) + ui('。用于新分镜。')
+            : ui('尚未识别，首次生成分镜时会自动尝试。')}
       </p>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{ui(error)}</p>}
       {!notes && !draft && !busy && (
         <button type="button" onClick={() => void submit(true)}>
-          在本机识别外观
+          {ui('在本机识别外观')}
         </button>
       )}
       {draft.trim() && draft.trim() !== notes?.description && (
         <button type="button" disabled={busy} onClick={() => void submit()}>
-          保存外观
+          {ui('保存外观')}
         </button>
       )}
     </div>
   )
 }
 export function LibraryPage() {
+  const { ui, roleName } = useStudioLocale()
   const lib = useLibrary()
   const [mine, tab] = useState(false)
   const [query, search] = useState('')
@@ -435,14 +440,14 @@ export function LibraryPage() {
   const list: Profile[] = mine ? lib.roles.filter((p) => p.archived === archived) : [...registry.values()]
   const matches = list.filter(
     (p) =>
-      p.name.toLowerCase().includes(query.trim().toLowerCase()) || p.id.includes(query.trim().toLowerCase()),
+      (p.name + " " + p.en).toLowerCase().includes(query.trim().toLowerCase()) || p.id.includes(query.trim().toLowerCase()),
   )
   const selected = matches.find((p) => p.id === id) ?? matches[0]
   const personal = lib.roles.find((p) => p.id === selected?.id)
   return (
     <div className="rl-page">
       <div className="rl-bar">
-        <h1>角色库</h1>
+        <h1>{ui('角色库')}</h1>
         <button
           type="button"
           disabled={!lib.ready}
@@ -453,34 +458,34 @@ export function LibraryPage() {
             })
           }
         >
-          ＋ 创建角色
+          {ui('＋ 创建角色')}
         </button>
       </div>
       <div className="rl-tabs">
         <button type="button" aria-pressed={!mine} onClick={() => show(false)}>
-          公共角色
+          {ui('公共角色')}
         </button>
         <button type="button" aria-pressed={mine} onClick={() => show(true)}>
-          我的定制角色
+          {ui('我的定制角色')}
         </button>
       </div>
       <div className="rl-bar">
         <input
           type="search"
-          aria-label="搜索角色"
-          placeholder="搜索角色名称"
+          aria-label={ui('搜索角色')}
+          placeholder={ui('搜索角色名称')}
           value={query}
           onChange={(e) => search(e.target.value)}
         />
         {mine && (
           <label>
-            <input type="checkbox" checked={archived} onChange={(e) => toggle(e.target.checked)} /> 已收起
+            <input type="checkbox" checked={archived} onChange={(e) => toggle(e.target.checked)} /> {ui('已收起')}
           </label>
         )}
       </div>
       {lib.error && (
         <button type="button" onClick={lib.reload}>
-          重新加载角色库
+          {ui('重新加载角色库')}
         </button>
       )}
       <div className="rl-layout">
@@ -488,26 +493,26 @@ export function LibraryPage() {
           {matches.map((p) => (
             <button type="button" key={p.id} aria-pressed={p === selected} onClick={() => focus(p.id)}>
               <PortraitImage role={p} />
-              <span>{p.name}</span>
+              <span>{roleName(p)}</span>
             </button>
           ))}
           {!matches.length && (
             <p>
               {query
-                ? '没有匹配的角色。'
+                ? ui('没有匹配的角色。')
                 : archived
-                  ? '暂无已收起角色。'
-                  : '上传一张图片或用 AI 生成，保存后即可在创作时用 @ 引用。'}
+                  ? ui('暂无已收起角色。')
+                  : ui('上传一张图片或用 AI 生成，保存后即可在创作时用 @ 引用。')}
             </p>
           )}
         </div>
         {selected && (
           <div className="rl-detail">
             <PortraitImage key={selected.id} role={selected} large />
-            <b>@{selected.name}</b>
+            <b>@{roleName(selected)}</b>
             {personal ? (
               <>
-                <p>{personal.origin === 'ai' ? 'AI 生成' : '我的上传'} · 仅自己可见</p>
+                <p>{personal.origin === 'ai' ? ui('AI 生成') : ui('我的上传')} {ui('· 仅自己可见')}</p>
                 {!archived && <PortraitDetails key={personal.id} role={personal} />}
                 <button
                   disabled={busy}
@@ -525,14 +530,14 @@ export function LibraryPage() {
                     }
                   }}
                 >
-                  {archived ? '恢复角色' : '收起角色'}
+                  {archived ? ui('恢复角色') : ui('收起角色')}
                 </button>
-                <p>收起后不再出现在选角列表，已提交作品不受影响。</p>
+                <p>{ui('收起后不再出现在选角列表，已提交作品不受影响。')}</p>
               </>
             ) : (
-              <p>在创作框输入 @ 即可选用。</p>
+              <p>{ui('在创作框输入 @ 即可选用。')}</p>
             )}
-            {error && <p role="alert">{error}</p>}
+            {error && <p role="alert">{ui(error)}</p>}
           </div>
         )}
       </div>

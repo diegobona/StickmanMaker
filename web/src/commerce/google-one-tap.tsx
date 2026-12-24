@@ -10,7 +10,7 @@ interface GoogleIdentity {
   prompt(): void
   cancel(): void
   disableAutoSelect?(): void
-  renderButton(parent: HTMLElement, options: { type: 'standard'; text: 'continue_with'; shape: 'pill' }): void
+  renderButton(parent: HTMLElement, options: { type: 'standard'; text: 'continue_with'; shape: 'pill'; locale?: string }): void
 }
 
 const identity = () => (window as Window & { google?: { accounts?: { id?: GoogleIdentity } } }).google?.accounts?.id
@@ -48,6 +48,7 @@ export function disableGoogleAutoSelect() {
 }
 
 interface Props {
+  locale?: string
   clientId: string
   prompted: RefObject<boolean>
   showButton: boolean
@@ -58,7 +59,7 @@ interface Props {
 }
 
 export function GoogleOneTap(props: Props) {
-  const { clientId, prompted, showButton } = props
+  const { clientId, prompted, showButton, locale } = props
   const current = useRef(props)
   current.current = props
   const button = useRef<HTMLDivElement>(null)
@@ -89,7 +90,7 @@ export function GoogleOneTap(props: Props) {
           })
         },
       })
-      if (showButton && container) id.renderButton(container, { type: 'standard', text: 'continue_with', shape: 'pill' })
+      if (showButton && container) id.renderButton(container, { type: 'standard', text: 'continue_with', shape: 'pill', locale })
       if (location.protocol === 'https:' && !prompted.current && !current.current.busy) {
         prompted.current = true
         id.prompt()
@@ -101,7 +102,7 @@ export function GoogleOneTap(props: Props) {
       active?.cancel()
       container?.replaceChildren()
     }
-  }, [clientId, prompted, showButton, failed])
+  }, [clientId, prompted, showButton, failed, locale])
 
   if (!showButton) return null
   if (failed) return <button type="button" disabled={props.busy} onClick={() => setFailed(false)}>{props.retry}</button>

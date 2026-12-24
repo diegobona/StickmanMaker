@@ -1,3 +1,4 @@
+import { LanguageSwitch, useStudioLocale } from './studioLocale'
 import { matchesPack, pack, packLink, packPrice, pointsPerSecond, newScriptPoints } from './creditPack.ts'
 import { Icon } from './StudioArt.tsx'
 import { GoogleOneTap, disableGoogleAutoSelect } from '../commerce/google-one-tap.tsx'
@@ -333,6 +334,7 @@ const menu = [
 type BillingOffer = Parameters<typeof matchesPack>[0] & { available: boolean }
 
 function CreditOffer({ scope, local, credits }: { scope: Scope; local: boolean; credits?: number }) {
+  const { ui, lang } = useStudioLocale()
   const dialog = useRef<HTMLDialogElement>(null)
   const [available, setAvailable] = useState<boolean>()
   async function open() {
@@ -346,35 +348,36 @@ function CreditOffer({ scope, local, credits }: { scope: Scope; local: boolean; 
     }
   }
   return <>
-    <button type="button" className="sm-credits" title="购买积分" aria-haspopup="dialog"
-      aria-label={'可用积分 ' + (credits ?? '加载中') + '，购买积分'} onClick={() => void open()}>
+    <button type="button" className="sm-credits" title={ui('购买积分')} aria-haspopup="dialog"
+      aria-label={ui('可用积分') + ' ' + (credits ?? ui('加载中')) + ui('，购买积分')} onClick={() => void open()}>
       <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
         <circle cx="8.5" cy="8.5" r="6.5" />
         <path d="M8 6h1v5m8.6-2A6.5 6.5 0 1 1 9 17.6m8-4-2 2 2 2" />
       </svg>
-      <b>{credits?.toLocaleString('zh-CN') ?? '…'}</b><span aria-hidden="true">＋</span>
+      <b>{credits?.toLocaleString(lang) ?? '…'}</b><span aria-hidden="true">＋</span>
     </button>
     <dialog className="sm-pack" ref={dialog} aria-labelledby="sm-pack-title">
-      <button type="button" className="sm-pack-close" aria-label="关闭积分包" onClick={() => dialog.current?.close()}>×</button>
-      <h2 id="sm-pack-title">购买积分</h2>
-      <div className="sm-pack-price"><strong>{pack.units.toLocaleString('zh-CN')} 积分</strong><b>{packPrice}</b></div>
-      <p>一次性购买，永久有效，可重复购买。</p>
-      <p>共可制作约 {pack.units / pointsPerSecond / 60} 分钟动画，单条最长 180 秒。新剧本扣 {newScriptPoints} 积分，生成动画时自动抵扣一次。</p>
+      <button type="button" className="sm-pack-close" aria-label={ui('关闭积分包')} onClick={() => dialog.current?.close()}>×</button>
+      <h2 id="sm-pack-title">{ui('购买积分')}</h2>
+      <div className="sm-pack-price"><strong>{pack.units.toLocaleString(lang)} {ui('积分')}</strong><b>{packPrice}</b></div>
+      <p>{ui('一次性购买，永久有效，可重复购买。')}</p>
+      <p>{ui('共可制作约')} {pack.units / pointsPerSecond / 60} {ui('分钟动画，单条最长 180 秒。新剧本扣')} {newScriptPoints} {ui('积分，生成动画时自动抵扣一次。')}</p>
       {available
-        ? <a href={packLink('zh')} target="_blank" rel="noopener" onClick={() => dialog.current?.close()}>前往结账 · {packPrice}</a>
-        : <button type="button" disabled>{available === undefined ? '正在加载…' : local ? '本地预览，支付未开启' : '暂时无法购买'}</button>}
+        ? <a href={packLink(lang)} target="_blank" rel="noopener" onClick={() => dialog.current?.close()}>{ui('前往结账 ·')} {packPrice}</a>
+        : <button type="button" disabled>{available === undefined ? ui('正在加载…') : local ? ui('本地预览，支付未开启') : ui('暂时无法购买')}</button>}
     </dialog>
   </>
 }
 
 export function Creator() {
+  const { ui, lang } = useStudioLocale()
   const [running, setRunning] = useState(0)
   const [clientId, setClientId] = useState<string>()
   const prompted = useRef(false)
   const [scope, setScope] = useState<Scope>()
   const [avatarFailed, setAvatarFailed] = useState(false)
   const profile = scope?.profile
-  const accountName = profile?.name || profile?.email?.split('@')[0] || '我的账户'
+  const accountName = profile?.name || profile?.email?.split('@')[0] || ui('我的账户')
   const accountMenu = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     function dismiss(event: PointerEvent) {
@@ -524,7 +527,7 @@ export function Creator() {
     submission.current = ''
   }
   return (
-    <main lang="zh-CN" className="sm">
+    <main lang={lang} className="sm">
       <header className="sm-top">
         <strong className="sm-brand">
           <svg viewBox="0 0 32 32" width="39" height="39" aria-hidden="true">
@@ -536,16 +539,18 @@ export function Creator() {
           </svg>
           Stickman Studio
         </strong>
+        {!scope && <LanguageSwitch />}
         {scope && <>
-          <nav aria-label="主菜单">
+          <nav aria-label={ui('主菜单')}>
             {menu.map(([key, href, title]) => (
               <a key={key} href={href} aria-current={workspace === key ? 'page' : undefined}
                 onClick={() => { setWorkspace(key); setError('') }}>
-                <Icon name={key === 'animation' ? 'house' : key === 'library' ? 'user' : 'film'} />{title}
+                <Icon name={key === 'animation' ? 'house' : key === 'library' ? 'user' : 'film'} />{ui(title)}
                 {key === 'works' && running > 0 && <small className="an-count" aria-hidden="true">{running}</small>}</a>
             ))}
           </nav>
           <div className="sm-account">
+            <LanguageSwitch />
             <CreditOffer key={scope.accountId} scope={scope} local={status === 'local'} credits={credits} />
             <details className="sm-profile" ref={accountMenu}
               onKeyDown={event => {
@@ -554,7 +559,7 @@ export function Creator() {
                   event.currentTarget.querySelector('summary')?.focus()
                 }
               }}>
-              <summary aria-label="账户菜单" title="账户菜单">
+              <summary aria-label={ui('账户菜单')} title={ui('账户菜单')}>
                 {profile?.picture && !avatarFailed
                   ? <img src={profile.picture} referrerPolicy="no-referrer" alt="" onError={() => setAvatarFailed(true)} />
                   : profile?.name || profile?.email ? Array.from(accountName)[0]?.toUpperCase() :
@@ -567,21 +572,21 @@ export function Creator() {
                   <b>{accountName}</b>
                   {profile?.email && <span>{profile.email}</span>}
                 </div>
-                <a href="/account?lang=zh#orders">
+                <a href={'/account?lang=' + lang + '#orders'}>
                   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                     <rect x="2" y="5" width="20" height="14" rx="3" /><path d="M2 10h20" />
                   </svg>
-                  账单
+                  {ui('账单')}
                 </a>
                 <button type="button" disabled={busy} onClick={() => void run(async () => {
                   await api('commerce/logout', scope, {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'})
                   disableGoogleAutoSelect()
-                  location.replace(location.pathname)
+                  location.replace(location.pathname + '?lang=' + lang)
                 })}>
                   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M11 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6M10 12h11m-4-4 4 4-4 4" />
                   </svg>
-                  退出登录
+                  {ui('退出登录')}
                 </button>
               </div>
             </details>
@@ -589,15 +594,15 @@ export function Creator() {
           </div>
         </>}
       </header>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{ui(error)}</p>}
       {!scope ? (
         <section className="sm-login">
-          <h1>创作火柴人短视频</h1>
-          <p>从一句创意到完整剧本，用 AI 制作自己的火柴人动画。</p>
-          <a href="/pricing?lang=zh">查看积分包</a>
-          {!animationReady && <p role="status">动画制作暂未开放。</p>}
+          <h1>{ui('创作火柴人短视频')}</h1>
+          <p>{ui('从一句创意到完整剧本，用 AI 制作自己的火柴人动画。')}</p>
+          <a href={'/pricing?lang=' + lang}>{ui('查看积分包')}</a>
+          {!animationReady && <p role="status">{ui('动画制作暂未开放。')}</p>}
           {clientId && <div className="sm-google">
-            <GoogleOneTap clientId={clientId} prompted={prompted} showButton busy={busy} retry="重新加载 Google 登录"
+            <GoogleOneTap clientId={clientId} locale={lang === 'zh' ? 'zh-CN' : 'en'} prompted={prompted} showButton busy={busy} retry={ui('重新加载 Google 登录')}
               start={signal => api('commerce/google/one-tap/start', undefined, {
                 signal, method:'POST', headers:{'Content-Type':'application/json'}, body:'{}',
               })}
@@ -634,21 +639,21 @@ export function Creator() {
                 })
               }
             >
-              使用本地测试账户
+              {ui('使用本地测试账户')}
             </button>
           ) : status === 'loading' ? (
-            <p>正在连接…</p>
+            <p>{ui('正在连接…')}</p>
           ) : clientId ? null : status === 'ready' ? (
-            <a href="/account">使用 Google 登录</a>
+            <a href={'/account?lang=' + lang}>{ui('使用 Google 登录')}</a>
           ) : (
-            <p>登录暂不可用，请稍后重试。</p>
+            <p>{ui('登录暂不可用，请稍后重试。')}</p>
           )}
         </section>
       ) : !animationReady ? (
         <section className="sm-login">
-          <h1>已登录 Stickman Studio</h1>
-          <p role="status">动画制作暂未开放。</p>
-          <a href="/pricing?lang=zh">查看积分包</a>
+          <h1>{ui('已登录 Stickman Studio')}</h1>
+          <p role="status">{ui('动画制作暂未开放。')}</p>
+          <a href={'/pricing?lang=' + lang}>{ui('查看积分包')}</a>
         </section>
       ) : (
         <LibraryProvider

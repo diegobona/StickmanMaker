@@ -45,6 +45,30 @@ main.sm {
 .sm .sm-pack :is(a,button:disabled) {display:block;width:100%;text-align:center;text-decoration:none;border-radius:10px;font-weight:600;background:var(--accent);color:var(--deep);margin-top:22px;padding:12px;border:0}
 .sm .sm-pack button:disabled {background:var(--control);color:var(--muted);opacity:1}
 .sm .sm-account {gap:18px}
+.sm .sm-top .sm-language {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;
+  padding:7px 10px;border:1px solid var(--edge);border-radius:20px;
+  background:transparent;color:var(--muted);font-size:14px;min-height:36px;
+}
+.sm .sm-top>.sm-language {grid-column:-2;justify-self:end}
+.sm .sm-top .sm-language:hover,.sm .sm-top .sm-language:focus-visible {color:var(--accent);border-color:currentColor}
+.sm[lang=en] .an-steps,.sm[lang=en] .an-role-heading,.sm[lang=en] .an-cost {flex-wrap:wrap}
+.sm[lang=en] .an-steps {font-size:clamp(13px,2vw,18px)}
+.sm[lang=en] .an-character-actions {flex-wrap:wrap}
+.sm[lang=en] .an-config label {min-width:0}
+@media(max-width:1020px){
+  .sm[lang] .sm-top {grid-template-columns:1fr auto}
+  .sm[lang] .sm-top nav {grid-area:2 / 1 / 3 / -1;justify-content:center}
+}
+@media(max-width:530px){
+  .sm .sm-top .sm-language {padding:5px 7px;font-size:12px;min-height:32px}
+  .sm .sm-top .sm-language svg,.sm[lang=en] .sm-top nav svg {display:none}
+  .sm .sm-top .sm-account {gap:6px}
+  .sm[lang=en] .an-steps {gap:6px}
+}
+@media(max-width:390px){
+  .sm .sm-top .sm-brand svg {display:none}
+}
 .sm-account>svg {color:var(--muted);margin-left:-12px;pointer-events:none}
 .sm .sm-profile summary {color:var(--accent);background:var(--soft);box-shadow:0 0 0 2px var(--edge)}
 .sm .sm-profile summary::after {content:'';position:absolute;inset:0 -22px 0 0}

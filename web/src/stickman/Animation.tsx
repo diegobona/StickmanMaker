@@ -1,3 +1,4 @@
+import { useStudioLocale } from './studioLocale'
 import { pointsPerSecond } from './creditPack.ts'
 import { Icon, PaperPlane } from './StudioArt.tsx'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
@@ -43,17 +44,23 @@ type Task = {
 type Draft = { script: string; background: string; roles: unknown; uncertain: unknown; draftId?: string; draftPoints?: number }
 const points = (seconds: number) => seconds * pointsPerSecond
 // Display-only estimate from completed runs. Never infer a production deadline.
+function displayTitle(title: string, lang: string) {
+  return lang === 'en' ? title.replace(/^(?:旁白|画面|动作|静默)[：:]\s*/, '') || title : title
+}
+
 function predicted(seconds: number, jobs: Task[]) {
   const samples = jobs.filter(j => j.finished && j.movie && j.duration && j.elapsed > 0).slice(0, 5)
     .map(j => j.elapsed * (seconds + 10) / (j.duration + 10)).sort((a,b) => a-b)
   return Math.round(samples[Math.floor(samples.length / 2)] ?? (90 + seconds * 12))
 }
 
-function elapsed(seconds: number) {
+function elapsed(seconds: number, lang: string) {
   const n = Math.round(seconds)
+  if (lang === 'en') return (n >= 60 ? Math.floor(n / 60) + 'm ' : '') + n % 60 + 's'
   return (n >= 60 ? Math.floor(n / 60) + ' 分 ' : '') + (n % 60) + ' 秒'
 }
 function Progress({ job, estimate }: { job: Task; estimate: number }) {
+  const { ui, lang } = useStudioLocale()
   const [tick, setTick] = useState(0)
   useEffect(() => {
     setTick(0)
@@ -64,17 +71,17 @@ function Progress({ job, estimate }: { job: Task; estimate: number }) {
   const used = job.elapsed + (job.finished ? 0 : tick)
   const left = estimate - used
   return <>
-    <p>{job.stage} · {job.duration} 秒视频</p>
-    {!job.finished && <progress aria-label="预计生成进度" max={100}
+    <p>{ui(job.stage)} · {job.duration} {ui('秒视频')}</p>
+    {!job.finished && <progress aria-label={ui('预计生成进度')} max={100}
       value={Math.min(98, Math.max(job.movie ? 55 : 1, 100 * used / estimate))} />}
-    <p>已用 {elapsed(used)}{!job.finished && (left > 0
-      ? ' · 预计还需约 ' + Math.ceil(left / 60) + ' 分钟'
-      : ' · 比预计稍久，仍在处理中')}</p>
-    {job.points === undefined && job.finished && <p>历史作品 · 未扣积分</p>}
-    {job.points !== undefined && <p>{job.finished ? '实际消耗 ' : '预计消耗 '}{job.points + (job.draftCredit ?? 0)} 积分
-      {!!job.draftCredit && `（含剧本 ${job.draftCredit} 积分）`}
-      {job.finished && !job.movie && ' · 动画预留积分已退回'}</p>}
-    {!job.finished && <small>{job.movie ? '可以先下载，检查完成后可查看最新版。' : '离开页面后仍会继续生成。'}</small>}
+    <p>{ui('已用')} {elapsed(used, lang)}{!job.finished && (left > 0
+      ? ' ' + ui('· 预计还需约') + ' ' + Math.ceil(left / 60) + ' ' + (lang === "en" ? "min left" : "分钟")
+      : ' ' + ui('· 比预计稍久，仍在处理中'))}</p>
+    {job.points === undefined && job.finished && <p>{ui('历史作品 · 未扣积分')}</p>}
+    {job.points !== undefined && <p>{job.finished ? ui('实际消耗') + ' ' : ui('预计消耗') + ' '}{job.points + (job.draftCredit ?? 0)} {ui('积分')}
+      {!!job.draftCredit && (lang === "en" ? ` (includes ${job.draftCredit} for the script)` : `（含剧本 ${job.draftCredit} 积分）`)}
+      {job.finished && !job.movie && ' ' + ui('· 动画预留积分已退回')}</p>}
+    {!job.finished && <small>{job.movie ? ui('可以先下载，检查完成后可查看最新版。') : ui('离开页面后仍会继续生成。')}</small>}
   </>
 }
 
@@ -95,15 +102,16 @@ function FilmLength({
   draftPrice: number
   writing: boolean
 }) {
+  const { ui, lang } = useStudioLocale()
   const { seconds, invalid, tooLong } = animationTiming(estimate, target)
   const mode = custom !== undefined ? 'custom' : target ?? 'auto'
   const options = ['auto', ...presets, 'custom'] as const
-  const label = (value: typeof options[number]) => value === 'auto' ? '自动' : value === 'custom' ? '自定义' : value + ' 秒'
+  const label = (value: typeof options[number]) => value === 'auto' ? ui('自动') : value === 'custom' ? ui('自定义') : value + ' ' + ui('秒')
   return (
     <fieldset className="an-length" disabled={disabled}>
       {action ? <>
 
-      <legend><Icon name="clock" />视频时长</legend>
+      <legend><Icon name="clock" />{ui('视频时长')}</legend>
       <div className="an-length-options">
         {options.map((value) => (
           <button key={value} type="button" aria-pressed={mode === value} onClick={() => choose(value)}>
@@ -113,8 +121,8 @@ function FilmLength({
         ))}
       </div>
       </> : <label className="an-duration-select">
-        视频时长
-        <select aria-label="视频时长" value={mode} onChange={e => {
+        {ui('视频时长')}
+        <select aria-label={ui('视频时长')} value={mode} onChange={e => {
           const value = e.target.value
           choose(value === 'auto' || value === 'custom' ? value : Number(value))
         }}>
@@ -122,25 +130,25 @@ function FilmLength({
         </select>
       </label>}
       {custom !== undefined && (
-        <label>自定义时长
+        <label>{ui('自定义时长')}
           <input type="number" inputMode="numeric" min={minSeconds} max={maxSeconds} step={1}
             value={custom} aria-invalid={invalid} placeholder="10–180"
-            onChange={(e) => choose('custom', e.target.value)} />秒
-          <small className="an-duration-limit">最长 {maxSeconds} 秒</small>
+            onChange={(e) => choose('custom', e.target.value)} />{ui('秒')}
+          <small className="an-duration-limit">{ui('最长')} {maxSeconds} {ui('秒')}</small>
         </label>
       )}
       {(action || invalid || tooLong) && (
         <div className="an-summary">
           <div aria-live="polite" className="an-length-info">
-            {invalid ? <span role="alert">请输入 {minSeconds}～{maxSeconds} 之间的整数秒数。</span>
-              : tooLong ? <span role="alert">剧本超过 {maxSeconds} 秒上限，请先精简或拆分。</span>
-              : !seconds ? (writing ? '按内容自动安排，剧本完成后显示时长和总积分。' : '输入文案后自动估算。')
+            {invalid ? <span role="alert">{lang === 'en' ? `Enter a whole number between ${minSeconds} and ${maxSeconds} seconds.` : `请输入 ${minSeconds}～${maxSeconds} 之间的整数秒数。`}</span>
+              : tooLong ? <span role="alert">{lang === 'en' ? `This script exceeds the ${maxSeconds}-second limit. Shorten it or split it into parts.` : `剧本超过 ${maxSeconds} 秒上限，请先精简或拆分。`}</span>
+              : !seconds ? (writing ? ui('按内容自动安排，剧本完成后显示时长和总积分。') : ui('输入文案后自动估算。'))
               : <>
-                  <strong><Icon name="coin" />{target ? '目标' : '预计成片'} {seconds} 秒 · 预计共 {points(seconds)} 积分</strong>
-                  <small><Icon name="timer" />预计制作约 {Math.ceil(predicted(seconds, jobs) / 60)} 分钟</small>
-                  {detected && writing && <small>已从主题识别片长，可以直接调整。</small>}
+                  <strong><Icon name="coin" />{target ? ui('目标') : ui('预计成片')} {seconds} {ui('秒 · 预计共')} {points(seconds)} {ui('积分')}</strong>
+                  <small><Icon name="timer" />{ui('预计制作约')} {Math.ceil(predicted(seconds, jobs) / 60)} {ui('分钟')}</small>
+                  {detected && writing && <small>{ui('已从主题识别片长，可以直接调整。')}</small>}
                 </>}
-            {writing && draftPrice > 0 && <div>剧本生成成功后扣 {draftPrice} 积分，生成动画时自动抵扣一次。</div>}
+            {writing && draftPrice > 0 && <div>{ui('剧本生成成功后扣')} {draftPrice} {ui('积分，生成动画时自动抵扣一次。')}</div>}
           </div>
           {action}
         </div>
@@ -153,6 +161,7 @@ const filters = ['全部作品', '生成中', '已完成', '生成失败']
 const category = (j: Task) => !j.finished ? 1 : j.movie ? 2 : 3
 
 function Film({job, scope, preview}: {job: Task; scope: string; preview: boolean}) {
+  const { ui, lang } = useStudioLocale()
   const [version, select] = useState(preview ? 'cover' : 'original')
   const [retry, reload] = useState(0)
   const [source, setSource] = useState<{path: string; url: string}>()
@@ -173,18 +182,18 @@ function Film({job, scope, preview}: {job: Task; scope: string; preview: boolean
   }, [scope, path, retry])
   const url = source?.path === path ? source.url : undefined
   return <>
-    {cover ? <button type="button" className="an-cover" onClick={() => select('original')} aria-label={'播放视频 ' + job.title}>
+    {cover ? <button type="button" className="an-cover" onClick={() => select('original')} aria-label={ui('播放视频') + ' ' + displayTitle(job.title, lang)}>
       {url && <img alt="" src={url} />}
       <span>▶</span>
     </button> : url ? <>
       <video controls playsInline src={url} />
-      <a download={'animation-' + version + '.mp4'} href={url}>下载视频</a>
-    </> : url === '' ? <button type="button" onClick={() => reload(n=>n+1)}>重新加载视频</button> : <p>视频加载中…</p>}
+      <a download={'animation-' + version + '.mp4'} href={url}>{ui('下载视频')}</a>
+    </> : url === '' ? <button type="button" onClick={() => reload(n=>n+1)}>{ui('重新加载视频')}</button> : <p>{ui('视频加载中…')}</p>}
     <div className="st-tools">
-      {!cover && version !== 'original' && <button type="button" onClick={() => select('original')}>查看最新版</button>}
-      {job.previous && version !== 'previous' && <button type="button" onClick={() => select('previous')}>查看上一版</button>}
-      {job.inspected && version !== 'checked' && <button type="button" onClick={() => select('checked')}>查看自检版</button>}
-      {!cover && preview && <button type="button" onClick={() => select('cover')}>收起</button>}
+      {!cover && version !== 'original' && <button type="button" onClick={() => select('original')}>{ui('查看最新版')}</button>}
+      {job.previous && version !== 'previous' && <button type="button" onClick={() => select('previous')}>{ui('查看上一版')}</button>}
+      {job.inspected && version !== 'checked' && <button type="button" onClick={() => select('checked')}>{ui('查看自检版')}</button>}
+      {!cover && preview && <button type="button" onClick={() => select('cover')}>{ui('收起')}</button>}
     </div>
   </>
 }
@@ -197,6 +206,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   balance?: number
   setBalance: (value: number) => void
 }) {
+  const { ui, lang, roleName } = useStudioLocale()
   const lib = useLibrary()
   const allowScriptInput = false
   const [topic, setTopic] = useState(true)
@@ -558,17 +568,17 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     <div className={works ? 'an-grid an-gallery' : 'an-grid'}>
       <div hidden={works || !!current} className={confirm ? 'an-edit' : 'an-create'}>
         {!confirm && <div className="an-intro">
-          <h1>今天想讲什么故事？</h1>
-          <p>{topic ? '写下你的想法，AI 帮你写成动画剧本。' : '粘贴原稿，保留原话。'}</p>
+          <h1>{ui('今天想讲什么故事？')}</h1>
+          <p>{topic ? ui('写下你的想法，AI 帮你写成动画剧本。') : ui('粘贴原稿，保留原话。')}</p>
           <PaperPlane />
         </div>}
         <div className="an-panel">
-        <ol className="an-steps" aria-label="创作步骤">
+        <ol className="an-steps" aria-label={ui('创作步骤')}>
           <li aria-current={!confirm ? 'step' : undefined} className={confirm ? 'done' : undefined}>
-            <span aria-hidden="true">{confirm ? '✓' : '1'}</span>生成剧本
+            <span aria-hidden="true">{confirm ? '✓' : '1'}</span>{lang === 'en' ? 'Script' : '生成剧本'}
           </li>
           <li aria-current={confirm ? 'step' : undefined}>
-            <span aria-hidden="true">2</span>生成动画
+            <span aria-hidden="true">2</span>{lang === 'en' ? 'Animation' : '生成动画'}
           </li>
         </ol>
         {!confirm ? (
@@ -587,15 +597,15 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                     warn('')
                   }}
                 >
-                  {v ? '主题生成' : '文案生成'}
+                  {v ? ui('主题生成') : ui('文案生成')}
                 </button>
               ))}
             </div> : null}
             <div className="an-prompt">
             <textarea
               id="animation-input"
-              placeholder={topic ? '比如，一个小火柴人捡到了迷路的星星，想送它回家…' : undefined}
-              aria-label={topic ? '创作主题' : '原稿'}
+              placeholder={topic ? ui('比如，一个小火柴人捡到了迷路的星星，想送它回家…') : undefined}
+              aria-label={topic ? ui('创作主题') : ui('原稿')}
               rows={topic ? 5 : 10}
               maxLength={topic ? 500 : fastScriptLimit}
               disabled={!!busy}
@@ -609,19 +619,19 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             />
             <span>{topic ? idea.length : script.length} / {topic ? 500 : fastScriptLimit}</span>
             </div>
-            {topic && failure && <p role="alert">编剧未完成，已保留输入，请重试。</p>}
-            {topic && !busy && draftShort && <p role="alert">生成新剧本需要 {draftPrice} 积分，当前积分不足。</p>}
+            {topic && failure && <p role="alert">{ui('编剧未完成，已保留输入，请重试。')}</p>}
+            {topic && !busy && draftShort && <p role="alert">{ui('生成新剧本需要')} {draftPrice} {ui('积分，当前积分不足。')}</p>}
             {topic && (!!draftCredit || latestDraftId) && <button type="button" className="sm-instant"
               disabled={!!busy || !lib.ready}
               onClick={() => draftCredit ? show(true) : void act('正在载入…', restoreDraft)}>
-              {draftCredit ? '返回已生成的剧本' : '找回剧本原稿（不扣积分）'}
+              {draftCredit ? ui('返回已生成的剧本') : ui('找回剧本原稿（不扣积分）')}
             </button>}
             {lengthPicker(<button className="an-go"
               type="button"
               onClick={next}
               disabled={!!busy || invalid || !(topic ? idea : script).trim() || (topic && (!enabled || draftShort))}
             >
-              <Icon name="wand" />{topic ? (failure ? '重新生成剧本' : '生成剧本') : '确认剧本与角色'}
+              <Icon name="wand" />{topic ? (failure ? ui('重新生成剧本') : ui('生成剧本')) : ui('确认剧本与角色')}
             </button>)}
           </>
         ) : (
@@ -629,18 +639,18 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             <div className="an-columns">
             <div className="an-text">
             <label>
-              故事背景
+              {ui('故事背景')}
               <textarea
                 rows={3}
                 maxLength={backgroundLimit}
                 value={bg}
                 onChange={(e) => background(e.target.value)}
-                placeholder="只供画面参考，不配音"
+                placeholder={ui('只供画面参考，不配音')}
               />
             </label>
             <div className="an-script-heading">
-              <h2>剧本正文</h2>
-              <small aria-live="polite">{estimate > 0 && <>当前剧本预计时长约 {estimate} 秒</>}</small>
+              <h2>{ui('剧本正文')}</h2>
+              <small aria-live="polite">{estimate > 0 && <>{ui('当前剧本预计时长约')} {estimate} {ui('秒')}</>}</small>
             </div>
             <RoleScript
               key={undo?.revision ?? 'original'}
@@ -660,10 +670,10 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             </div>
             <div className="an-config">
             <div className="an-role-heading">
-              <h2>本片角色</h2>
-              <small>可更换默认形象</small>
+              <h2>{ui('本片角色')}</h2>
+              <small>{ui('可更换默认形象')}</small>
               <button type="button" onClick={() => pick(who === -1 ? undefined : -1)}>
-                <Icon name="plus" /> 添加角色
+                <Icon name="plus" /> {ui('添加角色')}
               </button>
             </div>
             <div className="an-picks an-cast">
@@ -674,13 +684,13 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                     {person ? <PortraitImage role={person} /> : <span aria-hidden="true" className="an-initial">{Array.from(g.name)[0]}</span>}
                     <div>
                       <strong>{g.name}</strong>
-                      {person && person.name !== g.name && <small>{person.name}</small>}
+                      {person && roleName(person) !== g.name && <small>{roleName(person)}</small>}
                     </div>
                     <div className="an-character-actions">
-                      {!person && <span className="an-ai-tag">AI 设计</span>}
-                      <button type="button" aria-label={g.name + '，更换形象'} aria-expanded={who === i}
+                      {!person && <span className="an-ai-tag">{ui('AI 设计')}</span>}
+                      <button type="button" aria-label={g.name + ui('，更换形象')} aria-expanded={who === i}
                         onClick={() => pick(who === i ? undefined : i)}>
-                        更换形象
+                        {ui('更换形象')}
                       </button>
                     </div>
                   </div>
@@ -695,33 +705,33 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                     key={p.id}
                     onClick={() => {
                       const groups = [...map.groups]
-                      if (who === -1) groups.push({ name: p.name, pick: p.id })
+                      if (who === -1) groups.push({ name: roleName(p), pick: p.id })
                       else groups[who] = { ...groups[who], pick: p.id }
                       cast({ ...map, groups })
                       pick(undefined)
                     }}
                   >
                     <PortraitImage role={p} />
-                    {p.name}
+                    {roleName(p)}
                   </button>
                 ))}
                 <button type="button" onClick={() => pick(undefined)}>
-                  关闭
+                  {ui('关闭')}
                 </button>
               </div>
             )}
-            <h2>动画设置</h2>
+            <h2>{ui('动画设置')}</h2>
             <div className="st-settings">
               <label>
-                视频风格{' '}
+                {ui('视频风格')}{' '}
                 <select value={style} onChange={(e) => choose(e.target.value)}>
                   {animationStyles.map((v) => (
-                    <option key={v}>{v}</option>
+                    <option key={v} value={v}>{ui(v)}</option>
                   ))}
                 </select>
               </label>
               <label>
-                画面比例{' '}
+                {ui('画面比例')}{' '}
                 <select value={ratio} onChange={(e) => aspect(e.target.value)}>
                   {ratios.map((v) => (
                     <option key={v}>{v}</option>
@@ -733,12 +743,12 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             <div className="an-rewrite">
               {goals.shorten && (
                 <button type="button" disabled={!enabled} onClick={() => revise('shorten')}>
-                  AI 精简至约 {goals.shorten} 秒
+                  {ui('AI 精简至约')} {goals.shorten} {ui('秒')}
                 </button>
               )}
               {goals.expand && (
                 <button type="button" disabled={!enabled} onClick={() => revise('expand')}>
-                  AI 扩充至约 {goals.expand} 秒
+                  {ui('AI 扩充至约')} {goals.expand} {ui('秒')}
                 </button>
               )}
               {undo && (
@@ -750,14 +760,14 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                   setFailure(undefined)
                   warn('')
                   setNotice('已恢复改写前的剧本和角色。')
-                }}>撤销改写</button>
+                }}>{ui('撤销改写')}</button>
               )}
-              {(notice || busy.includes('剧本')) && <div role="status">{notice || busy}</div>}
-              {failure && <p role="alert">未能改写，已保留当前剧本。</p>}
+              {(notice || busy.includes('剧本')) && <div role="status">{ui(notice || busy)}</div>}
+              {failure && <p role="alert">{ui('未能改写，已保留当前剧本。')}</p>}
             </div>
             </div>
             </div>
-            {unknownMention(script, lib.active) && <p role="alert">请检查未绑定的 @ 角色。</p>}
+            {unknownMention(script, lib.active) && <p role="alert">{ui('请检查未绑定的 @ 角色。')}</p>}
             <div className="st-tools">
               <button
                 type="button"
@@ -768,47 +778,47 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                   show(false)
                 }}
               >
-                <Icon name="back" />上一步
+                <Icon name="back" />{ui('上一步')}
               </button>
               {!!seconds && !!estimate && !tooLong && <div className="an-cost">
-                <span><Icon name="coin" />{draftCredit > 0
+                <span><Icon name="coin" />{lang === "en" ? (draftCredit > 0 ? `${filmPrice} credits after ${draftCredit} script credit` : `Estimated cost · ${filmPrice} credits`) : draftCredit > 0
                   ? `剧本抵扣 ${draftCredit} 积分，本次需 ${filmPrice} 积分`
                   : `预计消耗 ${filmPrice} 积分`}</span>
-                <span><Icon name="timer" />预计制作约 {Math.ceil(predicted(seconds, jobs) / 60)} 分钟</span>
+                <span><Icon name="timer" />{ui('预计制作约')} {Math.ceil(predicted(seconds, jobs) / 60)} {ui('分钟')}</span>
               </div>}
               <button
                 type="button"
                 disabled={!enabled || balance === undefined || filmShort || !seconds || !estimate || tooLong || unknownMention(script, lib.active)}
                 onClick={() => void act('提交中…', submit)}
               >
-                <Icon name="make" />生成动画<span className="an-accessible">{!!seconds && !!estimate && !tooLong && ' · ' + filmPrice + ' 积分'}</span>
+                <Icon name="make" />{ui('生成动画')}<span className="an-accessible">{!!seconds && !!estimate && !tooLong && ' · ' + filmPrice + ' ' + ui('积分')}</span>
               </button>
             </div>
-            {filmShort && <p role="alert">积分不足，请先补充积分。</p>}
-            <small>{!!draftCredit && !!seconds && !tooLong && `含剧本共 ${points(seconds)} 积分。`}动画提交后预留积分，未生成可用视频将退回动画积分。</small>
+            {filmShort && <p role="alert">{ui('积分不足，请先补充积分。')}</p>}
+            <small>{!!draftCredit && !!seconds && !tooLong && (lang === "en" ? `${points(seconds)} credits including the script. ` : `含剧本共 ${points(seconds)} 积分。`)}{ui('动画提交后预留积分，未生成可用视频将退回动画积分。')}</small>
           </fieldset>
         )}
         </div>
-        {!ready && balance !== undefined && <p>制作服务暂不可用，请稍后再试。</p>}
+        {!ready && balance !== undefined && <p>{ui('制作服务暂不可用，请稍后再试。')}</p>}
       </div>
-      {busy && !busy.includes('剧本') && <p role="status">{busy}</p>}
-      {issue && <p role="alert">{issue}</p>}
-      {offline && <p role="status">暂时无法更新任务，正在重试。</p>}
+      {busy && !busy.includes('剧本') && <p role="status">{ui(busy)}</p>}
+      {issue && <p role="alert">{ui(issue)}</p>}
+      {offline && <p role="status">{ui('暂时无法更新任务，正在重试。')}</p>}
       {works && <>
-        <h1>我的作品</h1>
+        <h1>{ui('我的作品')}</h1>
         <div className="an-filters">
           {filters.map((name,i) => <button type="button" key={name} aria-pressed={filter === i}
-            onClick={() => setFilter(i)}>{name}</button>)}
+            onClick={() => setFilter(i)}>{ui(name)}</button>)}
         </div>
       </>}
       {(works || current) && (active || works) && <>
-        {!visible.length && !offline && <p>{!loaded ? '正在加载…' : works ? (filter ? '暂无符合条件的作品。' : '还没有作品，去首页创作第一部动画吧。') : '正在获取任务状态…'}</p>}
+        {!visible.length && !offline && <p>{!loaded ? ui('正在加载…') : works ? (filter ? ui('暂无符合条件的作品。') : ui('还没有作品，去首页创作第一部动画吧。')) : ui('正在获取任务状态…')}</p>}
         <div className="an-results">
         {visible.map((j) => (
           <article className="an-quote" key={j.id}>
             {j.movie && <Film key={String(works) + j.version} job={j} scope={scope} preview={works} />}
-            <h2>{j.title}</h2>
-            {works && j.created && <small>{new Date(j.created * 1000).toLocaleString('zh-CN')}</small>}
+            <h2>{displayTitle(j.title, lang)}</h2>
+            {works && j.created && <small>{new Date(j.created * 1000).toLocaleString(lang)}</small>}
             <Progress job={j} estimate={predicted(j.duration, jobs)} />
             {j.recoverable && (
               <button type="button" disabled={!ready || !!busy || (balance ?? 0) < (j.quote ?? 0)}
@@ -818,17 +828,17 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                   setFilter(0)
                   list(items => items.map(item => item.id === j.id ? { ...item, recoverable: false, finished: false,
                     points: j.quote, stage: '正在排队' } : item))
-                })}>恢复生成 · {j.quote ?? 0} 积分</button>
+                })}>{ui('恢复生成 ·')} {j.quote ?? 0} {ui('积分')}</button>
             )}
             {j.reusable && j.finished && <button type="button" className="sm-instant"
               disabled={!!busy} onClick={() => {
-                if (works && (idea || script) && !window.confirm('重新创作会替换首页尚未提交的内容，继续吗？')) return
+                if (works && (idea || script) && !window.confirm(ui('重新创作会替换首页尚未提交的内容，继续吗？'))) return
                 void act('正在载入…', () => reuse(j))
-              }}>重新创作</button>}
+              }}>{ui('重新创作')}</button>}
           </article>
         ))}
         </div>
-        {!works && <button type="button" onClick={() => { track(''); warn('') }}>继续创作</button>}
+        {!works && <button type="button" onClick={() => { track(''); warn('') }}>{ui('继续创作')}</button>}
       </>}
     </div>
   )

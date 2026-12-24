@@ -1,3 +1,4 @@
+import { useStudioLocale } from './studioLocale'
 import { Compartment, EditorState, Transaction } from '@codemirror/state'
 import { Decoration, EditorView, keymap } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
@@ -58,6 +59,7 @@ function usePortraits(roles: StoryRoles) {
 // Decorate the original characters instead of inserting labels, image names
 // or controls into the document. Editing, selection and copy use plain text.
 export function InlineStory(props: Props) {
+  const { ui, lang, roleName } = useStudioLocale()
   const host = useRef<HTMLDivElement>(null)
   const box = useRef<EditorView | null>(null)
   const layers = useRef(new Compartment())
@@ -86,7 +88,7 @@ export function InlineStory(props: Props) {
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({
           id: props.editorId ?? 'story',
-          'aria-label': '剧本正文',
+
           'aria-multiline': 'true',
           spellcheck: 'false',
         }),
@@ -135,6 +137,7 @@ export function InlineStory(props: Props) {
       view.destroy()
     }
   }, [])
+  useLayoutEffect(() => { box.current?.contentDOM.setAttribute("aria-label", ui('剧本正文')) }, [ui])
   useLayoutEffect(() => {
     const view = box.current!
     const seen = new Set<number>()
@@ -147,20 +150,20 @@ export function InlineStory(props: Props) {
       const first = !seen.has(h.group)
       const showLook = first || changing.has(h.group) || h.manual
       seen.add(h.group)
-      const status = p ? '已选' + p.name + '，点击更换' : g ? '为' + g.name + '选择角色' : '待确认指代'
+      const status = p ? ui('已选') + " " + roleName(p) + ui('，点击更换') : g ? ui('为') + " " + g.name + ui('选择角色') : ui('待确认指代')
       const alternate = !!h.look
       const avatar =
         p && showLook ? (registry.has(p.id) ? '/characters/v1/thumb/' + p.id + '.png' : images[p.id]) : ''
       const label = p
-        ? showLook && word !== '@' + p.name
+        ? showLook && word !== '@' + roleName(p)
           ? '@' + p.name
           : !h.manual && word !== g.name && g.name.length <= 12
             ? '→ ' + g.name
             : ''
         : !g
-          ? '待确认'
+          ? ui('待确认')
           : first
-            ? '选角色'
+            ? ui('选角色')
             : ''
       return Decoration.mark({
         class:
@@ -203,7 +206,7 @@ export function InlineStory(props: Props) {
       ]),
       annotations: insertion ? isolateHistory.of('full') : Transaction.addToHistory.of(false),
     })
-  }, [text, roles, active, disabled, images, cursor])
+  }, [text, roles, active, disabled, images, cursor, lang, ui])
   useLayoutEffect(() => {
     if (cursor === undefined || !box.current) return
     const v = box.current
@@ -224,19 +227,19 @@ export function InlineStory(props: Props) {
               props.onPick(from, to)
             }}
           >
-            {props.hasCastPanel ? '替换为角色' : selected ? '@ 标记选中文字' : '@ 添加角色'}
+            {props.hasCastPanel ? ui('替换为角色') : selected ? ui('@ 标记选中文字') : ui('@ 添加角色')}
           </button>
         )}
         {props.hasCastPanel
           ? !selected && (
               <ul className="sr-edit-tips">
-                <li>可直接改稿</li>
-                <li>输入 @ 添加角色，或选中人名、代词替换为角色</li>
+                <li>{ui('可直接改稿')}</li>
+                <li>{ui('输入 @ 添加角色，或选中人名、代词替换为角色')}</li>
               </ul>
             )
-          : <span>可直接改稿，选中文字或输入 @ 补角色。</span>}
+          : <span>{ui('可直接改稿，选中文字或输入 @ 补角色。')}</span>}
       </div>
-      {tooLong && <p role="alert">正文最多 {fastScriptLimit} 个字符，请缩短后再输入。</p>}
+      {tooLong && <p role="alert">{ui('正文最多')} {fastScriptLimit} {ui('个字符，请缩短后再输入。')}</p>}
     </>
   )
 }

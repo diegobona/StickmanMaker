@@ -58,7 +58,7 @@ const server = isolated && await (await import('vite')).createServer({
   server:{host:'127.0.0.1',port:0,hmr:false,open:false},
   plugins:[{name:'isolated-creator',configureServer(s) {
     s.middlewares.use((req,res,next)=>{
-      if(req.url!=='/')return next()
+      if(req.url?.split('?')[0]!=='/')return next()
       res.setHeader('content-type','text/html; charset=utf-8')
       res.end('<meta name="viewport" content="width=device-width"><div id="root"></div><script type="module" src="/@id/preview-creator"></script>')
     })
@@ -66,7 +66,8 @@ const server = isolated && await (await import('vite')).createServer({
   load(id){if(id==='preview-creator')return `import {createRoot} from 'react-dom/client'
     import {createElement} from 'react'
     import {Creator} from '/src/stickman/Creator.tsx'
-    createRoot(document.getElementById('root')).render(createElement(Creator))`}}],
+    import {StudioLanguage} from '/src/stickman/studioLocale.tsx'
+    createRoot(document.getElementById('root')).render(createElement(StudioLanguage,{initial:'zh'},createElement(Creator)))`}}],
 })
 if(server)await server.listen()
 const origin = server ? new URL(server.resolvedUrls.local[0]).origin : 'http://127.0.0.1:5251'
@@ -153,6 +154,31 @@ try {
   const button = (name) => page.getByRole('button', { name, exact: true })
   const menu = name => page.getByRole('link',{name,exact:true})
   await menu('首页').waitFor()
+  if (isolated) {
+    await button('Switch to English').click()
+    await menu('Home').waitFor()
+    assert.deepEqual(await page.locator('.sm-top nav a').allTextContents(), ['Home','Characters','My work'])
+    assert.equal(await page.evaluate(() => localStorage.getItem('starter.language')), 'en')
+    assert.equal(new URL(page.url()).searchParams.get('lang'),'en')
+    await page.reload()
+    await menu('Home').waitFor()
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en')
+    assert.doesNotMatch(await page.locator('.sm').innerText(), /视频时长|生成剧本|生成动画|角色库|积分/)
+    for (const width of [360,390,820,1280]) {
+      await page.setViewportSize({width,height:880})
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'English overflow at '+width)
+    }
+    await menu('Characters').click()
+    await page.getByRole('heading',{name:'Characters',exact:true}).waitFor()
+    await page.getByPlaceholder('Search by name').fill('Grandma')
+    await page.getByText('Grandma',{exact:true}).first().waitFor()
+    await menu('My work').click()
+    await page.getByRole('heading',{name:'My work',exact:true}).waitFor()
+    await button('Completed').click()
+    await button('All').click()
+    await menu('Home').click()
+    await button('切换到简体中文').click()
+  }
   assert.equal(await menu('首页').getAttribute('aria-current'), 'page')
   assert.deepEqual(await page.locator('.sm-top nav a').allTextContents(),['首页','角色库','我的作品'])
   for (const name of ['角色库', '我的作品', '首页']) await menu(name).click()
@@ -233,6 +259,17 @@ try {
   await reviewLength.selectOption('custom')
   await customTarget.fill('47')
   await rewrite.getByText('AI 扩充至约 47 秒').waitFor()
+  if (isolated) {
+    const text = await page.locator('.cm-content').first().textContent()
+    await button('Switch to English').click()
+    await rewrite.getByText('Expand to about 47 sec').waitFor()
+    assert.match(await page.locator('.an-cost').innerText(), /440 credits/)
+    const style = page.getByRole('combobox',{name:'Visual style'})
+    assert.equal(await style.inputValue(),'粉笔黑板火柴人')
+    assert.equal(await style.locator('option:checked').innerText(),'Chalkboard')
+    assert.equal(await page.locator('.cm-content').first().textContent(), text)
+    await button('切换到简体中文').click()
+  }
   assert.match(await page.locator('.an-cost').innerText(), /剧本抵扣 30 积分，本次需 440 积分/)
   await customTarget.fill('181')
   assert.equal(await rewrite.locator('button').count(),0)
