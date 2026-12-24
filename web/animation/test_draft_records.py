@@ -18,6 +18,8 @@ import ledger
 import local
 import runner
 import workshop
+import film_language
+import studio_begin
 
 
 class Stream(io.BytesIO):
@@ -201,6 +203,37 @@ class Writer(unittest.TestCase):
             runner.save(path,dict(ledger.read(path),finished=time.time(),movie=True))
             self.assertEqual(account()["outcomes"],{draft:"spent",failed:"released",film:"released",retry:"spent"})
             self.assertEqual(self.account()["balance"],0)
+
+    @unittest.skipUnless(film_language.pycld2, "production language detector")
+    def test_english_topic_rejects_translated_draft_before_debit(self):
+        self.body["idea"]="Why did Japan attack Pearl Harbor during World War II?"
+        result=dict(script="旁白：一九四一年，日本陷入了一场油料危机。", background="", language="zh")
+        self.send.side_effect=[Stream(json.dumps(result),"stop",1)]
+        key=str(uuid.uuid4())
+        self.assertEqual(self.request(key,"customer/draft")[0],422)
+        self.assertFalse((self.owner/key/"draft.json").exists())
+        self.assertEqual(self.account()["balance"],10000)
+        self.assertEqual(self.send.call_count,1)
+
+    @unittest.skipUnless(film_language.pycld2, "production language detector")
+    def test_language_survives_editor_labels_and_multilingual_dialogue(self):
+        self.body["idea"]="A lonely lighthouse keeper finds a message in a bottle."
+        result=dict(script="旁白：A small glass bottle washed up on the beach.\n船长：你好！\n静默：2秒",background="")
+        self.send.side_effect=[Stream(json.dumps(result),"stop",1)]
+        key=str(uuid.uuid4())
+        code,receipt=self.request(key,"customer/draft")
+        self.assertEqual((code,receipt["language"]),(200,"en"))
+        self.body=dict(**result,images=[],characters=[],draftId=key,draftCredit=30,
+                       ratio="9:16",style="彩色手绘火柴人",seconds=20)
+        movie=str(uuid.uuid4())
+        with patch.object(local.POOL,"submit"), patch("batch.os.chown"):
+            self.assertEqual(self.request(movie,"customer/film")[0],202)
+        script=self.owner/movie/"script.json"
+        self.assertEqual(ledger.read(script)["language"],"en")
+        brief=studio_begin.initial(script)[0]["content"]
+        self.assertIn("Film language: en.",brief)
+        self.assertIn("en-us",brief)
+        self.assertIn("船长：你好！",brief)
 
     def test_writer_keeps_source_language(self):
         for idea in ("قصة القمر", "星を探す旅", "Un sueño en el mar"):

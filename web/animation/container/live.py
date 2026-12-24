@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import local
+import pycld2
 import sdk_film
 from ledger import read, reconcile
 from runner import save
@@ -26,6 +27,8 @@ if not local.KEY:
     raise SystemExit("Missing provider configuration")
 os.environ["PATH"] = str(local.HOME / "c09/venv/bin") + ":" + os.environ["PATH"]
 sdk_film.check_install()
+if not pycld2.detect("The quick brown fox jumps over the lazy dog.", isPlainText=True)[0]:
+    raise SystemExit("Language detector unavailable")
 local.ENABLED = local.ANTIGRAVITY = True
 threading.Thread(target=reconcile, args=(local.STORE, local.KEY), daemon=True).start()
 boot = uuid.uuid4().hex

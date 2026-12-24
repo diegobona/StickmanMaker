@@ -22,7 +22,7 @@ def tool(name, desc, arg):
 TOOLS = [
     tool("shell", """在隔离的离线工作室运行 Bash 命令，可读写文件、执行程序、制作媒体。/work 文件跨调用保留，进程和 /tmp 不保留。一次提交全部制作和执行命令，最长 900 秒。可使用多行脚本和 here document。工作室离线，无外部 API。可用工具清单：
 Python 3.12 (python, python3)，Pillow、numpy、scipy、soundfile；Node 24 (@napi-rs/canvas)；ffmpeg 7 (libx264、AAC)；中文字体 /mnt/c/Windows/Fonts/msyhbd.ttc。
-本地普通话语音库示例：from kokoro_onnx import Kokoro; from misaki.zh import ZHG2P; k=Kokoro('/tts/model.onnx','/tts/voices.bin'); g=ZHG2P(); wav,sr=k.create(g('你好')[0],voice='zm_yunxi',speed=1.0,is_phonemes=True)。可用音色见 k.get_voices()。""","command"),
+离线多语配音：from kokoro_onnx import Kokoro; k=Kokoro('/tts/model.onnx','/tts/voices.bin')。按每句原文匹配发音和音色，k.get_voices() 查看可用音色。k.create(text,voice=voice,lang=locale) 使用相应 eSpeak 语种，已有正确音素时使用 is_phonemes=True。不要因为工具说明使用中文而改写台词、字幕或切换到普通话。""","command"),
 ]
 
 class StudioConnection(http.client.HTTPSConnection):

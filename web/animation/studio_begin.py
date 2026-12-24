@@ -3,6 +3,7 @@ import base64
 import json
 from pathlib import Path
 import re
+import film_language
 
 BASE=Path.home()/".local/share/stickman-local-5194/studios"
 HERE=Path(__file__).resolve().parent
@@ -40,6 +41,8 @@ def initial(script):
         values["视频风格"]+=f'，{s["ratio"]}，成片时长 {s["seconds"]} 秒'
         values["角色参考图"]+="".join(f"\n图{i} 对应 /work/{name}" for i,name in enumerate(refs.values(),1))
     prompt=re.sub(r"\{\{(.*?)\}\}",lambda m:values[m[1]],(HERE/"brief.txt").read_text(encoding="utf8"))
+    if s.get("pipeline")==7:
+        prompt=film_language.direction(s)+"\n"+prompt
     return [dict(role="user",content=[dict(type="text",text=prompt),*images] if images else prompt)]
 
 

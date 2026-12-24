@@ -22,6 +22,7 @@ import draft_records
 import animation_account as account_view
 import production
 import whole
+import film_language
 
 HOME = Path.home()/".local/share/stickman-local-5194"
 STORE = HOME/"animation-jobs"
@@ -484,6 +485,14 @@ class Handler(BaseHTTPRequestHandler):
             if credit:
                 status.update(draftCredit=credit,creditedDraftId=body["draftId"])
         if pipeline==7:
+            # Only trust a server-side draft that still matches the confirmed text.
+            # A manual rewrite can intentionally change the language.
+            body.pop("_confirmedLanguage",None)
+            for draft_id in reversed(draft_ids):
+                source=json.loads((owner/draft_id/"draft.json").read_text(encoding="utf8"))
+                if source.get("script") == body["script"]:
+                    body["_confirmedLanguage"]=film_language.tag(source.get("language"))
+                    break
             # Persist the confirmed inputs before acknowledging a queued job.
             batch.provision(folder,body,pipeline=7)
             status["budget"]=workshop.sdk_budget(body["seconds"])

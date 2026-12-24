@@ -19,6 +19,7 @@ import batch
 import ledger
 from reply import ReplyError
 import studio_api
+import film_language
 import studio_run
 import sdk_state
 import sdk_cache
@@ -730,7 +731,7 @@ async def run(root,resume=False,*,job=None):
             tools=job.tools(),retry_config=ag.RetryConfig(api_retry=ag.ModelAPIRetryConfig(max_retries=0),
                 model_output_retry=ag.ModelOutputRetryConfig(max_retries=0)),
             system_instructions=ag.types.CustomSystemInstructions(text=(
-                delivery+'你是本片唯一创作者，自主决定制作方案并通过工作室工具实际交付成片。'
+                (film_language.direction(job.cfg) if job.notify else '')+delivery+'你是本片唯一创作者，自主决定制作方案并通过工作室工具实际交付成片。'
                 f'工作区 /work 持久化，可多次调用工具。单次输出上限{workshop.OUTPUT} tokens。'+sdk_state.SEGMENT_GUIDE+
                 '查看实际合成效果，集中检查完整画面。优先用 batch_edit_and_preview 在同一轮修正多处独立问题，'
                 '一次运行并在 paths 列齐全部相关预览，按需在 views 追加细节。首次试绘也可传空 changes。'

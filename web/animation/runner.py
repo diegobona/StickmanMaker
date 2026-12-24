@@ -13,6 +13,7 @@ import urllib.request
 from checkpoints import ModuleError, build_source, commit, complete_frame, director, existing
 import production
 import whole
+import film_language
 from reply import read_stream, tag
 
 ROOT = Path(__file__).resolve().parent
@@ -102,6 +103,17 @@ class Opus:
 
 
 def draft(ask, body, *, limit):
+    language = film_language.source(body)
+    instruction = (
+        "Write the story in the source language. Do not translate the user's topic into the language of the editor. "
+        "Keep deliberate language switches in dialogue. "
+        "Return the main language as a BCP 47 tag in the JSON field language. "
+    )
+    if language:
+        instruction += (f"Required language for the background, narration, dialogue and scene descriptions: {language}. "
+                        "Only the structural labels before colons are Chinese. ")
+    if language.split('-')[0] == 'en':
+        instruction += "Write in English. Format: 旁白：<English narration> / 画面：<English visual description>. "
     target = body.get("targetSeconds")
     timing = (f"目标成片 {target} 秒，优先于主题中的时长描述。"
               if target is not None else "按内容自然规划 10 至 180 秒的成片，简单主题无需刻意拉长。")
@@ -116,7 +128,7 @@ def draft(ask, body, *, limit):
     else:
         task = "根据主题写可直接表演的火柴人短剧。"
         material = {"主题": body["idea"], "指定角色": body["roles"]}
-    prompt = task + """自动沿用用户文案或当前剧本的主要语言和书写系统，不限语种。
+    prompt = instruction + "\n" + task + """自动沿用用户文案或当前剧本的主要语言和书写系统，不限语种。
 忽略格式标签、角色引用和专名对语种判断的干扰。背景、动作、旁白、对白和画面文字使用原文语言，保留有意的多语对白。
 下列中文行标签仅供程序解析，标签后的内容不要因提示词语言而翻译成中文。
 输出纯JSON，包含background（400字以内的时代环境和人物关系）、
@@ -127,7 +139,7 @@ script（2200字以内，按剧情逐行以旁白：、角色名：、画面：�
 与语音同步的画面紧跟对应台词写成「画面：」，与台词共用时间。独立表演写成「动作：」，另计时长。
 需要明确留白时写成「静默：2秒」。画面、动作、静默和说话人标签都不朗读。
 核对总时长再交稿，过长时删减冗余情节，过短时补有效细节，不靠加速念词或静帧填充。剧本无需输出时间码或估算过程。
-""" + body["roleInstructions"] + "\n" + encode(material)
+""" + body["roleInstructions"] + "\n" + encode(material) + "\n" + instruction
     data = as_json(ask("writer", prompt, limit))
     if body.get("revision"):
         data["background"] = body["background"]
@@ -135,7 +147,9 @@ script（2200字以内，按剧情逐行以旁白：、角色名：、画面：�
         raise ValueError("script")
     if not isinstance(data["background"], str) or len(data["background"]) > 400:
         raise ValueError("background")
-    return {k: data.get(k, []) for k in ("script", "background", "roles", "uncertain")}
+    result = {k: data.get(k, []) for k in ("script", "background", "roles", "uncertain")}
+    result["language"] = film_language.check(language, data)
+    return result
 
 
 def prepare(folder, body, pipeline=4):
@@ -155,6 +169,8 @@ def prepare(folder, body, pipeline=4):
                 raise ValueError("missing portrait")
     story["portraits"] = files
     story["pipeline"] = pipeline
+    if pipeline == 7:
+        story["language"] = film_language.tag(body.get("_confirmedLanguage")) or film_language.spoken(story["script"])
     if pipeline in (5,6,7):
         story["model"] = body["model"]
         story["imageTools"] = body.get("imageTools",False)
