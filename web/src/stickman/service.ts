@@ -1,3 +1,4 @@
+import { draftFailure } from './draftLimits.ts'
 import { animationCommerce, usesCommerce } from './animationCredits.ts'
 import { resolveAccount, requireCurrentScope } from '../commerce/accounts.ts'
 import type { BillingEnv } from '../commerce/billing.ts'
@@ -119,12 +120,13 @@ export async function stickmanHttp(request: Request, env: Env) {
           Number(request.headers.get('content-length')) > 24*1024*1024)) return missing()
       const body = post ? await request.text() : ''
       if (body.length > 24*1024*1024) return missing()
-      const send = async (signedPath: string) => {
+      const send = async (signedPath: string, readReceipt = false) => {
+        const payload = readReceipt ? '' : body
         const stamp = String(Date.now())
-        const signed = ['animation-v1',stamp,owner,signedPath,id,body].join('\n')
+        const signed = ['animation-v1',stamp,owner,signedPath,id,payload].join('\n')
         const signature = hex(await mac(bytes(key),signed))
         const init: RequestInit = {
-          method:request.method, body:post?body:undefined, redirect:'error',
+          method:readReceipt?'GET':request.method, body:post&&!readReceipt?payload:undefined, redirect:'error',
           headers:{'x-owner':owner,'x-stamp':stamp,'x-signature':signature,'idempotency-key':id},
         }
         // The hosted path is a private service binding only. Never forward a
@@ -148,7 +150,20 @@ export async function stickmanHttp(request: Request, env: Env) {
         if (result.status===402) return json({error:'insufficient_points'},402)
         if (path==='film' && result.status===409 && (await result.json() as {error?:string}).error==='draft_credit_changed')
           return json({error:'draft_credit_changed'},409)
-        if (path==='draft' && result.status===422) return json({error:'draft_failed'},422)
+        if (path==='draft' && result.status===422) {
+          // The ledger may already have released this task before its next poll.
+          // Fetch only its account-scoped receipt. Never re-submit the draft.
+          const failure = async (r: Response) => {
+            const data = await r.json().catch(() => null) as {failedDraft?:unknown} | null
+            return data?.failedDraft
+          }
+          let detail = await failure(result)
+          if (!detail && remote) {
+            const receipt = await send('commerce/'+id+'/draft',true).catch(() => null)
+            if (receipt?.status===422) detail = await failure(receipt)
+          }
+          return json({error:'draft_failed',failedDraft:draftFailure(detail)},422)
+        }
         if (remoteMovie && (result.ok || result.status===416)) {
           const headers = new Headers({'Cache-Control':'private, no-store, no-transform',
             'X-Content-Type-Options':'nosniff','Content-Type':'video/mp4'})

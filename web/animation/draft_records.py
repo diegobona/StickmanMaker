@@ -1,11 +1,15 @@
 """Writer failures are independent of films. Read receipts without resubmitting."""
 from urllib.error import URLError
 
-from ledger import HELIUM, read, receipt_ready
-from runner import Opus, draft, save
+from ledger import HELIUM, HELIUM_OUTPUT, read, receipt_ready
+from runner import DraftTooLong, Opus, draft, save
 
 
 def reason(call, error=None):
+    if isinstance(error, DraftTooLong):
+        return error.field + "_too_long"
+    if isinstance(error, ValueError) and str(error) == "writer language mismatch":
+        return "language"
     finish = str(call.get("finish") or "").lower()
     code = str(call.get("provider_code") or "").lower()
     if {finish, code} & {"content_filter", "content_policy_violation", "safety",
@@ -37,14 +41,18 @@ def reason(call, error=None):
 
 
 def failure(folder):
-    path = folder/"calls/writer.json"
+    path = folder/"calls/r1-writer.json"
+    if not path.is_file():
+        path = folder/"calls/writer.json"
     if not path.is_file() or (folder/"draft.json").exists():
         return None
     call = read(path)
     marker = folder/"draft-failure.json"
+    detail = {}
     if marker.is_file():
-        why = read(marker)["reason"]
-    elif "seconds" in call and ("error" in call or "http" in call):
+        detail = read(marker)
+        why = detail["reason"]
+    elif not call.get("managed") and "seconds" in call and ("error" in call or "http" in call):
         # Older drafts have only a call receipt and a possible delayed bill.
         why = reason(call)
     else:
@@ -52,7 +60,9 @@ def failure(folder):
     result = dict(id=folder.name, model=call["requested"], started=call["started"],
                   seconds=call.get("seconds"), reason=why, limit=call.get("max_tokens"),
                   billing="pending" if call.get("request_id") else "missing")
-    bill = folder/"charges/writer.json"
+    if why in ("script_too_long", "background_too_long") and "actual" in detail:
+        result["actual"] = detail["actual"]
+    bill = folder/"charges"/path.name
     if bill.is_file():
         entry = read(bill)
         if call.get("request_id") and entry.get("request_id") == call["request_id"]:
@@ -67,13 +77,26 @@ def recent(owner):
 
 def generate(folder, key, model, body):
     try:
-        return draft(Opus(key.decode(), folder, model=model), body,
-                     limit=32768 if model == HELIUM else 5500)
-    except Exception as error:
-        path = folder/"calls/writer.json"
-        if not path.is_file():
-            raise
-        save(folder/"draft-failure.json", {"reason": reason(read(path), error)})
-        return None
+        for attempt, name in enumerate(("writer.json", "r1-writer.json")):
+            try:
+                return draft(Opus(key.decode(), folder, attempt=attempt, model=model), body,
+                             limit=HELIUM_OUTPUT if model == HELIUM else 5500,
+                             inline=model == HELIUM and (attempt == 1 or (body.get("targetSeconds") or 0) >= 120),
+                             recovery=attempt == 1)
+            except Exception as error:
+                path = folder/"calls"/name
+                if not path.is_file():
+                    raise
+                call = read(path)
+                why = reason(call, error)
+                # Only a terminal length event with zero visible output is safe to replace.
+                if (not attempt and model == HELIUM and why == "reasoning"
+                        and call.get("issue") == "empty_content"):
+                    continue
+                detail = {"reason": why}
+                if isinstance(error, DraftTooLong):
+                    detail["actual"] = error.actual
+                save(folder/"draft-failure.json", detail)
+                return None
     finally:
         receipt_ready.set()

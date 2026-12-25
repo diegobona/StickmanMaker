@@ -17,7 +17,7 @@ from ledger import reconcile, summary, usage, MODELS, MODEL, HELIUM
 import batch
 import workshop
 import artwork
-from runner import ROOT, SIZES, FILES, Opus, encode, make_film, save
+from runner import SCRIPT_LIMIT, BACKGROUND_LIMIT, ROOT, SIZES, FILES, Opus, encode, make_film, save
 import draft_records
 import animation_account as account_view
 import production
@@ -241,7 +241,9 @@ def validate(body):
         raise ValueError("options")
     if body["ratio"] not in SIZES or body["style"] not in ("彩色手绘火柴人","极简黑白火柴人","粉笔黑板火柴人"):
         raise ValueError("format")
-    if not 0 < len(body["script"].strip()) <= 2200 or len(body["background"])>400:
+    if (not isinstance(body["script"], str) or not body["script"].strip()
+            or len(body["script"]) > SCRIPT_LIMIT or not isinstance(body["background"], str)
+            or len(body["background"]) > BACKGROUND_LIMIT):
         raise ValueError("script")
     if not isinstance(body["images"],list) or not isinstance(body["characters"],list):
         raise ValueError("roles")
@@ -394,7 +396,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(400,{})
         else:
             target=body.get("targetSeconds")
-            if (len(raw)>24000 or not isinstance(body.get("roleInstructions"),str)
+            if (len(raw)>(96*1024 if "revision" in body else 24000) or not isinstance(body.get("roleInstructions"),str)
                     or not isinstance(body.get("roles"),list)
                     or not all(isinstance(name,str) for name in body["roles"])
                     or (target is not None and (type(target) is not int or not 10<=target<=180))):
@@ -405,8 +407,8 @@ class Handler(BaseHTTPRequestHandler):
                 estimate=body.get("estimateSeconds")
                 mode=body["revision"]
                 if (mode not in ("shorten","expand") or target is None
-                        or not isinstance(source,str) or not source.strip() or len(source)>2200
-                        or not isinstance(bg,str) or len(bg)>400
+                        or not isinstance(source,str) or not source.strip() or len(source)>SCRIPT_LIMIT
+                        or not isinstance(bg,str) or len(bg)>BACKGROUND_LIMIT
                         or type(estimate) is not int or estimate<10
                         or (target>=estimate if mode=="shorten" else target<=estimate)):
                     return self.reply(400,{})

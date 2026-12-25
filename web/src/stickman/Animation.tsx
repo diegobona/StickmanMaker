@@ -22,8 +22,31 @@ import { maxSeconds, minSeconds } from './duration.ts'
 import { PortraitImage, useLibrary } from './RoleLibrary.tsx'
 import { CastLookPicker, RoleScript } from './RoleScript.tsx'
 import { profileFor, references, registry, unknownMention } from './identities.ts'
-import { readStoryRoles, roleInstructions, type StoryRoles } from './storyRoles.ts'
-import { backgroundLimit, fastScriptLimit } from './script.ts'
+import { readStoryRoles, animationRoleInstructions as roleInstructions, type StoryRoles } from './storyRoles.ts'
+import { backgroundLimit, fastScriptLimit, characterCount, withinLimit, draftFailure, type DraftFailure } from './draftLimits.ts'
+
+function failureMessage(failure: DraftFailure, lang: string) {
+  const count = failure.actual
+  const messages: Record<DraftFailure['reason'], [string, string]> = {
+    script_too_long: [`生成的正文${count ? '共 ' + count + ' 个字符，' : ''}超过 ${fastScriptLimit} 个字符的上限。`,
+      `The generated script exceeded the ${fastScriptLimit}-character limit${count ? ' (' + count + ' characters)' : ''}.`],
+    background_too_long: [`生成的背景${count ? '共 ' + count + ' 个字符，' : ''}超过 ${backgroundLimit} 个字符的上限。`,
+      `The generated background exceeded the ${backgroundLimit}-character limit${count ? ' (' + count + ' characters)' : ''}.`],
+    language: ['剧本语言与原文不符。', 'The script language did not match your input.'],
+    filtered: ['内容未通过审核，请调整文案。', 'Content was filtered. Please revise your idea.'],
+    length: ['剧本输出达到上限，未能写完。', 'The writer reached its output limit before finishing.'],
+    reasoning: ['编剧耗尽了推理额度，未返回正文。', 'The writer hit its processing limit before returning a script.'],
+    timeout: ['编剧请求超时。', 'The script request timed out.'],
+    rate: ['编剧请求过于频繁，请稍后重试。', 'Too many script requests. Please try again later.'],
+    provider: ['编剧服务暂时不可用。', 'The writing service is temporarily unavailable.'],
+    empty: ['编剧未返回正文。', 'The writer returned an empty script.'],
+    interrupted: ['编剧连接中断。', 'The connection to the writer was interrupted.'],
+    format: ['编剧返回的剧本格式无法读取。', 'The writer returned an invalid script format.'],
+    service: ['编剧服务处理失败。', 'The writing service could not process this request.'],
+    unknown: ['', ''],
+  }
+  return messages[failure.reason][lang === 'en' ? 1 : 0]
+}
 import './animation.css'
 
 type Task = {
@@ -43,7 +66,6 @@ type Task = {
   attempt?: number
   quote?: number
   inspected?: boolean
-  previous?: boolean
 }
 
 type Draft = { script: string; background: string; roles: unknown; uncertain: unknown; draftId?: string; draftPoints?: number }
@@ -206,12 +228,11 @@ function Film({job, scope, preview}: {job: Task; scope: string; preview: boolean
       <video controls playsInline src={url} />
       <a download={'animation-' + version + '.mp4'} href={url}>{ui('下载视频')}</a>
     </> : url === '' ? <button type="button" onClick={() => reload(n=>n+1)}>{ui('重新加载视频')}</button> : <p>{ui('视频加载中…')}</p>}
-    <div className="st-tools">
+    {((preview && !cover) || job.inspected || version === 'checked') && <div className="st-tools">
       {!cover && version !== 'original' && <button type="button" onClick={() => select('original')}>{ui('查看最新版')}</button>}
-      {job.previous && version !== 'previous' && <button type="button" onClick={() => select('previous')}>{ui('查看上一版')}</button>}
       {job.inspected && version !== 'checked' && <button type="button" onClick={() => select('checked')}>{ui('查看自检版')}</button>}
       {!cover && preview && <button type="button" onClick={() => select('cover')}>{ui('收起')}</button>}
-    </div>
+    </div>}
   </>
 }
 
@@ -278,7 +299,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const [ratio, aspect] = useState(ratios[0])
   const [ready, available] = useState(false)
   const [jobs, list] = useState<Task[]>([])
-  const [failure, setFailure] = useState<boolean>()
+  const [failure, setFailure] = useState<DraftFailure>()
   const [busy, wait] = useState('')
   const [issue, warn] = useState('')
   const storageKey = 'current-animation:' + scope
@@ -446,7 +467,10 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     }
     if (endpoint === 'draft' && r.status === 422) {
       attempts.current.delete(ref)
-      if (!pendingTrial.current?.draft) setFailure(true)
+      if (!pendingTrial.current?.draft) {
+        const info = await r.json().catch(() => null)
+        setFailure(draftFailure(info?.failedDraft))
+      }
       return
     }
     if (!r.ok) throw Error()
@@ -543,7 +567,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       const text = result?.script ?? ''
       const next = animationSeconds(text, lib.active)
       const ids = new Set(references(text, lib.active).map(r => r.id))
-      if (result && next > 0 && next < estimate && text.length <= fastScriptLimit &&
+      if (result && next > 0 && next < estimate && withinLimit(text, fastScriptLimit) &&
           !unknownMention(text, lib.active) && original.every(r => ids.has(r.id))) {
         const fresh = readStoryRoles(text, result.roles, result.uncertain, lib.active)
         map = revisionCast(current.script, map, text, fresh).roles
@@ -566,7 +590,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     if (result.draftId) revisionIds.current.push(result.draftId)
     const text = result.script
     const next = animationSeconds(text, lib.active)
-    if (!next || text.length > fastScriptLimit || next > maxSeconds ||
+    if (!next || !withinLimit(text, fastScriptLimit) || next > maxSeconds ||
         (revision === 'shorten' ? next >= estimate : next <= estimate) ||
         Math.abs(next - goal) >= Math.abs(estimate - goal)) {
       setNotice('改写结果未更接近目标时长，已保留原稿。')
@@ -737,17 +761,18 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
               placeholder={topic ? ui('比如，一个小火柴人捡到了迷路的星星，想送它回家…') : undefined}
               aria-label={topic ? ui('创作主题') : ui('原稿')}
               rows={topic ? 5 : 10}
-              maxLength={topic ? 500 : fastScriptLimit}
+              maxLength={topic ? 500 : undefined}
               disabled={!!busy}
               value={topic ? idea : script}
               onChange={e => {
                 if (topic) setIdea(e.target.value)
-                else write(e.target.value)
+                else if (withinLimit(e.target.value, fastScriptLimit)) write(e.target.value)
+                else return warn('剧本已达到字数上限，请先缩短正文。')
                 setFailure(undefined)
                 warn('')
               }}
             />
-            <span>{topic ? idea.length : script.length} / {topic ? 500 : fastScriptLimit}</span>
+            <span>{topic ? idea.length : characterCount(script)} / {topic ? 500 : fastScriptLimit}</span>
             </div>
             {topic && <div className="an-examples">
               <span>{lang === 'en' ? 'Need an idea?' : '试试这些灵感'}</span>
@@ -772,7 +797,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 </div>
               </dialog>
             </div>}
-            {topic && failure && <p role="alert">{ui('编剧未完成，已保留输入，请重试。')}</p>}
+            {topic && failure && <p role="alert">{failureMessage(failure,lang) || ui('编剧未完成，已保留输入，请重试。')}</p>}
             {topic && !busy && draftShort && <div className="an-rewrite"><div role="alert">
               {trial ? (lang === 'en' ? 'Not enough trial credits for a new script and video.' : '试用积分不足以制作新剧本和动画。')
                 : <>{ui('生成新剧本需要')} {draftPrice} {ui('积分，当前积分不足。')}</>}
@@ -800,9 +825,12 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
               {ui('故事背景')}
               <textarea
                 rows={3}
-                maxLength={backgroundLimit}
                 value={bg}
-                onChange={(e) => background(e.target.value)}
+                onChange={(e) => {
+                  if (!withinLimit(e.target.value, backgroundLimit)) return warn('故事背景最多 1200 个字符。')
+                  background(e.target.value)
+                  if (issue === '故事背景最多 1200 个字符。') warn('')
+                }}
                 placeholder={ui('只供画面参考，不配音')}
               />
             </label>
@@ -813,7 +841,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             <RoleScript
               key={undo?.revision ?? 'original'}
               editorId="animation-story"
-              hasCastPanel
+              castLabels={castLabels}
               text={script}
               map={map}
               disabled={!!busy}
@@ -917,7 +945,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 }}>{ui('撤销改写')}</button>
               )}
               {(notice || busy.includes('剧本')) && <div role="status">{ui(notice || busy)}</div>}
-              {failure && <p role="alert">{ui('未能改写，已保留当前剧本。')}</p>}
+              {failure && <p role="alert">{failureMessage(failure,lang)} {ui('未能改写，已保留当前剧本。')}</p>}
             </div>
             </div>
             </div>

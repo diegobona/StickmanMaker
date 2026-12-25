@@ -3,6 +3,8 @@ import { bytes, digest, hex, mac, same, type Database } from '../../src/commerce
 import { settleTask, releaseTask } from '../../src/commerce/tasks.ts'
 import { animationArchive, type ArchiveBucket } from '../../src/stickman/animationArchive.ts'
 
+import { backgroundLimit, fastScriptLimit, withinLimit, draftFailure, type DraftFailure } from '../../src/stickman/draftLimits.ts'
+
 interface Env {
   BOX: DurableObjectNamespace
   STUDIO: DurableObjectNamespace
@@ -18,12 +20,12 @@ type Row = {
 }
 type Artifact = { sha: string; bytes: number }
 type Report = {
-  phase: string; boot: string; row: Row; checkpoint?: Artifact; movie?: Artifact
+  phase: string; boot: string; failure?: DraftFailure; status?: number; row: Row; checkpoint?: Artifact; movie?: Artifact
   checked?: Artifact; previous?: Artifact
 }
 type Ticket = {
   hash: string; job: string; units: number; created: number; kind: 'draft'|'film'|'resume'
-  result?: 'spent'|'released'; used?: string
+  result?: 'spent'|'released'; used?: string; failure?: DraftFailure
 }
 type Operation = {
   owner: string; token: string; job: string; route: string; root: string; drafts: string[]
@@ -132,6 +134,7 @@ export class Studio extends DurableObject<Env> {
     if(!id.test(job))return missing()
     if(part==='draft'){
       const t=await this.store.get<Ticket>(ticket(job))
+      if(t?.kind==='draft' && t.result==='released')return json({failedDraft:t.failure},422)
       if(!t||t.used||!t.units||t.kind!=='draft'||t.result!=='spent')return missing()
       return this.draft(root,job)
     }
@@ -162,7 +165,7 @@ export class Studio extends DurableObject<Env> {
     const prev=await this.store.get<Ticket>(ticket(token))
     if(prev) {
       if(prev.hash!==hash)return json({},409)
-      if(prev.result==='released')return json({},kind==='draft'?422:400)
+      if(prev.result==='released')return json({failedDraft:prev.failure},kind==='draft'?422:400)
       if(kind==='draft')return prev.result==='spent'?this.draft(root,token):json({pending:true},202)
       return json({id:prev.job})
     }
@@ -174,8 +177,11 @@ export class Studio extends DurableObject<Env> {
     const t:Ticket={hash,units,job,kind,created:start}
     const stale=()=>json({error:'draft_credit_changed'},409)
     let row:Row|undefined
+    if(kind==='film'||(kind==='draft'&&input.revision)){
+      if(!withinLimit(input.script,fastScriptLimit)||!withinLimit(input.background,backgroundLimit))return json({},400)
+    }
     if(kind==='draft'){
-      if(bytes(raw).length>24000||units!==(input.revision?0:30))return json({},400)
+      if(bytes(raw).length>(input.revision?96*1024:24000)||units!==(input.revision?0:30))return json({},400)
       // Free edits are available only to the account that already wrote a script.
       if(!units){
         const all=await this.store.list<Ticket>({prefix:'ticket:'})
@@ -334,7 +340,10 @@ export class Studio extends DurableObject<Env> {
       }
       return
     }
-    if(status.phase==='failed')return this.complete(op,t,false)
+    if(status.phase==='failed'){
+      if(t.kind==='draft') t.failure=draftFailure(status.failure ?? {reason:'service'})
+      return this.complete(op,t,false)
+    }
     const keep=async(part:string)=>{
       const r=await get(part)
       const data=await r.arrayBuffer()
@@ -370,6 +379,7 @@ export class Studio extends DurableObject<Env> {
 
   async complete(op:Operation,t:Ticket,ok:boolean,final?:Row){
     const result=ok?'spent':'released'
+    if(!ok&&t.kind==='draft'&&!t.failure)t.failure={reason:op.failures>=60?'timeout':'interrupted'}
     if(t.units){
       const db=this.env.COMMERCE_DB
       const task=await db.prepare('SELECT id,units FROM starter_tasks WHERE account_id=? AND task_key=?')

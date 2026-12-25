@@ -27,6 +27,13 @@ export const roleInstructions = [
   'Only for an explicit @token already present in the script, add "token":"@token" to its group, use that exact token as a mention. Never invent @tokens or public IDs. Use ordinary nouns, pronouns and concise speaker labels for all unbound characters.',
 ].join(' ')
 
+// Writing guidance only. Role analysis of an existing script must preserve its text.
+export const animationRoleInstructions = [
+  roleInstructions,
+  'In every language, give each actor a consistent short name or role in the script language. In visual and action lines, prefer that name to pronouns or omitted subjects, especially at a new beat or a change of actor. Use the same short name as the speaker label and include it in the character description.',
+  'When several characters are present, explicitly name who does what to whom and clarify ownership where ambiguous. Respect local grammar and inflection. Keep narration and dialogue natural, using pronouns where clear. Preserve explicit @tokens.',
+].join(' ')
+
 const suffix = /^\s*(?:[（(](?:心声|画外音|thought|offscreen)[）)])?\s*$/i
 export function kind(text: string, start: number, end: number) {
   const before = text.slice(text.lastIndexOf('\n', start - 1) + 1, start).trimStart()

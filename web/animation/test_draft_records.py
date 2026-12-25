@@ -62,6 +62,99 @@ class Writer(unittest.TestCase):
     def account(self):
         return self.request("-", "customer/jobs")[1]
 
+    def test_long_multilingual_script(self):
+        script = "画面：" + ("Aあ中文🌍ليلى" * 1000)[:7997]
+        bg = "星🌍" * 600
+        text = json.dumps(dict(script=script, background=bg))
+        self.send.side_effect = [Stream(text, "stop", 1), Stream(text, "stop", 1)]
+        self.body["targetSeconds"] = 180
+        key = str(uuid.uuid4())
+        code, draft = self.request(key, "customer/draft")
+        self.assertEqual((code, draft["script"], draft["background"]), (200, script, bg))
+        prompt = json.loads(self.send.call_args.args[0].data)["messages"][0]["content"]
+        self.assertIn("8000", prompt)
+        self.assertIn("1200", prompt)
+        self.body = dict(roles=[], roleInstructions="", script=script, background=bg, estimateSeconds=181,
+                         revision="shorten", targetSeconds=180)
+        revision = str(uuid.uuid4())
+        self.assertEqual(self.request(revision, "customer/draft")[1]["draftPoints"], 0)
+        self.body.update(script=script+"x")
+        self.assertEqual(self.request(str(uuid.uuid4()), "customer/draft")[0], 400)
+        self.body = dict(script=script, background=bg, ratio="16:9", style="粉笔黑板火柴人",
+                         images=[], characters=[], seconds=180, draftId=key, revisionIds=[revision])
+        with patch.object(local.POOL, "submit") as submit:
+            self.assertEqual(self.request(str(uuid.uuid4()), "customer/film")[0], 202)
+            submit.assert_called_once()
+        self.assertEqual(self.send.call_count, 2)
+        for field in ("script", "background"):
+            with self.assertRaises(ValueError):
+                local.validate({**self.body, field:self.body[field]+"x"})
+
+    def test_recover_long_writer_once_under_same_reservation(self):
+        key = str(uuid.uuid4())
+        self.body.update(targetSeconds=180, idea="Tomorrow I get a message from myself. " + "x"*374,
+                         roleInstructions="Count lines of script only.")
+        line = "画面：[[1|Mia]] sees [[1|Mia]] from tomorrow. [[?|She]] waves."
+        text = json.dumps(dict(script=line+"\n\n[[1|Mia]]：Don't text your past self tonight.\n"
+                               + "旁白：I can't believe what I just saw.\n"*105,
+                               language="en", roles=[dict(name="Mia")], background="Tomorrow"))
+        def upstream(req, **kw):
+            if self.send.call_count == 1:
+                return Stream()
+            self.assertEqual(self.request(key,"commerce/30/draft"),(409,dict(error="draft_pending")))
+            return Stream(text,"stop",1)
+        self.send.side_effect = upstream
+        status, result = self.request(key,"commerce/30/draft")
+        self.assertEqual(status,200)
+        self.assertEqual((result["draftId"], result["draftPoints"], result["targetSeconds"]),(key,30,180))
+        self.assertEqual(result["roles"][0]["mentions"],[[1,"Mia",1],[1,"Mia",2],[2,"Mia",1]])
+        self.assertEqual(result["uncertain"],[[1,"She",1]])
+        self.assertNotIn("[[",result["script"])
+        self.assertEqual(self.request(key,"commerce/30/draft"),(status,result))
+        self.assertEqual(self.request("-","commerce/jobs")[1]["outcomes"],{key:"spent"})
+        first, second = [json.loads(c.args[0].data) for c in self.send.call_args_list]
+        self.assertNotIn("Count lines of script only.",first["messages"][0]["content"])
+        self.assertNotEqual(first["messages"],second["messages"])
+        self.assertEqual(second["reasoning_effort"],"low")
+        for req in (first,second):
+            self.assertIn(self.body["idea"],req["messages"][0]["content"])
+            self.assertIn("180",req["messages"][0]["content"])
+            self.assertEqual(req["model"],ledger.HELIUM)
+
+    def test_inline_roles_multilingual(self):
+        for word in ("ليلى","小雨","サクラ","José","Маша","@Ajie"):
+            data = dict(script=f"画面：🌍 [[1|{word}]]\r\n\r\n[[1|{word}]]：OK",roles=[dict(name=word)])
+            runner.unpack_roles(data)
+            self.assertEqual(data["script"],f"画面：🌍 {word}\n\n{word}：OK")
+            self.assertEqual(data["roles"][0]["mentions"],[[1,word,1],[2,word,1]])
+
+    def test_recovery_retains_final_failure_and_never_replays_uncertain_requests(self):
+        for initial, expected, calls in [(Stream(),"filtered",2),(Stream("part"),"length",1),
+                (Stream("", "content_filter"),"filtered",1),(URLError(TimeoutError()),"timeout",1),
+                (ConnectionResetError(),"interrupted",1)]:
+            self.send.reset_mock()
+            self.send.side_effect = [initial,Stream("", "content_filter")]
+            key = str(uuid.uuid4())
+            status, result = self.request(key,"commerce/30/draft")
+            self.assertEqual((status,result["failedDraft"]["reason"]),(422,expected))
+            self.assertEqual(self.request(key,"commerce/30/draft"),(status,result))
+            self.assertEqual(self.request("-","commerce/jobs")[1]["outcomes"][key],"released")
+            self.assertEqual(self.send.call_count,calls)
+
+    def test_draft_limit_receipts(self):
+        for field, size in [("script",8001), ("background",1201)]:
+            content = dict(script="Hello",background="")
+            content[field] = "星" * size
+            self.send.return_value = Stream(json.dumps(content), "stop", 1)
+            key = str(uuid.uuid4())
+            status, result = self.request(key, "commerce/30/draft")
+            self.assertEqual(status,422)
+            self.assertEqual(result["failedDraft"]["reason"],field+"_too_long")
+            self.assertEqual(result["failedDraft"]["actual"],size)
+            self.assertEqual(self.request(key, "commerce/30/draft"),(status,result))
+        self.assertEqual(self.send.call_count,2)
+        self.assertEqual(draft_records.reason({}, ValueError("writer language mismatch")), "language")
+
     def test_paid_draft_free_rewrites_and_single_discount(self):
         self.send.side_effect=[Stream(json.dumps(dict(script="ok",background="")),"stop",1) for _ in range(3)]
         draft=str(uuid.uuid4())
@@ -122,7 +215,7 @@ class Writer(unittest.TestCase):
 
     def test_failed_and_concurrent_draft_holds(self):
         self.enterContext(patch("animation_account.STARTING_POINTS",30))
-        self.send.side_effect=[Stream()]
+        self.send.side_effect=[Stream(), Stream()]
         failed=str(uuid.uuid4())
         self.assertEqual(self.request(failed,"customer/draft")[0],422)
         self.assertEqual(self.account()["balance"],30)
@@ -170,7 +263,7 @@ class Writer(unittest.TestCase):
             return self.request("-","commerce/jobs")[1]
 
         self.enterContext(patch("animation_account.STARTING_POINTS",0))
-        self.send.side_effect=[Stream(json.dumps(dict(script="ok",background="")),"stop",1),Stream()]
+        self.send.side_effect=[Stream(json.dumps(dict(script="ok",background="")),"stop",1),Stream(),Stream()]
         draft,failed,film,retry=[str(uuid.uuid4()) for _ in range(4)]
         self.assertEqual(self.request(draft,"commerce/0/draft")[0],400)
         self.send.assert_not_called()
@@ -301,7 +394,7 @@ class Writer(unittest.TestCase):
             self.assertEqual(self.request(str(uuid.uuid4()),"film")[0],400)
 
     def test_invalid_revision_stops_before_request(self):
-        for bad in (dict(script=" "),dict(script="x"*2201),dict(background="x"*401),dict(revision="other"),
+        for bad in (dict(script=" "),dict(script="x"*8001),dict(background="x"*1201),dict(revision="other"),
                     dict(estimateSeconds=None),dict(targetSeconds=30),dict(targetSeconds=40),dict(targetSeconds=None)):
             self.body.update(script="text",background="",revision="shorten",estimateSeconds=30,targetSeconds=20)
             self.body.update(bad)
@@ -311,7 +404,7 @@ class Writer(unittest.TestCase):
     def test_failed_receipt_replay_then_explicit_retry(self):
         key, retry = str(uuid.uuid4()), str(uuid.uuid4())
         script = json.dumps(dict(script="ok", background=""))
-        self.send.side_effect = [Stream(),Stream(script,"stop",12)]
+        self.send.side_effect = [Stream(),Stream(),Stream(script,"stop",12)]
         status, response = self.request(key)
         self.assertEqual(status,422)
         self.assertEqual(json.loads(self.send.call_args.args[0].data)["max_tokens"],32768)
@@ -320,16 +413,20 @@ class Writer(unittest.TestCase):
         self.assertGreaterEqual(record["seconds"],0)
         self.assertEqual(self.request(key),(status,response))
         folder = self.owner/key
-        (folder/"draft-failure.json").unlink()  # Previous app version had only the receipt.
+        (folder/"draft-failure.json").unlink()  # Emulate a legacy single-call receipt.
+        call = ledger.read(folder/"calls/r1-writer.json")
+        (folder/"calls/r1-writer.json").unlink()
+        call.pop("managed")
+        runner.save(folder/"calls/writer.json",call)
         (folder/"charges").mkdir()
         runner.save(folder/"charges/writer.json", dict(state="settled",cny=.02935,request_id="fake"))
         jobs = self.request("-","jobs")[1]
         self.assertEqual(jobs["jobs"],[])
         self.assertEqual(jobs["failedDrafts"],[dict(record,billing="settled",cny=.02935)])
-        self.assertEqual(self.send.call_count,1)
-        self.assertEqual(self.request(retry)[1]["script"],"ok")
-        self.assertEqual(self.request(retry)[1]["script"],"ok")
         self.assertEqual(self.send.call_count,2)
+        self.assertEqual(self.request(retry)[1]["script"],"ok")
+        self.assertEqual(self.request(retry)[1]["script"],"ok")
+        self.assertEqual(self.send.call_count,3)
 
     def test_failures_and_opus_limit(self):
         self.body["model"] = ledger.MODEL

@@ -1,3 +1,4 @@
+import { withinLimit } from './draftLimits.ts'
 import { validDuration, minSeconds } from './duration.ts'
 import { CommerceError, digest, sql, type Database } from '../commerce/db.ts'
 import { availableCredits } from '../commerce/tasks.ts'
@@ -250,11 +251,11 @@ export async function writeDraft(
   if (
     !/^[0-9a-f-]{36}$/.test(id) ||
     !req.headers.get('content-type')?.startsWith('application/json') ||
-    Number(req.headers.get('content-length')) > 8192
+    Number(req.headers.get('content-length')) > 96 * 1024
   )
     throw new CommerceError('invalid_request')
   const raw = await req.text()
-  if (raw.length > 5000) throw new CommerceError('invalid_request')
+  if (raw.length > 96 * 1024) throw new CommerceError('invalid_request')
   const input = JSON.parse(raw)
   const duration = input?.duration ?? 30
   const fast = input?.engine === 'fast'
@@ -269,7 +270,7 @@ export async function writeDraft(
   if (
     typeof source !== 'string' ||
     !source.trim() ||
-    source.length > (mode === 'topic' ? 500 : fast ? fastScriptLimit : 1200)
+    (mode === 'topic' ? source.length > 500 : fast ? !withinLimit(source,fastScriptLimit) : source.length > 1200)
   )
     throw new CommerceError('invalid_source')
   if (unknownMention(source, custom)) throw new CommerceError('unknown_speaker')
@@ -452,7 +453,7 @@ export async function writeDraft(
       }
       if (!analyze) {
         if (!fast && draft.length > 1200) throw Error('invalid')
-        if (fast && draft.length > fastScriptLimit) throw new CommerceError('script_oversize')
+        if (fast && !withinLimit(draft,fastScriptLimit)) throw new CommerceError('script_oversize')
         const parsed = parseScript(draft, true, undefined, custom, fast)
         const returned = references(draft, custom)
         if (

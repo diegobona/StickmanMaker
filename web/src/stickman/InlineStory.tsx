@@ -1,3 +1,4 @@
+import type { CastLabel } from './castNames.ts'
 import { useStudioLocale } from './studioLocale'
 import { Compartment, EditorState, Transaction } from '@codemirror/state'
 import { Decoration, EditorView, keymap, WidgetType } from '@codemirror/view'
@@ -5,7 +6,7 @@ import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirr
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { registry, profileFor } from './identities.ts'
 import { useLibrary } from './RoleLibrary.tsx'
-import { fastScriptLimit } from './script.ts'
+import { fastScriptLimit, withinLimit } from './draftLimits.ts'
 import type { StoryRoles } from './storyRoles.ts'
 
 const englishLabels = new Map(Object.entries({
@@ -51,7 +52,7 @@ function localizedLabels(text: string) {
 
 type Props = {
   editorId?: string
-  hasCastPanel?: boolean
+  castLabels?: readonly CastLabel[]
   text: string
   roles: StoryRoles
   disabled: boolean
@@ -137,9 +138,9 @@ export function InlineStory(props: Props) {
         EditorState.transactionFilter.of((tr) => {
           if (
             tr.docChanged &&
+            tr.isUserEvent('input') &&
             tr.newDoc.length > fastScriptLimit &&
-            tr.newDoc.length >= tr.startState.doc.length &&
-            tr.isUserEvent('input')
+            !withinLimit(tr.newDoc.toString(), fastScriptLimit)
           ) {
             limit(true)
             return []
@@ -191,18 +192,21 @@ export function InlineStory(props: Props) {
       const first = !seen.has(h.group)
       const showLook = first || changing.has(h.group) || h.manual
       seen.add(h.group)
-      const ai = !!g && !id && props.hasCastPanel
+      const ai = !!g && !id && props.castLabels
       const ready = !!p || ai
-      const status = p ? ui('已选') + ' ' + roleName(p) + ui('，点击更换')
-        : ai ? g.name + ' · ' + ui('AI 设计') + ui('，点击更换')
-        : g ? ui('为') + ' ' + g.name + ui('选择角色') : ui('待确认指代')
+      const cast = props.castLabels?.[h.group]
+      const name = cast?.name ?? g?.name
+      const identity = cast ? [cast.name, cast.detail].filter(Boolean).join(' · ') + ' · ' : ''
+      const status = p ? identity + ui('已选') + ' ' + roleName(p) + ui('，点击更换')
+        : ai ? identity + ui('AI 设计') + ui('，点击更换')
+        : g ? ui('为') + ' ' + name + ui('选择角色') : ui('待确认指代')
       const avatar =
         p && showLook ? (registry.has(p.id) ? '/characters/v1/thumb/' + p.id + '.png' : images[p.id]) : ''
       const label = p
         ? showLook && word !== '@' + roleName(p)
           ? '@' + roleName(p)
-          : !h.manual && word !== g.name && g.name.length <= 12
-            ? '→ ' + g.name
+          : !h.manual && word !== name && name && name.length <= 12
+            ? '→ ' + name
             : ''
         : !g ? ui('待确认') : !ai && first ? ui('选角色') : ''
       return Decoration.mark({
@@ -251,7 +255,7 @@ export function InlineStory(props: Props) {
       ]),
       annotations: insertion ? isolateHistory.of('full') : Transaction.addToHistory.of(false),
     })
-  }, [text, roles, active, disabled, images, cursor, lang, ui, props.hasCastPanel])
+  }, [text, roles, active, disabled, images, cursor, lang, ui, props.castLabels])
   useLayoutEffect(() => {
     if (cursor === undefined || !box.current) return
     const v = box.current
@@ -262,7 +266,7 @@ export function InlineStory(props: Props) {
     <>
       <div className="sr-story" ref={host} />
       <div className="sr-bar sr-actions">
-        {(selected || !props.hasCastPanel) && (
+        {(selected || !props.castLabels) && (
           <button
             type="button"
             disabled={disabled}
@@ -272,10 +276,10 @@ export function InlineStory(props: Props) {
               props.onPick(from, to)
             }}
           >
-            {props.hasCastPanel ? ui('替换为角色') : selected ? ui('@ 标记选中文字') : ui('@ 添加角色')}
+            {props.castLabels ? ui('替换为角色') : selected ? ui('@ 标记选中文字') : ui('@ 添加角色')}
           </button>
         )}
-        {props.hasCastPanel
+        {props.castLabels
           ? !selected && (
               <ul className="sr-edit-tips">
                 <li>{ui('可直接改稿')}</li>

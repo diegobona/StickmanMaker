@@ -1,3 +1,4 @@
+import { characterCount, withinLimit } from './draftLimits.ts'
 import {
   estimateDuration,
   frameBudget,
@@ -549,18 +550,17 @@ export function Composer({
           <textarea
             id="story-background"
             rows={3}
-            maxLength={backgroundLimit}
             aria-describedby="sm-background-hint"
             placeholder="可选。用一两句话交代时间、地点、氛围或主要物件。"
             value={background}
             disabled={busy}
             onChange={(e) =>
-              update(writing ? { revisedBackground: e.target.value } : { background: e.target.value })
+              withinLimit(e.target.value,backgroundLimit) && update(writing ? { revisedBackground: e.target.value } : { background: e.target.value })
             }
           />
           <p id="sm-background-hint">
             {writing && !writing.background && !background && 'AI 未提供背景，可自行填写。'}
-            只给 AI 分镜参考，不配音、不出字幕，不计入正文。{background.length} / {backgroundLimit}
+            只给 AI 分镜参考，不配音、不出字幕，不计入正文。{characterCount(background)} / {backgroundLimit}
           </p>
         </div>
       )}
@@ -613,7 +613,8 @@ export function Composer({
             className={needsDraft ? 'sm-topic' : ''}
             value={body}
             disabled={busy}
-            maxLength={needsDraft ? 500 : fast ? fastScriptLimit : 1200}
+            maxLength={needsDraft ? 500 : fast ? undefined : 1200}
+            characterLimit={!needsDraft && fast ? fastScriptLimit : undefined}
             aria-label={title}
             aria-describedby="sm-guide"
             placeholder={

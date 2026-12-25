@@ -38,7 +38,8 @@ state = {"phase": "ready"}
 outputs = {}
 incoming = Path("/tmp/input")
 checkpoint = Path("/tmp/restore")
-files = ("draft.json", "calls/writer.json", "charges/writer.json")
+files = ("draft.json", "calls/writer.json", "charges/writer.json",
+         "calls/r1-writer.json", "charges/r1-writer.json")
 
 
 def owner_path(account):
@@ -96,6 +97,9 @@ def run(account, route, token, job):
         code, result = invoke(account, route, token, incoming.read_bytes())
         if code not in (200, 202):
             state = {"phase": "failed", "status": code}
+            if route.endswith("/draft"):
+                failure = result.get("failedDraft") or {}
+                state["failure"] = {k: failure[k] for k in ("reason", "actual") if k in failure}
             return
         if route.endswith("/draft"):
             record = {name: read(folder/name) for name in files if (folder/name).is_file()}

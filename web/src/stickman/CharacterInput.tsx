@@ -1,16 +1,18 @@
+import { withinLimit } from './draftLimits.ts'
 import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 
 import { registry, references, replaceReferences, type Profile } from './identities.ts'
 import { useLibrary, PortraitImage } from './RoleLibrary.tsx'
 type Character = { id: string; name: string; role?: Profile }
 type Props = Omit<ComponentProps<'textarea'>, 'onChange' | 'value'> & {
+  characterLimit?: number
   studio?: boolean
   mediaNames?: string[]
   value: string
   onValue: (text: string) => void
 }
 
-export function CharacterInput({ value, onValue, studio, mediaNames = [], ...props }: Props) {
+export function CharacterInput({ value, onValue, characterLimit, studio, mediaNames = [], ...props }: Props) {
   const prefix = props.id === 'animation-input' ? 'animation-' : studio ? 'sm-studio-' : 'sm-'
   const choicesId = prefix + 'choices'
   const optionId = prefix + 'option-'
@@ -87,7 +89,7 @@ export function CharacterInput({ value, onValue, studio, mediaNames = [], ...pro
     const next = swapping
       ? replaceReferences(value, (p) => '@' + (p.id === swapping ? character.name : p.name), library.active)
       : value.slice(0, start) + token + value.slice(end)
-    if (el.maxLength >= 0 && next.length > el.maxLength) {
+    if ((el.maxLength >= 0 && next.length > el.maxLength) || (characterLimit && !withinLimit(next,characterLimit))) {
       setError('剩余字数不足，请缩短文案后再插入。')
       return
     }
@@ -133,6 +135,7 @@ export function CharacterInput({ value, onValue, studio, mediaNames = [], ...pro
           setError('')
           setOpen(false)
           track(e.currentTarget)
+          if (characterLimit && !withinLimit(e.currentTarget.value,characterLimit)) return setError('正文超过字数上限。')
           onValue(e.currentTarget.value)
         }}
         onClick={(e) => track(e.currentTarget)}

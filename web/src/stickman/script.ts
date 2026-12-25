@@ -1,3 +1,4 @@
+import { backgroundLimit, fastScriptLimit, withinLimit } from './draftLimits.ts'
 import { CommerceError } from '../commerce/db.ts'
 import { people } from './wardrobe.ts'
 import {
@@ -68,13 +69,11 @@ export type Writing = {
 }
 
 // Visual context has its own budget. Never prepend it to script text or parse it for roles.
-export const backgroundLimit = 400
-export const fastScriptLimit = 2200
+export { backgroundLimit, fastScriptLimit } from './draftLimits.ts'
 export function readBackground(value: unknown): string | undefined {
   if (value === undefined) return
   if (
-    typeof value !== 'string' ||
-    value.length > backgroundLimit ||
+    !withinLimit(value, backgroundLimit) ||
     /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value)
   )
     throw new CommerceError('invalid_background')
@@ -151,7 +150,7 @@ export function parseScript(
   custom: Catalog = [],
   fast = false,
 ) {
-  if (typeof value !== 'string' || value.length > fastScriptLimit)
+  if (!withinLimit(value, fastScriptLimit))
     throw new CommerceError(fast ? 'script_oversize' : 'script_length')
   const rows: { line: number; body: string; scene: number; role?: SpeechRole }[] = []
   let scene = 0,

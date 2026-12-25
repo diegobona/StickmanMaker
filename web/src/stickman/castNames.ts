@@ -15,9 +15,11 @@ function inDescription(description: string, name: string) {
   return false
 }
 
+export type CastLabel = { name: string; detail?: string }
+
 // Only use confirmed mentions of this actor. Keep the writer's description
 // and the original group indices intact for editing, revisions and production.
-export function castNames(script: string, roles: StoryRoles, fallback: string) {
+export function castNames(script: string, roles: StoryRoles, fallback: string): CastLabel[] {
   const names = roles.groups.map(({ name }, index) => {
     const description = key(name)
     let explicitName: string | undefined

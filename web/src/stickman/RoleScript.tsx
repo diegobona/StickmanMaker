@@ -1,15 +1,16 @@
+import type { CastLabel } from './castNames.ts'
 import { useStudioLocale } from './studioLocale'
 import { useEffect, useRef, useState } from 'react'
 import { registry, type Profile } from './identities.ts'
 import { PortraitImage, useLibrary } from './RoleLibrary.tsx'
 import { InlineStory } from './InlineStory.tsx'
-import { fastScriptLimit } from './script.ts'
+import { fastScriptLimit, withinLimit } from './draftLimits.ts'
 import { bindInlineLook, editRoles, kind, type RoleHit, type StoryRoles } from './storyRoles.ts'
 import './role-script.css'
 
 type Props = {
   editorId?: string
-  hasCastPanel?: boolean
+  castLabels?: readonly CastLabel[]
   text: string
   map: StoryRoles
   disabled: boolean
@@ -138,7 +139,7 @@ export function CastLookPicker({map, group, label, close, onChange}: {
 }
 
 function Picker({
-  hasCastPanel,
+  castLabels,
   text,
   map,
   hit,
@@ -158,7 +159,7 @@ function Picker({
   const word = text.slice(hit.start, hit.end)
   const count = map.hits.filter((h) => h.group === hit.group).length
   const adding = !word || !map.hits.some((h) => h.start === hit.start)
-  const canDesign = hasCastPanel && !!current && !adding
+  const canDesign = !!castLabels && !!current && !adding
   const single = (!!current?.pick || (canDesign && !!hit.look)) && !whole
   const linkOne = !current || single || count === 1
   const currentLook = hit.look ?? current?.pick
@@ -205,7 +206,7 @@ function Picker({
           {!word
             ? ui('在光标处添加角色')
             : current
-              ? ui('为「') + current.name + ui('」选形象')
+              ? ui('为「') + (castLabels?.[hit.group]?.name ?? current.name) + ui('」选形象')
               : adding
                 ? ui('标记「') + word + (lang === 'en' ? '”' : '」')
                 : (lang === 'en' ? 'Who does “' : '「') + word + ui('」指的是谁？')}
@@ -295,7 +296,7 @@ export function RoleScript(props: Props) {
     const addition = gap + token + (/^[a-z0-9_]/i.test(after) ? ' ' : '')
     const next = before + addition + after
     open(undefined)
-    if (next.length > fastScriptLimit) return warn('剧本已达到字数上限，请先缩短正文。')
+    if (!withinLimit(next, fastScriptLimit)) return warn('剧本已达到字数上限，请先缩短正文。')
     const start = before.length + gap.length,
       end = start + token.length
     const result = editRoles(map, text, next, active)
@@ -317,7 +318,7 @@ export function RoleScript(props: Props) {
     <>
       <InlineStory
         editorId={props.editorId}
-        hasCastPanel={props.hasCastPanel}
+        castLabels={props.castLabels}
         text={text}
         roles={map}
         disabled={disabled}

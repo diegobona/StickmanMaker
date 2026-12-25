@@ -1,3 +1,4 @@
+import { withinLimit } from './draftLimits.ts'
 import { validDuration, maxSeconds } from './duration.ts'
 import { scopeGuard, type AccountContext } from '../commerce/accounts.ts'
 import { sql, digest, now, CommerceError, type Database } from '../commerce/db.ts'
@@ -14,7 +15,7 @@ import { deliveryFor, estimateSpeech, hanCount, preferenceFor, isLine, quotePatt
 export function validateText(value: unknown, preference: unknown = 'auto', seconds=30,custom:import('./identities.ts').Catalog=[], fast=false, automatic=false) {
   const scale=(automatic ? maxSeconds : seconds)/30
   const lower=automatic ? 0 : scale
-  if (typeof value !== 'string' || value.length > (fast ? fastScriptLimit : 1200)) throw new CommerceError(fast?'script_oversize':'script_length')
+  if (typeof value !== 'string' || (fast ? !withinLimit(value,fastScriptLimit) : value.length > 1200)) throw new CommerceError(fast?'script_oversize':'script_length')
   const { text, cues, units, speechText, actionUnits } = parseScript(value,true,undefined,custom,fast)
   const count = hanCount(text)
   const mode = deliveryFor(value, preference,custom,fast)
@@ -77,11 +78,11 @@ export async function create(db: Database, scope: AccountContext, request: Reque
   if (
     !/^[0-9a-f-]{36}$/.test(key) ||
     !request.headers.get('content-type')?.startsWith('application/json') ||
-    !(Number(request.headers.get('content-length')) <= 16384)
+    !(Number(request.headers.get('content-length')) <= (allowFast ? 96 * 1024 : 16384))
   )
     throw new CommerceError('invalid_request')
   const bytes = await request.text()
-  if (bytes.length > 12000) throw new CommerceError('invalid_request')
+  if (bytes.length > (allowFast ? 96 * 1024 : 12000)) throw new CommerceError('invalid_request')
   const payload = JSON.parse(bytes)
   const fast = payload?.engine === 'fast'
   if (payload?.engine !== undefined && !fast && payload.engine !== 'canvas')
@@ -92,7 +93,7 @@ export async function create(db: Database, scope: AccountContext, request: Reque
   if((fast ? !validDuration(duration) : duration!==30) || (automatic && (!fast || !review && !record || payload.reuseCast)))throw new CommerceError('invalid_request')
   const background = fast ? readBackground(payload.background) : undefined
   const roleLinks = fast ? payload.roleLinks : undefined
-  if(typeof payload?.text !== 'string'||payload.text.length>fastScriptLimit)throw new CommerceError('script_length')
+  if(!withinLimit(payload?.text,fastScriptLimit))throw new CommerceError('script_length')
   const compiled = compileRoles(payload.text,roleLinks,custom)
   const {bound} = compiled
   const library = custom
