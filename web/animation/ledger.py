@@ -181,6 +181,9 @@ def summary(folder, job):
     for place in places:
         for path in place.glob("calls/*.json"):
             call = read(path)
+            if call.get("provider") == "deepseek":
+                # Its token usage is on the writer receipt. It has no relay charge.
+                continue
             rid = call.get("request_id")
             if rid and rid in seen:
                 continue
@@ -215,6 +218,8 @@ def reconcile(store, key):
                 if target.exists() or due.get(path, (0, 0))[0] > time.time():
                     continue
                 call = read(path)
+                if call.get("provider") == "deepseek":
+                    continue
                 rid = call.get("request_id")
                 if not rid or ("seconds" not in call and time.time()-call["started"] < 600):
                     continue

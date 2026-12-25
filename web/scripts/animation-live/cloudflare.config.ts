@@ -32,6 +32,7 @@ export default defineConfig({
       ARCHIVE: bindings.r2({ name: name + '-private' }),
       SIGNING: bindings.secret(),
       STUDIO_KEY: bindings.secret(),
+      DEEPSEEK_API_KEY: bindings.secret(),
     },
   },
 })

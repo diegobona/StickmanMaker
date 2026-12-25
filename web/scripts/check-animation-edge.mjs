@@ -267,7 +267,10 @@ try {
     await page.locator('.film-row .film-use').first().click()
     assert.match(await input.inputValue(),/画画/)
     assert.match(await page.locator('.an-length-info').innerText(),/60/)
-    await input.fill('')
+    await input.click()
+    await input.press('Control+a')
+    await input.press('Backspace')
+    await page.waitForFunction(()=>document.querySelector('.an-prompt span')?.textContent?.startsWith('0 /'))
     await page.getByRole('button',{name:'30 秒',exact:true}).click()
     let previous=[]
     for(let n=0;n<1000;n++){
@@ -310,7 +313,10 @@ try {
     await page.getByRole('button',{name:'Use example',exact:true}).click()
     assert.match(await input.inputValue(),/Explain Bitcoin/)
     assert.equal(drafts.length,0)
-    await input.fill('登录前的故事')
+    await input.click()
+    await input.press('Control+a')
+    await page.keyboard.insertText('登录前的故事')
+    await page.waitForFunction(()=>document.querySelector('.an-prompt span')?.textContent?.startsWith('6 /'))
     await switchTo('中文')
     assert.equal(await input.inputValue(),'登录前的故事')
     assert.equal(await page.locator('.sm-login').count(),0)

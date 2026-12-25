@@ -9,7 +9,7 @@ const hooks=registerHooks({
       : next(specifier,context)
   }
 })
-const {Studio}=await import('./animation-live/worker.ts')
+const {Studio,Render}=await import('./animation-live/worker.ts')
 hooks.deregister()
 const studio=new Studio()
 const records=new Map()
@@ -17,7 +17,8 @@ const token=crypto.randomUUID()
 const job={kind:'draft',job:token,units:0,hash:'example'}
 const op={job:token,token,root:'offline/',sent:true,boot:'test',failures:0}
 const failure={reason:'script_too_long',actual:8001}
-const box={fetch:async path=>{
+const box={fetch:async (path,init)=>{
+  if(path==='https://render/state')assert.equal(init.headers['X-Writer'],'1')
   if(path==='https://render/stop')return Response.json({})
   assert.equal(path,'https://render/state')
   return Response.json({boot:'test',phase:'failed',failure:{...failure,private:'redacted'}})
@@ -40,4 +41,16 @@ assert.deepEqual(await replay.json(),{failedDraft:failure})
 assert.deepEqual(draftFailure({reason:'arbitrary provider text',actual:123}),{reason:'unknown'})
 assert.ok(withinLimit('🌍'.repeat(8000),8000))
 assert.ok(!withinLimit('🌍'.repeat(8001),8000))
-console.log('Offline receipt, replay, redaction and Unicode limits OK')
+for (const writing of [true,false]) {
+  const render=new Render()
+  render.env={STUDIO_KEY:'film-only',DEEPSEEK_API_KEY:'writer-only'}
+  let boot
+  render.ctx={container:{
+    running:false, start:opts=>{boot=opts.env}, setInactivityTimeout:async()=>{},
+    getTcpPort:()=>({fetch:async()=>Response.json({phase:'ready'})})
+  }}
+  await render.fetch(new Request('https://render/state',{headers:writing?{'X-Writer':'1'}:{}}))
+  assert.equal(boot.DEEPSEEK_API_KEY,writing?'writer-only':undefined)
+  assert.equal(boot.STUDIO_KEY,'film-only')
+}
+console.log('Offline receipt, replay, redaction, Unicode limits and writer isolation OK')

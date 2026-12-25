@@ -39,7 +39,7 @@ class Writer(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.enterContext(patch.multiple(local, STORE=Path(temp.name), KEY=b"offline", ENABLED=True, ANTIGRAVITY=True))
+        self.enterContext(patch.multiple(local, STORE=Path(temp.name), KEY=b"offline", WRITER_KEY=b"offline-writer", ENABLED=True, ANTIGRAVITY=True))
         self.send = self.enterContext(patch.object(runner.urllib.request, "build_opener")).return_value.open
         self.body = dict(idea="offline", roles=[], roleInstructions="", model=ledger.HELIUM)
         self.owner = local.STORE/hashlib.sha256(b"tester").hexdigest()
@@ -61,6 +61,79 @@ class Writer(unittest.TestCase):
 
     def account(self):
         return self.request("-", "customer/jobs")[1]
+
+    def assert_official(self, models):
+        self.assertEqual(len(models),self.send.call_count)
+        for entry, model in zip(self.send.call_args_list, models):
+            request = entry.args[0]
+            self.assertEqual(request.full_url,"https://api.deepseek.com/chat/completions")
+            self.assertEqual(request.get_header("Authorization"),"Bearer offline-writer")
+            payload = json.loads(request.data)
+            self.assertEqual(payload["model"],model)
+            self.assertEqual(payload["thinking"],{"type":"disabled"})
+            self.assertEqual(payload["response_format"],{"type":"json_object"})
+            self.assertNotIn("reasoning_effort",payload)
+
+    def test_official_commerce_and_helium_handoff(self):
+        idea = "Tell a first-person mystery story. Every night, I receive texts from my future self. At first, they remind me to bring an umbrella or avoid traffic. Then they start warning me against meeting certain people. One night, I receive a chilling message: “Whatever happens, do not text your past self tonight.” Build suspense through narration, dialogue, and inner thoughts, ending with a surprising yet logical twist."
+        self.assertEqual(len(idea),412)
+        self.body.update(idea=idea,targetSeconds=180,model="deepseek-flash")
+        script="旁白：My phone lit up at midnight.\n画面：[[1|Mia]] reads a text.\n"
+        text=json.dumps(dict(script=script*70,background="A quiet house.",language="en",
+                             roles=[dict(name="Mia")]))
+        key=str(uuid.uuid4())
+        data=Stream()
+        data.headers={"content-type":"text/event-stream","x-request-id":"ds-offline"}
+        data.seek(0)
+        data.truncate()
+        for chunk,finish in [(text[:31],None),(text[31:],None),("","stop")]:
+            event=dict(choices=[dict(delta=dict(content=chunk),finish_reason=finish)])
+            if finish:
+                event.update(usage=dict(prompt_tokens=2050,completion_tokens=2801,total_tokens=4851))
+            data.write(("data: "+json.dumps(event)+"\n\n").encode())
+        data.write(b"data: [DONE]\n")
+        data.seek(0)
+        self.send.side_effect=[data,Stream(text,"stop",0),Stream(text,"stop",0)]
+        status,draft=self.request(key,"commerce/30/draft")
+        self.assertEqual((status,draft["draftPoints"],draft["targetSeconds"]),(200,30,180))
+        self.assertEqual(self.request(key,"commerce/30/draft"),(status,draft))
+        self.assertEqual(len(draft["roles"][0]["mentions"]),70)
+        self.assertNotIn("[[",draft["script"])
+        self.assertIn(idea,json.loads(self.send.call_args.args[0].data)["messages"][0]["content"])
+        receipt=ledger.read(self.owner/key/"calls/writer.json")
+        self.assertEqual((receipt["provider"],receipt["usage"]["total_tokens"]),("deepseek",4851))
+        self.assertNotIn("offline-writer",str(receipt))
+        self.assertEqual(ledger.summary(self.owner/key,{})["pending"],0)
+        with patch.object(ledger,"provider") as provider, patch.object(ledger.receipt_ready,"wait",side_effect=SystemExit):
+            with self.assertRaises(SystemExit):
+                ledger.reconcile(local.STORE,b"offline")
+            provider.assert_not_called()
+        revisions=[]
+        for mode,estimate,target in [("shorten",180,120),("expand",120,180)]:
+            self.body=dict(script=draft["script"],background=draft["background"],roles=["Mia"],
+                           roleInstructions="",revision=mode,estimateSeconds=estimate,targetSeconds=target,
+                           model="deepseek-v4-pro")
+            revisions.append(str(uuid.uuid4()))
+            status,edited=self.request(revisions[-1],"commerce/0/draft")
+            self.assertEqual((status,edited["draftPoints"],edited["background"]),(200,0,draft["background"]))
+        self.assert_official(["deepseek-v4-pro","deepseek-flash","deepseek-flash"])
+        self.body=dict(script=edited["script"],background=edited["background"],ratio="16:9",seconds=180,
+                       images=[],characters=[],style="彩色手绘火柴人",draftId=key,revisionIds=revisions)
+        with patch.object(local.POOL,"submit") as submit:
+            self.assertEqual(self.request(str(uuid.uuid4()),"commerce/1800/film")[0],202)
+            body,status=submit.call_args.args[-2:]
+            self.assertEqual((status["model"],status["engine"],status["pipeline"]),(ledger.HELIUM,"antigravity",7))
+            self.assertEqual(body["script"],edited["script"])
+            self.assertNotIn("offline-writer",str(body))
+
+    def test_missing_writer_secret_and_empty_json(self):
+        key=str(uuid.uuid4())
+        with patch.object(local,"WRITER_KEY",b""):
+            self.assertEqual(self.request(key,"commerce/30/draft")[0],503)
+        self.send.assert_not_called()
+        self.send.side_effect=[Stream("   ","stop",0),Stream('{"script":"ok","background":""}',"stop",0)]
+        self.assertEqual(self.request(key,"commerce/30/draft")[0],200)
+        self.assert_official(["deepseek-v4-pro"]*2)
 
     def test_long_multilingual_script(self):
         script = "画面：" + ("Aあ中文🌍ليلى" * 1000)[:7997]
@@ -115,11 +188,12 @@ class Writer(unittest.TestCase):
         first, second = [json.loads(c.args[0].data) for c in self.send.call_args_list]
         self.assertNotIn("Count lines of script only.",first["messages"][0]["content"])
         self.assertNotEqual(first["messages"],second["messages"])
-        self.assertEqual(second["reasoning_effort"],"low")
+        self.assertNotIn("reasoning_effort",second)
         for req in (first,second):
             self.assertIn(self.body["idea"],req["messages"][0]["content"])
             self.assertIn("180",req["messages"][0]["content"])
-            self.assertEqual(req["model"],ledger.HELIUM)
+            self.assertEqual(req["model"],"deepseek-v4-pro")
+            self.assertEqual(req["thinking"],{"type":"disabled"})
 
     def test_inline_roles_multilingual(self):
         for word in ("ليلى","小雨","サクラ","José","Маша","@Ajie"):
@@ -392,6 +466,35 @@ class Writer(unittest.TestCase):
             self.assertEqual(workshop.settled(self.owner/other),0)
             self.body["revisionIds"]=[str(uuid.uuid4())]
             self.assertEqual(self.request(str(uuid.uuid4()),"film")[0],400)
+
+    def test_revision_prompt_targets_requested_length(self):
+        self.body.pop("idea")
+        self.body.update(script="旁白：雨快停了。", background="清晨", roles=["Alex"], roleInstructions="",
+                         revision="shorten", estimateSeconds=184, targetSeconds=180)
+        result=Stream(json.dumps(dict(script="旁白：雨停了。",background="")),"stop",0)
+        self.send.side_effect=[result]
+        self.assertEqual(self.request(str(uuid.uuid4()),"customer/draft")[0],200)
+        prompt=json.loads(self.send.call_args.args[0].data)["messages"][0]["content"]
+        self.assertIn("把当前自然表演约 184 秒的剧本精简到约 180 秒",prompt)
+        self.assertIn("成稿必须短于当前稿，并控制在 180 秒以内",prompt)
+
+    def test_requested_length_is_a_generation_ceiling_and_revision_anchor(self):
+        self.body.update(idea="Tell a story about messages from tomorrow.", targetSeconds=180, roleInstructions="")
+        short=Stream(json.dumps(dict(script="旁白：A message arrived.",background="")),"stop",0)
+        self.send.side_effect=[short]
+        self.assertEqual(self.request(str(uuid.uuid4()),"commerce/30/draft")[0],200)
+        prompt=json.loads(self.send.call_args.args[0].data)["messages"][0]["content"]
+        self.assertIn("成稿预计时长必须控制在 180 秒以内",prompt)
+
+        script="旁白："+("The clock keeps moving. "*240)
+        self.body=dict(script=script,background="",roles=["Lucy"],roleInstructions="",
+                       revision="shorten",estimateSeconds=422,targetSeconds=180)
+        fitted=Stream(json.dumps(dict(script="旁白：The clock stopped.",background="")),"stop",0)
+        self.send.side_effect=[fitted]
+        self.assertEqual(self.request(str(uuid.uuid4()),"commerce/0/draft")[0],200)
+        prompt=json.loads(self.send.call_args.args[0].data)["messages"][0]["content"]
+        budget=int(len(script)*180/422)
+        self.assertIn(f"新稿 script 含标签、标点和空格最多 {budget} 个字符",prompt)
 
     def test_invalid_revision_stops_before_request(self):
         for bad in (dict(script=" "),dict(script="x"*8001),dict(background="x"*1201),dict(revision="other"),

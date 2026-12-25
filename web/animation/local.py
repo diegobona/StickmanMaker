@@ -31,6 +31,7 @@ ID = r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}"
 ENABLED = False
 ANTIGRAVITY = False
 KEY = b""
+WRITER_KEY = b""
 RECOVER = Lock()
 SUBMIT = Lock()
 
@@ -362,7 +363,9 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("film","draft","resume") or not re.fullmatch(ID,ident):
             return self.reply(403,{})
         body=json.loads(raw)
-        if public:
+        if public and path == "draft":
+            body.pop("model", None)  # Routing is controlled exclusively by the server.
+        elif public:
             body.update(model=HELIUM,engine="antigravity",imageTools=True)
         if not ENABLED and not (path=="resume" and body.get("offlineOnly") is True):
             return self.reply(403,{})
@@ -377,9 +380,12 @@ class Handler(BaseHTTPRequestHandler):
                     body=dict(id=current['id'],attempt=body['attempt'],engine='antigravity',
                               offlineOnly=recovery_mode(owner/current['id'],current)=='offline')
                 return self.reply(202,resume(owner,body,ident))
-        model=body.get("model",HELIUM)
-        if model not in MODELS:
-            return self.reply(400,{})
+        if public and path == "draft":
+            model = draft_records.FLASH if "revision" in body else draft_records.PRO
+        else:
+            model=body.get("model",HELIUM)
+            if model not in MODELS:
+                return self.reply(400,{})
         body["model"]=model
         if path=="film":
             if model==HELIUM and body.get("engine","antigravity")=="antigravity":
@@ -432,6 +438,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply(422, {"failedDraft":failed})
                     return self.reply(409,{"error":"draft_pending"})
                 return self.reply(200,json.loads((folder/"draft.json").read_text()))
+            if public and path == "draft" and not WRITER_KEY:
+                return self.reply(503, {"failedDraft":{"reason":"service"}})
             price=credit=0
             if public:
                 jobs=account_view.statuses(owner)
@@ -462,7 +470,7 @@ class Handler(BaseHTTPRequestHandler):
         start=time.time()
         result=None
         try:
-            result=draft_records.generate(folder,KEY,model,body)
+            result=draft_records.generate(folder,WRITER_KEY if public else KEY,model,body)
         finally:
             with SUBMIT:
                 account_view.draft_holds.discard(folder)
@@ -541,6 +549,9 @@ if __name__=="__main__":
         ANTIGRAVITY=True
     os.umask(0o077)
     env=(ROOT.parent/".dev.vars").read_text(encoding="utf-8-sig")
+    writer=re.search(r"^STICKMAN_LLM_API_KEY\s*=\s*(.+)$",env,re.M)
+    if writer:
+        WRITER_KEY=writer[1].strip().strip("'\"").encode()
     key=re.search(r"^STICKMAN_IMAGE_API_KEY\s*=\s*(.+)$",env,re.M)
     if not key or not (KEY:=key[1].strip().strip("'\"").encode()):
         raise SystemExit("Missing Tuzi configuration")

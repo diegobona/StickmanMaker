@@ -23,6 +23,7 @@ from ledger import read, reconcile
 from runner import save
 
 os.umask(0o077)
+local.WRITER_KEY = os.environ.pop("DEEPSEEK_API_KEY", "").encode()
 local.KEY = os.environ.pop("STUDIO_KEY").encode()
 if not local.KEY:
     raise SystemExit("Missing provider configuration")
@@ -177,11 +178,15 @@ class Transport(BaseHTTPRequestHandler):
             except Exception:
                 return self.send({"ready": False, "renderer": False}, 503)
             # TLS handshake only. No request, credential or prompt sent.
-            host = "api.tu-zi.com"
+            if not local.WRITER_KEY:
+                return self.send({"ready": False, "writer": False}, 503)
             try:
-                with socket.create_connection((host, 443), 8) as sock:
-                    with ssl.create_default_context().wrap_socket(sock, server_hostname=host):
-                        return self.send({"ready": True, "tls": True, "sdk": local.ANTIGRAVITY, "renderer": True})
+                for host in ("api.tu-zi.com", "api.deepseek.com"):
+                    with socket.create_connection((host, 443), 8) as sock:
+                        with ssl.create_default_context().wrap_socket(sock, server_hostname=host):
+                            pass
+                return self.send({"ready": True, "tls": True, "sdk": local.ANTIGRAVITY,
+                                  "renderer": True, "writer": True})
             except Exception as exc:
                 return self.send({"ready": False, "error": type(exc).__name__}, 503)
         path = outputs.get(self.path[1:])

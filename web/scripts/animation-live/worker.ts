@@ -10,13 +10,14 @@ interface Env {
   STUDIO: DurableObjectNamespace
   SIGNING: string
   STUDIO_KEY: string
+  DEEPSEEK_API_KEY: string
   ARCHIVE: R2Bucket & ArchiveBucket
   COMMERCE_DB: D1Database & Database
 }
 type Row = {
   id: string; title: string; created: number; elapsed: number; duration: number
   points: number; draftCredit?: number; finished: boolean; movie: boolean; stage: string
-  attempt?: number; recoverable?: boolean; previous?: boolean; inspected?: boolean; reusable?: boolean
+  attempt?: number; recoverable?: boolean; previous?: boolean; checked?: boolean; inspected?: boolean; reusable?: boolean
 }
 type Artifact = { sha: string; bytes: number }
 type Report = {
@@ -59,7 +60,13 @@ export class Render extends DurableObject<Env> {
     }
     if (!box.running) {
       if (path !== '/state' && path !== '/health') return missing()
-      box.start({enableInternet:true, env:{STUDIO_KEY:this.env.STUDIO_KEY}})
+      const env: Record<string,string> = {STUDIO_KEY:this.env.STUDIO_KEY}
+      // Each job has a separate box. Only the trusted writer receives this credential.
+      if (r.headers.get('X-Writer') === '1' || path === '/health') {
+        if (!this.env.DEEPSEEK_API_KEY) return json({ready:false},503)
+        env.DEEPSEEK_API_KEY = this.env.DEEPSEEK_API_KEY
+      }
+      box.start({enableInternet:true, env})
     }
     await box.setInactivityTimeout(120000)
     const body=r.method==='PUT'?await r.arrayBuffer():undefined
@@ -270,7 +277,8 @@ export class Studio extends DurableObject<Env> {
 
   async advance(op:Operation,t:Ticket){
     const box=boxFor(this.env,op)
-    const get=(part:string)=>box.fetch('https://render/'+part).then(check)
+    const get=(part:string)=>box.fetch('https://render/'+part,
+      part==='state' && t.kind==='draft' ? {headers:{'X-Writer':'1'}} : undefined).then(check)
     const put=(part:string,body:ArrayBuffer|string)=>box.fetch('https://render/'+part,{
       method:'PUT',body,headers:{'X-Owner':op.owner,'X-Boot':op.boot!}
     }).then(check)

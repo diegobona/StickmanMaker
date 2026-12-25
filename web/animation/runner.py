@@ -63,7 +63,10 @@ class Opus:
         if label == "writer" and self.attempt == 1 and self.model == "gemini-helium":
             # Hint only. Recovery does not depend on the gateway honoring it.
             payload["reasoning_effort"] = "low"
-        req = urllib.request.Request("https://api.tu-zi.com/v1/chat/completions", json.dumps(payload).encode(),
+        return self._send(label, payload, len(images), "https://api.tu-zi.com/v1/chat/completions")
+
+    def _send(self, label, payload, image_count, url, *, provider=None):
+        req = urllib.request.Request(url, json.dumps(payload).encode(),
             headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json",
                      "User-Agent":"StickmanPilot/1.0"})
         directory = self.folder / "calls"
@@ -75,8 +78,12 @@ class Opus:
         streams = self.folder / "streams"
         streams.mkdir(exist_ok=True)
         info = {"started": time.time(), "label": label, "attempt": self.attempt,
-                "mode":self.modes.get(label,"full"),"max_tokens":limit,"images":len(images),
+                "mode":self.modes.get(label,"full"),"max_tokens":payload["max_tokens"],"images":image_count,
                 "requested":payload["model"]}
+        request_header = "x-oneapi-request-id"
+        if provider:
+            info["provider"] = provider
+            request_header = "x-request-id"
         if label == "writer":
             # A failed first call need not be the final outcome of the draft.
             info["managed"] = True
@@ -84,13 +91,13 @@ class Opus:
         try:
             with (streams/(stem+".txt")).open("x",encoding="utf8") as partial, \
                     urllib.request.build_opener(NoRedirect()).open(req, timeout=460) as stream:
-                info["request_id"] = stream.headers.get("x-oneapi-request-id")
+                info["request_id"] = stream.headers.get(request_header)
                 info["http_status"] = getattr(stream,"status",None)
                 info["trace"] = stream.headers.get("x-request-id")
                 save(receipt, info)
                 return self.read_stream(stream, info, partial)
         except urllib.error.HTTPError as error:
-            info.update(request_id=error.headers.get("x-oneapi-request-id"), http=error.code)
+            info.update(request_id=error.headers.get(request_header), http=error.code)
             if label == "writer":
                 try:
                     detail = json.loads(error.read(16384))["error"]
@@ -184,13 +191,23 @@ def draft(ask, body, *, limit, inline=False, recovery=False):
     if language.split('-')[0] == 'en':
         instruction += "Write in English. Format: 旁白：<English narration> / 画面：<English visual description>. "
     target = body.get("targetSeconds")
-    timing = (f"目标成片 {target} 秒，优先于主题中的时长描述。"
+    timing = (f"目标成片 {target} 秒，优先于主题中的时长描述；"
+              f"成稿预计时长必须控制在 {target} 秒以内，并尽量接近目标。"
               if target is not None else "按内容自然规划 10 至 180 秒的成片，简单主题无需刻意拉长。")
     if body.get("revision"):
-        direction = ("精简，合并重复信息、删去冗余对白和次要动作，保留关键转折与铺垫。"
-                     if body["revision"] == "shorten" else
-                     "扩充，用具体的表演、情节因果、对话和反应充实故事，不重复已有信息。")
-        task = (f"请对当前剧本做一次{direction}当前自然表演约 {body['estimateSeconds']} 秒。"
+        current = body["estimateSeconds"]
+        if body["revision"] == "shorten":
+            budget = max(80, int(len(body["script"]) * target / current))
+            direction = ("合并重复信息、删去冗余对白和次要动作，保留关键转折与铺垫。"
+                         f"请把当前自然表演约 {current} 秒的剧本精简到约 {target} 秒；"
+                         f"成稿必须短于当前稿，并控制在 {target} 秒以内，至少再缩短约 {current - target} 秒。"
+                         f"新稿 script 含标签、标点和空格最多 {budget} 个字符"
+                         f"（当前 {len(body['script'])} 个），优先保留关键转折和结局。")
+        else:
+            direction = ("用具体的表演、情节因果、对话和反应充实故事，不重复已有信息。"
+                         f"请把当前自然表演约 {current} 秒的剧本扩充到约 {target} 秒；"
+                         f"成稿必须长于当前稿，并接近目标时长，至少再增加约 {target - current} 秒。")
+        task = (direction +
                 "沿用原稿语言、风格、事实、人物关系、关键事件顺序和结局。保留原有说话人和所有明确的 @角色引用，"
                 "角色分组沿用指定角色名，按新正文重新定位。背景只供参考，不念出，不要另写故事。")
         material = {"当前剧本": body["script"], "故事背景": body["background"], "指定角色": body["roles"]}

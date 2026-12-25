@@ -505,7 +505,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     setChoice(draft.targetSeconds ?? 'auto')
     const goal = trial ? Math.min(defaultSeconds, affordableSeconds(balance ?? 0)) : 0
     if (goal) await reviewTrialDraft(draft, goal, true)
-    else review(draft, true)
+    else await reviewGeneratedDraft(draft, true, draft.targetSeconds)
   }
   function draftRoles(draft: Draft, restoring = false) {
     const text = draft.script
@@ -532,6 +532,13 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       pick(undefined)
       setFailure(undefined)
       setNotice('')
+      if (revision === 'shorten') {
+        const starting: Draft = { script, background: bg, roles: [], uncertain: [] }
+        const fitted = await fitDraftWithin(starting, goal, goal, false, false, map)
+        for (const id of fitted.revisions.slice(0, -1)) revisionIds.current.push(id)
+        applyRevision(fitted.draft, revision, goal, { script, map, estimate }, budgetGoal)
+        return
+      }
       const result: Draft | undefined = await post('draft', {
         revision, script, background: bg, estimateSeconds: estimate,
         targetSeconds: goal, roleInstructions, roles: map.groups.map((g) => g.name),
@@ -542,25 +549,33 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       applyRevision(result, revision, goal, { script, map, estimate }, budgetGoal)
     })
   }
-  async function reviewTrialDraft(draft: Draft, goal: number, restoring = false) {
-    // Tolerance only affects acceptance. Every rewrite targets the original video length.
-    const limit = goal + trialTolerance
+  async function fitDraftWithin(draft: Draft, goal: number, limit: number,
+    restoring = false, trialMode = false, initialRoles?: StoryRoles) {
     let current = draft
     let estimate = animationSeconds(current.script, lib.active)
-    let map = draftRoles(draft, restoring)
+    let map = initialRoles ?? draftRoles(draft, restoring)
     const revisions: string[] = []
     const original = references(draft.script, lib.active)
     let stalled = 0
+    let aim = goal
     if (estimate > limit) {
-      pendingTrial.current = { idea, seconds: goal, draft }
+      if (trialMode) pendingTrial.current = { idea, seconds: goal, draft }
       wait('正在精简剧本…')
     }
     // Continue from the best valid version. Only the editor's own estimate
     // can pass the gate. Keep the initial paid draft ID throughout.
     while (estimate > limit) {
+      if (!trialMode) {
+        const gap = estimate - goal
+        if (gap > 0 && gap <= Math.max(12, Math.ceil(goal * .15))) {
+          // The model consistently lands about 20 seconds above a 180-second ask.
+          // Near the limit, compensate for that measured bias instead of repeating it.
+          aim = Math.min(aim, Math.max(minSeconds, goal - Math.max(10, gap)))
+        }
+      }
       const result: Draft | undefined = await post('draft', {
         revision: 'shorten', script: current.script, background: draft.background,
-        estimateSeconds: estimate, targetSeconds: goal, roleInstructions,
+        estimateSeconds: estimate, targetSeconds: aim, roleInstructions,
         roles: map.groups.map(g => g.name),
       }).catch(() => undefined)
       if (result?.draftId) revisions.push(result.draftId)
@@ -571,17 +586,37 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
           !unknownMention(text, lib.active) && original.every(r => ids.has(r.id))) {
         const fresh = readStoryRoles(text, result.roles, result.uncertain, lib.active)
         map = revisionCast(current.script, map, text, fresh).roles
-        current = result
+        current = { ...result, background: draft.background }
         estimate = next
         stalled = 0
-      } else if (++stalled >= 3) {
-        // Do not spin through provider failures or offer a second paid draft.
-        throw Error('请稍后继续精简，剧本已保存，无需再次扣分。')
+      } else {
+        stalled++
+        if (result && !trialMode) aim = Math.max(minSeconds, aim - Math.max(10, Math.ceil(goal * .08)))
+        if (stalled >= 3) {
+          // Do not spin through provider failures or offer a second paid draft.
+          throw Error('请稍后继续精简，剧本已保存，无需再次扣分。')
+        }
       }
     }
-    pendingTrial.current = undefined
-    review({ ...draft, script: current.script }, restoring, map)
-    revisionIds.current = revisions
+    if (trialMode) pendingTrial.current = undefined
+    return { draft: current, roles: map, revisions }
+  }
+  async function reviewBoundedDraft(draft: Draft, goal: number, limit: number,
+    restoring = false, trialMode = false) {
+    const fitted = await fitDraftWithin(draft, goal, limit, restoring, trialMode)
+    review({ ...draft, script: fitted.draft.script }, restoring, fitted.roles)
+    revisionIds.current = fitted.revisions
+  }
+  function reviewTrialDraft(draft: Draft, goal: number, restoring = false) {
+    // Tolerance only affects acceptance. Every rewrite targets the original video length.
+    return reviewBoundedDraft(draft, goal, goal + trialTolerance, restoring, true)
+  }
+  async function reviewGeneratedDraft(draft: Draft, restoring = false, requested = target) {
+    const initial = animationSeconds(draft.script, lib.active)
+    if (initial <= maxSeconds) return review(draft, restoring)
+    const goal = typeof requested === 'number' && requested >= minSeconds && requested <= maxSeconds
+      ? requested : maxSeconds
+    await reviewBoundedDraft(draft, goal, Math.min(goal, maxSeconds), restoring)
   }
   function applyRevision(result: Draft, revision: 'shorten' | 'expand', goal: number,
     { script, map, estimate }: { script: string; map: StoryRoles; estimate: number },
@@ -630,7 +665,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
         pendingTrial.current = undefined
         if (!result) return
         if (trialSeconds) await reviewTrialDraft(result, trialSeconds)
-        else review(result)
+        else await reviewGeneratedDraft(result)
       } catch (e) {
         if (e instanceof Error && e.message.startsWith('请')) throw e
         throw Error('请保留当前输入，编剧结果暂未确认。请稍后重试。')

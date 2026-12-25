@@ -5,6 +5,24 @@ from ledger import HELIUM, HELIUM_OUTPUT, read, receipt_ready
 from runner import DraftTooLong, Opus, draft, save
 
 
+PRO = "deepseek-v4-pro"
+FLASH = "deepseek-flash"
+WRITER_OUTPUT = 32768
+
+
+class DeepSeekWriter(Opus):
+    """Same transport and receipts, with no relay or reasoning mode."""
+    def __call__(self, label, prompt, limit):
+        if label != "writer" or self.model not in (PRO, FLASH) or not self.key:
+            raise ValueError("invalid writer configuration")
+        payload = dict(model=self.model, max_tokens=limit,
+                       messages=[{"role":"user", "content":prompt}],
+                       thinking={"type":"disabled"}, response_format={"type":"json_object"},
+                       stream=True, stream_options={"include_usage":True})
+        return self._send(label, payload, 0, "https://api.deepseek.com/chat/completions",
+                          provider="deepseek")
+
+
 def reason(call, error=None):
     if isinstance(error, DraftTooLong):
         return error.field + "_too_long"
@@ -60,6 +78,8 @@ def failure(folder):
     result = dict(id=folder.name, model=call["requested"], started=call["started"],
                   seconds=call.get("seconds"), reason=why, limit=call.get("max_tokens"),
                   billing="pending" if call.get("request_id") else "missing")
+    if call.get("provider") == "deepseek":
+        result["billing"] = "external"
     if why in ("script_too_long", "background_too_long") and "actual" in detail:
         result["actual"] = detail["actual"]
     bill = folder/"charges"/path.name
@@ -76,12 +96,15 @@ def recent(owner):
 
 
 def generate(folder, key, model, body):
+    official = model in (PRO, FLASH)
+    writer = DeepSeekWriter if official else Opus
+    limit = WRITER_OUTPUT if official else (HELIUM_OUTPUT if model == HELIUM else 5500)
     try:
         for attempt, name in enumerate(("writer.json", "r1-writer.json")):
             try:
-                return draft(Opus(key.decode(), folder, attempt=attempt, model=model), body,
-                             limit=HELIUM_OUTPUT if model == HELIUM else 5500,
-                             inline=model == HELIUM and (attempt == 1 or (body.get("targetSeconds") or 0) >= 120),
+                return draft(writer(key.decode(), folder, attempt=attempt, model=model), body,
+                             limit=limit,
+                             inline=(official or model == HELIUM) and (attempt == 1 or (body.get("targetSeconds") or 0) >= 120),
                              recovery=attempt == 1)
             except Exception as error:
                 path = folder/"calls"/name
@@ -89,9 +112,10 @@ def generate(folder, key, model, body):
                     raise
                 call = read(path)
                 why = reason(call, error)
-                # Only a terminal length event with zero visible output is safe to replace.
-                if (not attempt and model == HELIUM and why == "reasoning"
-                        and call.get("issue") == "empty_content"):
+                # JSON mode can finish with only whitespace. Never replay an uncertain delivery.
+                empty_json = official and why == "empty" and call.get("finish") == "stop"
+                exhausted = (official or model == HELIUM) and why == "reasoning"
+                if not attempt and call.get("issue") == "empty_content" and (empty_json or exhausted):
                     continue
                 detail = {"reason": why}
                 if isinstance(error, DraftTooLong):
