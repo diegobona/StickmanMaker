@@ -1,6 +1,9 @@
 import { examples, type Example } from './examples.ts'
 
-export type Film = Example & { id: string; slug: string; cover: { width: number; height: number }; linkLabel: { en:string; zh:string }; summary: { en:string; zh:string }; seconds: number; ratio: string }
+export type Film = Example & {
+  id: string; slug: string; cover: { width: number; height: number }; linkLabel: { en:string; zh:string }
+  summary: { en:string; zh:string }; seconds: number; ratio: string; uploadDate?: string
+}
 const existing = (title: string) => examples.find(item => item.en === title)!
 export const films: Film[] = [
   { ...existing('A Clingy Friend'), id:'twogirl', slug:'a-clingy-friend',
@@ -21,5 +24,30 @@ export const films: Film[] = [
     genre:{zh:'金融科普', en:'Finance'},
     prompt:{zh:'用银行转账和公共账本的生动比喻，向零基础观众解释比特币的工作原理和稀缺性。',
       en:'Explain Bitcoin to beginners using bank transfers and a shared ledger. Show how it works and why its supply is limited.'} },
+  { ...existing('First Day at the Gym'), id:'gym', slug:'first-day-at-the-gym',
+    cover:{ width:960, height:540 }, linkLabel:{ en:'Comedy animation', zh:'搞笑剧情动画' },
+    summary:{en:'A confident gym newbie fakes his way through every machine—until a quiet grandma effortlessly outperforms him.',zh:'健身新手自信满满地挑战每台器械，却被一位安静的老奶奶轻松碾压。'},
+    seconds:30, ratio:'16:9', uploadDate:'2026-12-25',
+    prompt:{en:'A gym newbie pretends to be an expert, misuses every machine, and gets effortlessly outperformed by a grandma.',
+      zh:'健身新手假装是高手，每台器械都用错，还被一位老奶奶轻松碾压。'} },
+  { ...existing('Me vs. Future Me'), id:'futurecafe', slug:'me-vs-future-me',
+    cover:{ width:960, height:1706 }, linkLabel:{ en:'Heartwarming dialogue', zh:'温情对话动画' },
+    summary:{en:'A café meeting with your future self turns into funny advice for tonight—and a surprisingly heartfelt ending.',zh:'在咖啡馆遇见未来的自己，本以为能听到人生答案，却收到几句好笑又温暖的睡前叮嘱。'},
+    seconds:60, ratio:'9:16', uploadDate:'2026-12-25',
+    prompt:{en:'I meet my future self in a café. I eagerly ask about my future, but he only came to tell me to sleep earlier tonight. Funny dialogue with a heartfelt ending.',
+      zh:'我在咖啡馆遇见未来的自己，迫不及待地追问未来，结果他只是来叮嘱我今晚早点睡。用搞笑对白讲一个温暖治愈的结尾。'} },
+  { ...existing('Your Cat Interrogates You'), id:'cat', slug:'your-cat-interrogates-you',
+    cover:{ width:960, height:1706 }, linkLabel:{ en:'POV comedy animation', zh:'第一人称搞笑动画' },
+    summary:{en:'At 2 AM, one very guilty pet owner faces a tiny detective with a flashlight, a clock and questions about another cat.',zh:'凌晨两点，晚归的铲屎官被猫咪侦探当场审问，手电筒、时钟和另一只猫的气味都是证据。'},
+    seconds:30, ratio:'9:16', uploadDate:'2026-12-25',
+    prompt:{en:'POV: You come home at 2 AM. Your cat interrogates you like a detective about your late return and the smell of another cat.',
+      zh:'第一人称视角：你凌晨两点才回家，猫咪像侦探一样审问你为什么晚归，还闻出了另一只猫的味道。'} },
+  { id:'futuretexts', slug:'texts-from-my-future-self',
+    cover:{ width:960, height:540 }, linkLabel:{ en:'First-person mystery', zh:'第一人称悬疑动画' },
+    summary:{en:'Nightly texts from the future save Alex from trouble—until one warning turns the mystery back on the sender.',zh:'每到夜晚，未来的短信都会帮 Alex 避开麻烦；直到一条警告让谜团反转到发信人自己身上。'},
+    seconds:180, ratio:'16:9', uploadDate:'2026-12-25', zh:'来自未来的短信', en:'Texts from My Future Self',
+    genre:{zh:'第一人称悬疑', en:'First-person mystery'},
+    prompt:{en:'Tell a first-person mystery story. Every night, I receive texts from my future self. At first, they remind me to bring an umbrella or avoid traffic. Then they start warning me against meeting certain people. One night, I receive a chilling message: “Whatever happens, do not text your past self tonight.” Build suspense through narration, dialogue, and inner thoughts, ending with a surprising yet logical twist.',
+      zh:'用第一人称讲一个悬疑故事。每晚我都会收到未来自己发来的短信。起初，它们提醒我带伞、避开堵车；后来，它们开始警告我别去见某些人。一天夜里，我收到一条令人毛骨悚然的信息：“无论发生什么，今晚都不要给过去的自己发短信。”用旁白、对白和内心独白层层铺垫，并以一个出人意料却合乎逻辑的反转收尾。'} },
 ]
 

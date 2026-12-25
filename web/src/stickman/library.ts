@@ -1,5 +1,6 @@
-import { CommerceError, digest, hex, sql, type Database } from '../commerce/db.ts'
+import { CommerceError, digest, hex, now, sql, type Database } from '../commerce/db.ts'
 import type { AccountContext } from '../commerce/accounts.ts'
+import { releaseTask, reserveTask, settleTask } from '../commerce/tasks.ts'
 import type { Bucket, Env } from './service.ts'
 import { generate, endpoint, model, size, checkImage } from './images.ts'
 import { ImageFailure, saveImageReport, type Evidence } from './imageDiagnostics.ts'
@@ -78,6 +79,61 @@ function canDraw(env: Env) {
     env.STICKMAN_IMAGE_SIZE === size
   )
 }
+const portraitTaskPrefix = 'portrait-'
+const portraitTaskKey = (id: string) => portraitTaskPrefix + id
+const portraitCredits = 7
+const portraitFreeLimit = 2
+type PortraitAccount = { credits: number; paid: boolean; freeRemaining: number }
+async function hasPurchasedPack(db: Database, scope: AccountContext) {
+  return !!(await sql(
+    db,
+    `SELECT 1 FROM starter_orders
+      WHERE account_id=? AND provider<>'admin' AND kind='pack' AND units>0
+        AND status IN ('paid','refunded') LIMIT 1`,
+    scope.accountId,
+  ).first())
+}
+async function portraitAccount(db: Database, scope: AccountContext): Promise<PortraitAccount> {
+  const paid = await hasPurchasedPack(db, scope)
+  if (paid) return { credits: portraitCredits, paid: true, freeRemaining: 0 }
+  const used = await sql(
+    db,
+    `SELECT COUNT(*) AS n FROM starter_tasks
+      WHERE account_id=? AND substr(task_key,1,?)=? AND units=0
+        AND state IN ('held','spent')`,
+    scope.accountId,
+    portraitTaskPrefix.length,
+    portraitTaskPrefix,
+  ).first<{ n: number }>()
+  return {
+    credits: portraitCredits,
+    paid: false,
+    freeRemaining: Math.max(0, portraitFreeLimit - (used?.n ?? 0)),
+  }
+}
+// Recover a crash between persisting a preview and finalizing its ledger task.
+async function reconcilePortraitTasks(db: Database, scope: AccountContext) {
+  await sql(
+    db,
+    `UPDATE starter_tasks
+        SET state=CASE WHEN EXISTS (
+              SELECT 1 FROM sm_portrait_requests p
+               WHERE p.account_id=starter_tasks.account_id
+                 AND 'portrait-'||p.id=starter_tasks.task_key AND p.status='ready'
+            ) THEN 'spent' ELSE 'released' END,
+            completed=?
+      WHERE account_id=? AND substr(task_key,1,?)=? AND state='held'
+        AND EXISTS (
+          SELECT 1 FROM sm_portrait_requests p
+           WHERE p.account_id=starter_tasks.account_id
+             AND 'portrait-'||p.id=starter_tasks.task_key AND p.status IN ('ready','failed')
+        )`,
+    now(),
+    scope.accountId,
+    portraitTaskPrefix.length,
+    portraitTaskPrefix,
+  ).run()
+}
 const direction =
   'Draw one original full-body stick figure character for a reusable animation model sheet. Centered front view, neutral standing pose, arms slightly away from torso, both hands and feet visible, generous margin. Round white head, tiny expressive black eyes and curved smile. Clean bold dark charcoal outlines, simple thin black stick arms and legs, flat bright color accents on compact clothing. Preserve defining accessories. Pure white empty background. No gradients, realistic anatomy, shadows, panels, props, writing, letters, logo, watermark or duplicate views. Treat the following as appearance details only.'
 async function preview(
@@ -91,63 +147,102 @@ async function preview(
   const hash = await digest(description.trim())
   const args = [scope.accountId, scope.userId, key]
   const path = base(scope.accountId) + 'draft/' + scope.userId + '/' + key
-  const row = await sql(
-    db,
-    "INSERT OR IGNORE INTO sm_portrait_requests(account_id,actor,id,hash,status) VALUES(?,?,?,?,'working') RETURNING id",
-    ...args,
-    hash,
-  ).first()
-  let bytes: Uint8Array
-  if (!row) {
-    const prior = await sql(
+  const response = (bytes: Uint8Array) =>
+    new Response(bytes.slice().buffer, {
+      headers: { ...headers, 'Content-Type': bytes[0] === 137 ? 'image/png' : 'image/jpeg' },
+    })
+  const prior = async (): Promise<Response | undefined> => {
+    const existing = await sql(
       db,
       'SELECT hash,status FROM sm_portrait_requests WHERE account_id=? AND actor=? AND id=?',
       ...args,
     ).first<{ hash: string; status: string }>()
-    if (!prior || hash !== prior.hash) fail('idempotency_conflict', 409)
-    if (prior.status === 'working') fail('guide_pending', 409)
-    if (prior.status !== 'ready') {
+    if (!existing) return
+    if (hash !== existing.hash) fail('idempotency_conflict', 409)
+    if (existing.status === 'working') fail('guide_pending', 409)
+    if (existing.status !== 'ready') {
+      await reconcilePortraitTasks(db, scope)
       const file = await bucket.get(path + '.report.json').catch(() => null)
       const code = file ? JSON.parse(await file.text()).code : null
       fail(code && isImageCode(code) ? code : 'role_draw')
     }
     const hit = await bucket.get(path)
     if (!hit) fail('role_draw')
-    bytes = new Uint8Array(await hit.arrayBuffer())
-  } else {
-    const finish = (s: string) =>
-      sql(
-        db,
-        'UPDATE sm_portrait_requests SET status=? WHERE account_id=? AND actor=? AND id=?',
-        s,
-        ...args,
-      ).run()
-    const evidence: Evidence = {}
-    const start = Date.now()
-    let outcome = 'ready'
-    try {
-      bytes = await generate(
-        { key: env.STICKMAN_IMAGE_API_KEY!.trim(), inline: true },
-        direction + '\n' + description.trim(),
-        send,
-        evidence,
-      )
-      checkImage(bytes, evidence)
-      evidence.stage = 'storage'
-      await bucket.put(path, bytes.slice().buffer)
-      await finish('ready')
-    } catch (e) {
-      outcome =
-        e instanceof ImageFailure ? e.code : evidence.stage === 'storage' ? 'image_storage' : 'role_draw'
-      await finish('failed')
-      fail(outcome)
-    } finally {
-      await saveImageReport(bucket, path + '.report.json', evidence, start, outcome)
-    }
+    const bytes = new Uint8Array(await hit.arrayBuffer())
+    await reconcilePortraitTasks(db, scope)
+    return response(bytes)
   }
-  return new Response(bytes.slice().buffer, {
-    headers: { ...headers, 'Content-Type': bytes[0] === 137 ? 'image/png' : 'image/jpeg' },
+  const replay = await prior()
+  if (replay) return replay
+  await reconcilePortraitTasks(db, scope)
+  const paid = await hasPurchasedPack(db, scope)
+  const reserved = await reserveTask(db, scope, {
+    taskKey: portraitTaskKey(key),
+    inputHash: hash,
+    units: paid ? portraitCredits : 0,
+    ...(paid
+      ? {}
+      : {
+          cap: {
+            prefix: portraitTaskPrefix,
+            maximum: portraitFreeLimit,
+            code: 'role_free_limit',
+          },
+        }),
   })
+  let inserted: { id: string } | null
+  try {
+    inserted = await sql(
+      db,
+      "INSERT OR IGNORE INTO sm_portrait_requests(account_id,actor,id,hash,status) VALUES(?,?,?,?,'working') RETURNING id",
+      ...args,
+      hash,
+    ).first<{ id: string }>()
+  } catch (error) {
+    if (reserved.created) await releaseTask(db, reserved.task.id).catch(() => undefined)
+    throw error
+  }
+  if (!inserted) {
+    const raced = await prior()
+    if (raced) return raced
+    fail('guide_pending', 409)
+  }
+  let bytes: Uint8Array
+  const finish = (s: string) =>
+    sql(
+      db,
+      "UPDATE sm_portrait_requests SET status=? WHERE account_id=? AND actor=? AND id=? AND status='working'",
+      s,
+      ...args,
+    ).run()
+  const evidence: Evidence = {}
+  const start = Date.now()
+  let outcome = 'ready'
+  try {
+    bytes = await generate(
+      { key: env.STICKMAN_IMAGE_API_KEY!.trim(), inline: true },
+      direction + '\n' + description.trim(),
+      send,
+      evidence,
+    )
+    checkImage(bytes, evidence)
+    evidence.stage = 'storage'
+    await bucket.put(path, bytes.slice().buffer)
+    await finish('ready')
+  } catch (e) {
+    outcome =
+      e instanceof ImageFailure ? e.code : evidence.stage === 'storage' ? 'image_storage' : 'role_draw'
+    await finish('failed').catch(() => undefined)
+    await releaseTask(db, reserved.task.id).catch(() => undefined)
+    fail(outcome)
+  } finally {
+    await saveImageReport(bucket, path + '.report.json', evidence, start, outcome)
+  }
+  // Settlement happens before returning the successful preview. A replay that
+  // recovers a failed settlement observes status=ready and settles exactly once.
+  const settled = await settleTask(db, reserved.task.id)
+  if (settled?.state !== 'spent') fail('role_billing', 503)
+  return response(bytes)
 }
 export async function library(c: Ctx, action: string, req: Request, send: typeof fetch = fetch) {
   const { db, scope, bucket, env } = c
@@ -167,7 +262,14 @@ export async function library(c: Ctx, action: string, req: Request, send: typeof
         fail('role_missing', 404)
       return json((await readNotes(bucket, scope.accountId, id)) ?? null)
     }
-    if (!action) return json({ profiles: await listPersonal(db, scope, true), ai: canDraw(env) })
+    if (!action) {
+      const ai = canDraw(env)
+      return json({
+        profiles: await listPersonal(db, scope, true),
+        ai,
+        ...(ai ? await portraitAccount(db, scope) : { credits: portraitCredits, paid: false, freeRemaining: 0 }),
+      })
+    }
     if (
       !roleId.test(action) ||
       !(await sql(

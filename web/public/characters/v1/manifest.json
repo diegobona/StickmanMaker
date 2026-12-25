@@ -2,6 +2,111 @@
   "version": 1,
   "characters": [
     {
+      "id": "classic",
+      "name": "经典火柴人",
+      "file": "classic.png"
+    },
+    {
+      "id": "emma",
+      "name": "艾玛",
+      "file": "emma.png"
+    },
+    {
+      "id": "jack",
+      "name": "杰克",
+      "file": "jack.png"
+    },
+    {
+      "id": "ava",
+      "name": "艾娃",
+      "file": "ava.png"
+    },
+    {
+      "id": "diego",
+      "name": "迭戈",
+      "file": "diego.png"
+    },
+    {
+      "id": "evelyn",
+      "name": "伊芙琳",
+      "file": "evelyn.png"
+    },
+    {
+      "id": "arthur",
+      "name": "亚瑟",
+      "file": "arthur.png"
+    },
+    {
+      "id": "clara",
+      "name": "克拉拉",
+      "file": "clara.png"
+    },
+    {
+      "id": "marcus",
+      "name": "马库斯",
+      "file": "marcus.png"
+    },
+    {
+      "id": "lily",
+      "name": "莉莉",
+      "file": "lily.png"
+    },
+    {
+      "id": "noah",
+      "name": "诺亚",
+      "file": "noah.png"
+    },
+    {
+      "id": "trump",
+      "name": "川普",
+      "file": "trump.png"
+    },
+    {
+      "id": "musk",
+      "name": "马斯克",
+      "file": "musk.png"
+    },
+    {
+      "id": "obama",
+      "name": "奥巴马",
+      "file": "obama.png"
+    },
+    {
+      "id": "einstein",
+      "name": "爱因斯坦",
+      "file": "einstein.png"
+    },
+    {
+      "id": "jobs",
+      "name": "乔布斯",
+      "file": "jobs.png"
+    },
+    {
+      "id": "biden",
+      "name": "拜登",
+      "file": "biden.png"
+    },
+    {
+      "id": "messi",
+      "name": "梅西",
+      "file": "messi.png"
+    },
+    {
+      "id": "ronaldo",
+      "name": "C罗",
+      "file": "ronaldo.png"
+    },
+    {
+      "id": "taylor",
+      "name": "泰勒·斯威夫特",
+      "file": "taylor.png"
+    },
+    {
+      "id": "chaplin",
+      "name": "卓别林",
+      "file": "chaplin.png"
+    },
+    {
       "id": "xiaoming",
       "name": "小明",
       "file": "xiaoming.png"
@@ -55,11 +160,6 @@
       "id": "doctor",
       "name": "医生",
       "file": "doctor.png"
-    },
-    {
-      "id": "classic",
-      "name": "经典火柴人",
-      "file": "classic.png"
     }
   ]
 }

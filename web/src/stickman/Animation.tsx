@@ -759,6 +759,21 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
           <p>{topic ? ui('写下你的想法，AI 帮你写成动画剧本。') : ui('粘贴原稿，保留原话。')}</p>
           <PaperPlane />
         </div>}
+        {!confirm && <ul className="an-features" aria-label={lang === 'en' ? 'Why Stickman Animation Maker' : '网站特点'}>
+          {(lang === 'en' ? [
+            'Type it. Make an animation.',
+            'Comedy, explainers, stories & more',
+            'Many built-in characters',
+            'Custom characters welcome',
+            'Multiple animation styles',
+          ] : [
+            '会打字，就会做动画',
+            '搞笑 / 科普 / 故事…都能做',
+            '内置多角色',
+            '可定制自己的角色',
+            '多种动画风格',
+          ]).map(feature => <li className="an-feature" key={feature}>{feature}</li>)}
+        </ul>}
         <div className="an-panel">
         <ol className="an-steps" aria-label={ui('创作步骤')}>
           <li aria-current={!confirm ? 'step' : undefined} className={confirm ? 'done' : undefined}>
@@ -840,7 +855,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             {topic && !retryTrial?.draft && (!!draftId.current || latestDraftId) && <button type="button" className="sm-instant"
               disabled={!!busy || !lib.ready}
               onClick={() => draftId.current ? show(true) : void act('正在载入…', restoreDraft)}>
-              {draftId.current ? ui('返回已生成的剧本') : ui('找回剧本原稿（不扣积分）')}
+              {draftId.current ? ui('返回已生成的剧本') : ui('恢复上次剧本（免费）')}
             </button>}
             {lengthPicker(<button className="an-go"
               type="button"

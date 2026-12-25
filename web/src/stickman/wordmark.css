@@ -7,7 +7,17 @@
   font: 750 22px/1.1 "Segoe UI", "Microsoft YaHei", sans-serif;
   letter-spacing: -.85px;
 }
-.sm .sm-top .sm-home-link {display: inline-flex; justify-self: start; text-decoration: none}
+.sm .sm-top .sm-home-link {
+  display: inline-flex;
+  justify-self: start;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  text-decoration: none;
+}
+.sm .sm-top .sm-home-link:is(:hover, :focus-visible) {background: transparent}
+.sm .sm-top .sm-home-link:focus-visible {outline: 2px solid #69dcc3; outline-offset: 6px; border-radius: 10px}
 .sm-brand img {flex: none}
 .sm-brand b {font-weight: 600; color: #69dcc3}
 @media (max-width: 1140px) {

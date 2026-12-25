@@ -120,6 +120,11 @@ main.sm {
 .sm[lang=en] .an-intro :is(h1,p) {max-width:57%;text-wrap:balance}
 .sm[lang=en] .an-intro h1 {line-height:1.2}
 .an-plane {position:absolute;right:8px;bottom:4px;width:396px;overflow:visible;pointer-events:none}
+.sm .an-features {display:flex;flex-wrap:wrap;gap:9px;list-style:none;margin:0 0 24px;padding:0 6px}
+.sm .an-feature {display:inline-flex;align-items:center;gap:8px;max-width:100%;padding:8px 13px;border:1px solid var(--edge);border-radius:999px;background:var(--panel);color:var(--ink);font-size:14px;font-weight:600;line-height:1.35;box-shadow:0 6px 18px #0002}
+.sm .an-feature::before {content:'✓';display:grid;place-items:center;flex:0 0 18px;width:18px;height:18px;border-radius:50%;background:var(--soft);color:var(--accent);font-size:11px;font-weight:800;line-height:1}
+.sm .an-feature:first-child {border-color:var(--accent);background:var(--accent);color:var(--deep)}
+.sm .an-feature:first-child::before {background:var(--deep);color:var(--accent)}
 .sm .an-panel {border-radius:24px;padding:0 41px 35px}
 .sm .sm-create .an-steps {height:100px;margin:0 auto;justify-content:center;gap:22px;font-size:17px;color:#899da6}
 .sm .an-steps li {gap:12px;font-weight:500}
@@ -226,6 +231,8 @@ main.sm {
   .sm .an-create .an-length legend {margin-right:14px}
 }
 @media(max-width:900px){
+  .sm .an-features {gap:7px;margin-bottom:18px;padding-inline:2px}
+  .sm .an-feature {padding:7px 10px;font-size:13px}
   .sm .sm-top {grid-template-columns:1fr auto;padding-block:14px 10px;gap:12px}
   .sm-top nav {grid-area:2 / 1 / 3 / -1;justify-content:center}
   .an-columns {grid-template-columns:100%}
@@ -238,6 +245,9 @@ main.sm {
   .sm .an-length-info small:first-of-type {display:flex;border:0;padding:0;margin:3px 0}
 }
 @media(max-width:660px){
+  .sm .an-features {gap:6px;margin-bottom:15px;padding:0}
+  .sm .an-feature {gap:6px;padding:6px 9px;font-size:12px}
+  .sm .an-feature::before {flex-basis:16px;width:16px;height:16px;font-size:10px}
   main.sm {padding-inline:14px}
   .sm .sm-top {gap:10px;min-height:66px}
   .sm .sm-account {gap:10px}
@@ -388,12 +398,16 @@ main.sm {
 }
 .sm .inspire {max-width:952px;margin:48px auto 0}
 .sm .inspire h2 {font-size:24px;margin:0 0 20px}
-.sm .film-row {display:grid;grid-template-columns:256fr repeat(3,81fr);gap:14px}
+.sm .inspire .film-origin {color:var(--muted);font-size:13px;line-height:1.5;margin:-10px 0 18px}
+.sm .film-row {display:grid;gap:14px}
+.sm .film-row-wide {grid-template-columns:repeat(3,minmax(0,1fr))}
+.sm .film-row-tall {grid-template-columns:repeat(5,minmax(0,1fr));margin-top:14px}
 .sm .film-row article {min-width:0;display:flex;flex-direction:column;align-items:start}
 .sm .inspire button {padding:0;background:none;border:0;color:inherit;cursor:pointer}
 .sm .inspire .film-cover {display:block;width:100%;position:relative;text-align:left;font-size:14px;line-height:20px}
-.sm .film-cover img {display:block;width:100%;height:auto;aspect-ratio:9/16;border-radius:14px;object-fit:cover}
-.sm .film-row article:first-child img {aspect-ratio:16/9}
+.sm .film-cover img {display:block;width:100%;height:auto;border-radius:14px;object-fit:cover}
+.sm .film-row-wide .film-cover img {aspect-ratio:16/9}
+.sm .film-row-tall .film-cover img {aspect-ratio:9/16}
 .sm .film-cover span,.sm .film-cover time {position:absolute;background:#081317d9;color:white;border-radius:7px;font-size:12px;padding:2px 7px}
 .sm .film-cover span {left:8px;top:8px}
 .sm .film-cover time {right:8px;bottom:8px}
@@ -413,10 +427,14 @@ main.sm {
 .sm .inspire dialog p {line-height:1.55;margin:14px 0}
 .sm .inspire dialog .film-use {background:var(--accent);color:var(--deep);font-weight:700;padding:10px 16px;border-radius:10px}
 @media(max-width:820px){
-  .sm .film-row {grid-template-columns:repeat(3,1fr);gap:10px}
-  .sm .film-row article:first-child {grid-column:1/-1}
+  .sm .film-row {gap:10px}
+  .sm .film-row-tall {grid-template-columns:repeat(3,minmax(0,1fr))}
   .sm .film-cover span {font-size:11px;left:4px;top:5px;padding:1px 4px}
   .sm .inspire .film-use {font-size:12px}
+}
+@media(max-width:560px){
+  .sm .film-row-wide {grid-template-columns:1fr}
+  .sm .film-row-tall {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
 .sm .inspire .guide-intro {font-size:17px;line-height:1.7;color:var(--muted);max-width:78ch;margin:0 0 40px}

@@ -1,5 +1,7 @@
 import { castNames } from '../src/stickman/castNames.ts'
 import { examples, drawExamples } from '../src/stickman/examples.ts'
+import { films } from '../src/stickman/films.ts'
+import manifest from '../public/characters/v1/manifest.json' with { type: 'json' }
 import assert from 'node:assert/strict'
 import { affordableSeconds, animationCast } from '../src/stickman/animation.ts'
 import { editRoles, readStoryRoles } from '../src/stickman/storyRoles.ts'
@@ -251,16 +253,55 @@ try {
     await page.route('**/api/commerce/account', route => route.fulfill({status:401,json:{}}), {times:1})
     await page.route('**/api/commerce/local-sign-in', route => route.fulfill({json:{}}), {times:1})
     await page.goto(origin, {waitUntil:'domcontentloaded'})
+    const initialLogo=page.locator('.sm-top a[href="#home"]:has(.sm-brand)')
+    const logoSurface=await initialLogo.evaluate(el=>{
+      const style=getComputedStyle(el)
+      return {background:style.backgroundColor,padding:style.padding,borderRadius:style.borderRadius}
+    })
+    assert.deepEqual(logoSurface,{background:'rgba(0, 0, 0, 0)',padding:'0px',borderRadius:'0px'})
+    await initialLogo.hover()
+    assert.equal(await initialLogo.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)')
+    const features=page.locator('.an-features .an-feature')
+    assert.deepEqual(await features.allTextContents(),[
+      '会打字，就会做动画','搞笑 / 科普 / 故事…都能做','内置多角色','可定制自己的角色','多种动画风格',
+    ])
+    const featureBoxes=await features.evaluateAll(items=>items.map(item=>{
+      const box=item.getBoundingClientRect()
+      return {top:box.top,bottom:box.bottom,width:box.width}
+    }))
+    const panelTop=await page.locator('.an-panel').evaluate(el=>el.getBoundingClientRect().top)
+    assert.ok(featureBoxes.every(box=>box.width>0 && box.bottom<=panelTop+1))
     const input = page.locator('#animation-input')
     assert.equal(examples.length,14)
     const cards = page.locator('.film-cover')
     await cards.first().waitFor()
-    assert.equal(await cards.count(),4)
+    assert.equal(await cards.count(),films.length)
+    assert.equal(await page.locator('.film-row-wide article').count(),films.filter(film=>film.cover.width>film.cover.height).length)
+    assert.equal(await page.locator('.film-row-tall article').count(),films.filter(film=>film.cover.width<film.cover.height).length)
+    assert.ok((await cards.locator('time').allTextContents()).includes('3:00'))
+    assert.equal(await page.locator('.film-origin').textContent(),'100%由本网站生成')
+    const boxes = async selector => page.locator(selector).evaluateAll(items=>items.map(item=>{
+      const box=item.getBoundingClientRect()
+      return {top:Math.round(box.top),left:Math.round(box.left),width:Math.round(box.width)}
+    }))
+    const wideDesktop=await boxes('.film-row-wide article'), tallDesktop=await boxes('.film-row-tall article')
+    assert.ok(wideDesktop.every(item=>item.top===wideDesktop[0].top))
+    assert.ok(tallDesktop.every(item=>item.top===tallDesktop[0].top))
+    assert.ok(tallDesktop[0].top>wideDesktop[0].top)
+    assert.ok(wideDesktop[0].width>tallDesktop[0].width)
+    await page.setViewportSize({width:390,height:880})
+    const wideMobile=await boxes('.film-row-wide article'), tallMobile=await boxes('.film-row-tall article')
+    assert.ok(wideMobile.every((item,i)=>i===0||item.top>wideMobile[i-1].top))
+    assert.equal(tallMobile[0].top,tallMobile[1].top)
+    assert.ok(tallMobile[2].top>tallMobile[0].top)
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await page.setViewportSize({width:1280,height:910})
     assert.equal(await page.locator('.inspire video').count(),0)
-    for (let i=0;i<4;i++) {
+    for (let i=0;i<films.length;i++) {
       await cards.nth(i).click()
       await page.waitForFunction(()=>document.querySelector('.inspire video')?.currentTime>0,null,{timeout:8000})
-      assert.equal(await page.locator('.inspire video').evaluate(v=>v.videoWidth>v.videoHeight),i===0)
+      const ratio=await cards.nth(i).locator('xpath=..').getAttribute('data-ratio')
+      assert.equal(await page.locator('.inspire video').evaluate(v=>v.videoWidth>v.videoHeight),ratio==='16:9')
       await page.keyboard.press('Escape')
       await page.locator('.inspire video').waitFor({state:'detached'})
     }
@@ -302,13 +343,18 @@ try {
       await page.getByRole('button',{name,exact:true}).click()
     }
     await switchTo('English')
+    assert.deepEqual(await features.allTextContents(),[
+      'Type it. Make an animation.','Comedy, explainers, stories & more','Many built-in characters',
+      'Custom characters welcome','Multiple animation styles',
+    ])
+    assert.equal(await page.locator('.film-origin').textContent(),'100% generated on this website')
     assert.deepEqual(await ideas.allTextContents(),batch.map(x=>x.en))
     assert.equal(await input.inputValue(),batch[2].prompt.en)
     assert.ok((await input.inputValue()).length <= 500)
     await ideas.first().click()
     await page.getByRole('button',{name:'Use example',exact:true}).click()
     assert.equal(await input.inputValue(),batch[0].prompt.en)
-    await cards.last().click()
+    await page.locator('.film-cover').filter({has:page.locator('img[src="/inspiration/btc.webp"]')}).click()
     await page.locator('.inspire dialog .film-use').click()
     await page.getByRole('button',{name:'Use example',exact:true}).click()
     assert.match(await input.inputValue(),/Explain Bitcoin/)
@@ -426,7 +472,7 @@ try {
   await button('上一步').click()
   await button('返回已生成的剧本').click()
   await page.reload()
-  await button('找回剧本原稿（不扣积分）').click()
+  await button('恢复上次剧本（免费）').click()
   await page.locator('.sm-credits b').getByText('9,970').waitFor()
   assert.equal(draftKeys.length,3)
   await page.getByText('可更换默认形象').waitFor()
@@ -636,6 +682,19 @@ try {
   await button('关闭选角').click()
   const castCards = page.locator('.an-cast .an-character')
   const originalCast = await castCards.allTextContents()
+  await editor.focus()
+  await page.keyboard.press('Shift+Digit2')
+  const roleButtons=page.getByRole('dialog').locator('.sr-grid button')
+  await roleButtons.first().waitFor()
+  const roleNames=await roleButtons.evaluateAll(buttons=>buttons.map(button=>
+    Array.from(button.children).find(child=>child.tagName==='SPAN')?.textContent))
+  assert.deepEqual(roleNames,manifest.characters.map(character=>character.name))
+  const roleImages=await roleButtons.locator('img').evaluateAll(images=>Promise.all(images.map(async image=>{
+    await image.decode()
+    return {src:image.getAttribute('src'),width:image.naturalWidth,height:image.naturalHeight}
+  })))
+  assert.ok(roleImages.every(image=>image.src?.startsWith('/characters/v1/thumb/') && image.width===160 && image.height===240))
+  await button('关闭选角').click()
   const addClassic = async () => {
     await page.keyboard.press('Shift+Digit2')
     await page.getByRole('dialog').locator('.sr-grid button').filter({hasText:'经典火柴人'}).click()
@@ -741,7 +800,7 @@ try {
   assert.equal(drafts.length,chargedDraftCount)
   // Recovering the original after a reload also runs the free gate.
   await page.reload()
-  await button('找回剧本原稿（不扣积分）').click()
+  await button('恢复上次剧本（免费）').click()
   await editor.waitFor()
   assert.equal(await scriptTime.textContent(),'当前剧本预计时长约 29 秒')
   assert.equal(tasks.balance,300)

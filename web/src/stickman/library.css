@@ -133,6 +133,42 @@
 .sm .rl-dialog textarea {
   min-height: 88px;
 }
+.sm .rl-upload {
+  display: grid;
+  gap: 6px;
+}
+.sm .rl-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px;
+  color: var(--a7s-ink);
+  background: var(--a7s-surface);
+  border: 1px solid var(--a7s-hairline-strong);
+  border-radius: 8px;
+}
+.sm .rl-file-button {
+  flex: none;
+  padding: 6px 10px;
+  color: var(--a7s-ink);
+  background: var(--a7s-surface-strong, var(--a7s-surface));
+  border: 1px solid var(--a7s-hairline-strong);
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+.sm .rl-file-button:hover {
+  border-color: var(--a7s-seal);
+}
+.sm .rl-file-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--a7s-ink-muted);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .sm .rl-notes {
   width: 100%;
   margin: 8px 0;

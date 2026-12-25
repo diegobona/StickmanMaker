@@ -22,7 +22,7 @@ export const Route = createFileRoute('/examples/$slug')({
     const video = {
       '@context':'https://schema.org','@type':'VideoObject',name:film[lang],
       description:film.summary[lang],inLanguage:'en',thumbnailUrl:[origin+poster],
-      uploadDate:'2026-12-24',duration:'PT'+film.seconds+'S',
+      uploadDate:film.uploadDate ?? '2026-12-24',duration:'PT'+film.seconds+'S',
       contentUrl:origin+'/inspiration/'+film.id+'.mp4',url:origin+publicHref(path,lang),
     }
     return {

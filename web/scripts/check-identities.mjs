@@ -12,6 +12,11 @@ import { fastFilm } from '../src/stickman/fast.ts'
 import { endpoint, model, size } from '../src/stickman/images.ts'
 import { initial } from '../src/stickman/cast.ts'
 
+assert.deepEqual(manifest.characters.map(({id}) => id), [
+  'classic','emma','jack','ava','diego','evelyn','arthur','clara','marcus','lily','noah',
+  'trump','musk','obama','einstein','jobs','biden','messi','ronaldo','taylor','chaplin',
+  'xiaoming','xiaomei','ajie','xiaoyu','laowang','uncle-chen','grandma','xiaopang','boss','teacher','doctor',
+])
 assert.equal(registry.size, manifest.characters.length)
 for (const {id,name,file} of manifest.characters) {
   assert.equal(registry.get(id)?.name,name)
@@ -69,7 +74,7 @@ const job=async(source,script)=>writeDraft(f.db,context,new Request(origin,{meth
  body:JSON.stringify({mode:'topic',language:'auto',recommend:true,source})}),env,async (_,opts)=>{
   const data=JSON.parse(JSON.parse(opts.body).messages[1].content)
   if(data.roster)assert.deepEqual(data.roster.map(x=>x.id),[custom[0].id])
-  else assert(data.suggestions.length===12&&!JSON.stringify(data).includes(custom[0].name))
+  else assert(data.suggestions.length===registry.size&&!JSON.stringify(data).includes(custom[0].name))
   return Response.json({choices:[{message:{content:JSON.stringify({script})}}]})
 },custom)
 assert.equal((await job('让@墨松发言。','@墨松：我有个好主意。')).draft,'@墨松：我有个好主意。')
@@ -96,5 +101,5 @@ await assert.rejects(fastFilm({
   }
 }),/video_plan/)
 assert.equal(requests,1)
-console.log('OK: roster, 132 ordered pairs, labels, languages, writer and adjustment guards')
+console.log('OK: roster, '+registry.size*(registry.size-1)+' ordered pairs, labels, languages, writer and adjustment guards')
 

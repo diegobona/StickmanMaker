@@ -26,6 +26,9 @@ for(let i=0;i<expected.length;i+=4)await Promise.all(expected.slice(i,i+4).map(a
   if(p === '/' || p === '/zh'){
     if(p==='/') assert.match(t, /<h1>AI Stickman Animation Maker<\/h1>\s*<p>What story do you want to tell\? Share your idea and AI will write a script for your animation\.<\/p>/)
     assert.ok(t.includes('class="sm-price-link" href="'+(p==='/'?'':p)+'/pricing"'),p+' pricing menu')
+    for(const tag of p==='/' ? ['Type it. Make an animation.','Comedy, explainers, stories & more','Many built-in characters','Custom characters welcome','Multiple animation styles']
+      : ['会打字，就会做动画','搞笑 / 科普 / 故事…都能做','内置多角色','可定制自己的角色','多种动画风格']) assert.ok(t.includes(tag),p+' feature: '+tag)
+    assert.equal((t.match(/class="an-feature"/g)||[]).length,5,p+' feature count')
   }
   if(p==='/'){
     const description='Stickman Animation Maker turns your idea into an AI stick figure animation: edit the script, choose characters, generate a narrated video. 330 free credits.'
@@ -88,6 +91,7 @@ for(let i=0;i<expected.length;i+=4)await Promise.all(expected.slice(i,i+4).map(a
       assert.ok(t.includes('og:image" content="'+site+'/brand/share.png?v=2"'))
       assert.equal((t.match(/class="film-name"/g)||[]).length,films.length)
       const lang=p==='/'?'en':'zh'
+      assert.ok(t.includes('class="film-origin">'+(lang==='en'?'100% generated on this website':'100%由本网站生成')+'</p>'),p+' origin note')
       for(const film of films){
         const img=t.match(/<img [^>]*>/g)?.find(tag=>tag.includes('/inspiration/'+film.id+'.webp'))
         assert.ok(img?.includes('width="'+film.cover.width+'"') && img.includes('height="'+film.cover.height+'"'),film.slug)
@@ -110,4 +114,4 @@ await Promise.all(['/brand/mark.svg','/brand/share.png','/favicon.ico','/favicon
   assert.equal(r.status,200,p)
   assert.match(r.headers.get('content-type'),/^image\//,p)
 }))
-console.log(origin,'18 pages, sitemap, JSON-LD, locale redirects, noindex, retired routes and brand assets OK')
+console.log(origin,expected.length+' pages, sitemap, JSON-LD, locale redirects, noindex, retired routes and brand assets OK')

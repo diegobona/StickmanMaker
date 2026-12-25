@@ -32,20 +32,36 @@ const RESERVED_ADMIN_TASK_PREFIX = 'admin-adjust-'
 
 export async function reserveTask(db: Database, context: AccountContext, request: {
   taskKey: string; inputHash: string; units: number
+  /**
+   * Optional account-wide atomic cap for zero-credit usage counters. Only held
+   * and spent tasks are counted; releasing a failed task restores capacity.
+   */
+  cap?: { prefix: string; maximum: number; code: string }
 }): Promise<{ task: Task; created: boolean }> {
   if (context.permission === 'read') throw new CommerceError('forbidden', 403)
-  const { taskKey, inputHash, units } = request
+  const { taskKey, inputHash, units, cap } = request
   if (!/^[A-Za-z0-9_-]{12,128}$/.test(taskKey) || taskKey.toLowerCase().startsWith(RESERVED_ADMIN_TASK_PREFIX) ||
       !/^[a-f0-9]{64}$/.test(inputHash) || !Number.isSafeInteger(units) || units < 0 || units > 1_000_000) {
     throw new CommerceError('invalid_request')
   }
+  if (cap && (
+    units !== 0 || !cap.prefix || !taskKey.startsWith(cap.prefix) ||
+    !/^[A-Za-z0-9_-]{1,64}$/.test(cap.prefix) || !Number.isSafeInteger(cap.maximum) ||
+    cap.maximum < 1 || cap.maximum > 10000 || !/^[a-z][a-z0-9_]{1,63}$/.test(cap.code)
+  )) throw new CommerceError('invalid_request')
+  const capped = cap
+    ? `AND (SELECT COUNT(*) FROM starter_tasks
+        WHERE account_id = ? AND substr(task_key, 1, ?) = ? AND units = 0
+          AND state IN ('held', 'spent')) < ?`
+    : ''
+  const capValues = cap ? [context.accountId, cap.prefix.length, cap.prefix, cap.maximum] : []
   const guard = scopeGuard(context)
   const id = crypto.randomUUID()
   try {
     const created = await sql(db, `INSERT INTO starter_tasks (id, account_id, actor, task_key, input_hash, units, created, task_kind)
-      SELECT ?, ?, ?, ?, ?, ?, ?, 'usage' WHERE ${guard.condition}
+      SELECT ?, ?, ?, ?, ?, ?, ?, 'usage' WHERE ${guard.condition} ${capped}
       ON CONFLICT(account_id, task_key) DO NOTHING RETURNING ${view}`,
-    id, context.accountId, context.userId, taskKey, inputHash, units, now(), ...guard.values).first<Task>()
+    id, context.accountId, context.userId, taskKey, inputHash, units, now(), ...guard.values, ...capValues).first<Task>()
     if (created) return { task: created, created: true }
   } catch (error) {
     if (error instanceof Error && error.message.includes('starter_insufficient_credits')) throw new CommerceError('insufficient_credits', 402)
@@ -53,7 +69,16 @@ export async function reserveTask(db: Database, context: AccountContext, request
   }
   const existing = await sql(db, `SELECT ${view} FROM starter_tasks WHERE account_id = ? AND task_key = ?
     AND ${guard.condition}`, context.accountId, taskKey, ...guard.values).first<Task>()
-  if (!existing) throw new CommerceError('scope_changed', 409)
+  if (!existing) {
+    if (cap) {
+      const used = await sql(db, `SELECT COUNT(*) AS n FROM starter_tasks
+        WHERE account_id = ? AND substr(task_key, 1, ?) = ? AND units = 0
+          AND state IN ('held', 'spent')`,
+      context.accountId, cap.prefix.length, cap.prefix).first<{ n: number }>()
+      if ((used?.n ?? 0) >= cap.maximum) throw new CommerceError(cap.code, 402)
+    }
+    throw new CommerceError('scope_changed', 409)
+  }
   if (existing.inputHash !== inputHash || existing.units !== units || existing.actor !== context.userId) {
     throw new CommerceError('idempotency_conflict', 409)
   }

@@ -90,6 +90,13 @@ export default defineConfig({
         STICKMAN_ANIMATION_SERVICE: bindings.worker({ worker: process.env.STICKMAN_ANIMATION_WORKER }),
         STICKMAN_ANIMATION_SIGNING_KEY: bindings.secret(),
         STICKMAN_BUCKET: bindings.r2({ name: starter.name + '-animation-private' }),
+        ...(studioLive ? {
+          STICKMAN_IMAGE_ENABLED: bindings.text('true'),
+          STICKMAN_IMAGE_API_KEY: bindings.secret(),
+          STICKMAN_IMAGE_BASE_URL: bindings.text('https://api.tu-zi.com/v1'),
+          STICKMAN_IMAGE_MODEL: bindings.text('gpt-image-2.6-1k'),
+          STICKMAN_IMAGE_SIZE: bindings.text('941x1672'),
+        } : {}),
         ...(studioLive && process.env.STICKMAN_ACCEPTANCE_GRANT === 'true'
           ? { STICKMAN_ACCEPTANCE_HASH: bindings.secret() } : {}),
       } : {}),

@@ -3,10 +3,11 @@ import { createContext, useContext, useState, useRef, useEffect, type ReactNode 
 import { imageMessages, isImageCode } from './imageMessages.ts'
 import type { PortraitNotes } from './portraitVision.ts'
 import { registry, validName, type Profile, type Personal } from './identities.ts'
+import { publicHref } from '../locale-paths'
 import './library.css'
 
 const api = '/api/stickman/library'
-type Payload = { profiles: Personal[]; ai: boolean }
+type Payload = { profiles: Personal[]; ai: boolean; credits?: number; paid?: boolean; freeRemaining?: number }
 type OnSaved = (role: Personal) => void
 type Library = {
   roles: Personal[]
@@ -27,13 +28,18 @@ const errors: Record<string, string> = {
   role_offline: 'AI 生图暂未启用，可改用上传图片。',
   role_file: '请使用有效的 PNG、JPG 或 WebP 图片。',
   role_vision: '本地外观识别暂时不可用。可手填外观，参考图仍可使用。',
-  role_draw: '生图失败，请检查描述后再试。已发送的请求可能收费。',
+  role_draw: '生图失败，本次未扣除免费次数或积分。请检查描述后再试。',
+  role_free_limit: '2 次免费生成已用完。购买积分包后，每张消耗 7 积分。',
+  insufficient_credits: '积分不足。购买积分包后再生成，每张消耗 7 积分。',
+  role_billing: '图片已生成，但积分结算暂时未完成。请重试本次请求，不会重复扣费。',
   role_missing: '角色不存在或无权查看。',
   guide_pending: '请求处理中，稍后重试即可查询本次结果。',
   scope_changed: '账户已切换，请刷新。',
 }
 function message(e: unknown) {
-  return errors[(e as Error).message] ?? '请求未完成，请检查连接后重试。'
+  const code = (e as Error).message
+  if (isImageCode(code)) return '生图失败，本次未扣除免费次数或积分。请检查描述后再试。'
+  return errors[code] ?? '请求未完成，请检查连接后重试。'
 }
 function post(data: unknown, key = crypto.randomUUID() as string): RequestInit {
   return {
@@ -93,6 +99,9 @@ export function LibraryProvider({ scope, children }: { scope: string; children: 
       {dialog && (
         <RoleCreator
           enabled={!!data?.ai}
+          credits={data?.credits ?? 7}
+          paid={data?.paid ?? true}
+          freeRemaining={data?.freeRemaining ?? 0}
           close={() => show(undefined)}
           done={(role) => {
             set((old) => old && { ...old, profiles: [role, ...old.profiles.filter((p) => p.id !== role.id)] })
@@ -169,14 +178,30 @@ async function normalize(file: Blob) {
     photo.close()
   }
 }
-function RoleCreator({ enabled, close, done }: { enabled: boolean; close: () => void; done: OnSaved }) {
-  const { ui } = useStudioLocale()
-  const { request, roles } = useLibrary()
+function RoleCreator({
+  enabled,
+  credits,
+  paid,
+  freeRemaining,
+  close,
+  done,
+}: {
+  enabled: boolean
+  credits: number
+  paid: boolean
+  freeRemaining: number
+  close: () => void
+  done: OnSaved
+}) {
+  const { ui, lang } = useStudioLocale()
+  const { request, roles, reload } = useLibrary()
   const modal = useRef<HTMLDialogElement>(null)
+  const upload = useRef<HTMLInputElement>(null)
   const [origin, choose] = useState<'ai' | 'upload'>('upload')
   const [name, rename] = useState('')
   const [description, describe] = useState('')
   const [pictures, update] = useState<{ upload?: Blob; ai?: Blob }>({})
+  const [fileName, pickName] = useState('')
   const [url, view] = useState('')
   const [waiting, wait] = useState('')
   const [warning, warn] = useState('')
@@ -184,6 +209,20 @@ function RoleCreator({ enabled, close, done }: { enabled: boolean; close: () => 
   const saving = useRef('')
   const busy = !!waiting
   const picture = pictures[origin]
+  const free = !paid && freeRemaining > 0
+  const exhausted = !paid && freeRemaining <= 0
+  const action = pictures.ai ? ui('重新生成') : free ? ui('免费生成') : ui('生成形象')
+  const charge = free
+    ? lang === 'en'
+      ? `${freeRemaining} free ${freeRemaining === 1 ? 'use' : 'uses'} left`
+      : `剩余 ${freeRemaining} 次`
+    : `${credits} ${ui('积分')}`
+  const generateLabel = exhausted ? ui('免费次数已用完') : `${action} · ${charge}`
+  const pricing = (
+    <a href={publicHref('/pricing', lang)} target="_blank" rel="noopener">
+      {ui('购买积分包')}
+    </a>
+  )
   const duplicate = roles.some((p) => p.name.toLowerCase() === name.trim().toLowerCase())
   const problem = !name.trim()
     ? ''
@@ -207,6 +246,7 @@ function RoleCreator({ enabled, close, done }: { enabled: boolean; close: () => 
   }, [picture])
   async function select(file?: File) {
     if (busy) return
+    if (file) pickName(file.name)
     wait(file ? '正在处理图片…' : '正在绘制角色…')
     warn('')
     try {
@@ -220,9 +260,12 @@ function RoleCreator({ enabled, close, done }: { enabled: boolean; close: () => 
       }
       const result = await normalize(blob)
       update((old) => ({ ...old, [origin]: result }))
+      if (!file) reload()
     } catch (e) {
       if ((e as Error).message === 'role_draw' || isImageCode((e as Error).message))
         preview.current = undefined
+      if ((e as Error).message === 'role_free_limit' || (e as Error).message === 'insufficient_credits')
+        reload()
       warn(message(e))
     } finally {
       wait('')
@@ -276,7 +319,7 @@ function RoleCreator({ enabled, close, done }: { enabled: boolean; close: () => 
             }}
           />
         </label>
-        {problem && <p role="alert">{problem}</p>}
+        {problem && <p role="alert">{ui(problem)}</p>}
         <div className="rl-tabs">
           {(['upload', 'ai'] as const).map((o) => (
             <button
@@ -294,18 +337,33 @@ function RoleCreator({ enabled, close, done }: { enabled: boolean; close: () => 
         </div>
         {origin === 'upload' ? (
           <>
-            <label>
-              {ui('选择角色图')}
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={(e) => {
-                  const f = e.currentTarget.files?.[0]
-                  e.currentTarget.value = ''
-                  if (f) void select(f)
-                }}
-              />
-            </label>
+            <div className="rl-upload">
+              <span className="rl-upload-title">{ui('选择角色图')}</span>
+              <div className="rl-file">
+                <input
+                  ref={upload}
+                  type="file"
+                  hidden
+                  accept="image/png,image/jpeg,image/webp"
+                  aria-label={ui('选择角色图')}
+                  onChange={(e) => {
+                    const f = e.currentTarget.files?.[0]
+                    e.currentTarget.value = ''
+                    if (f) void select(f)
+                  }}
+                />
+                <button
+                  type="button"
+                  className="rl-file-button"
+                  onClick={() => upload.current?.click()}
+                >
+                  {ui('选择文件')}
+                </button>
+                <span className="rl-file-name" aria-live="polite">
+                  {fileName || ui('未选择文件')}
+                </span>
+              </div>
+            </div>
             <p>{ui('建议用单人全身图。支持 JPG、PNG、WebP，最大 8 MB。')}</p>
           </>
         ) : (
@@ -319,17 +377,36 @@ function RoleCreator({ enabled, close, done }: { enabled: boolean; close: () => 
                 onChange={(e) => describe(e.target.value)}
               />
             </label>
-            <button type="button" disabled={!enabled || !description.trim()} onClick={() => void select()}>
-              {pictures.ai ? ui('重新生成') : ui('生成形象')} {ui('· 约 ¥0.02')}
+            <button
+              type="button"
+              disabled={!enabled || !description.trim() || exhausted}
+              onClick={() => void select()}
+            >
+              {generateLabel}
             </button>
-            {!enabled && <p>{errors.role_offline}</p>}
-            <p>{ui('只发送外形描述。每次点击生图可能产生接口费用。')}</p>
+            {!enabled && <p>{ui(errors.role_offline)}</p>}
+            {exhausted ? (
+              <p role="status">
+                {ui('2 次免费生成已用完。购买积分包后，每张消耗 7 积分。')} {pricing}
+              </p>
+            ) : (
+              <p>
+                {paid
+                  ? ui('每生成一张新角色消耗 7 积分，保存角色不扣积分。')
+                  : ui('新用户可免费生成 2 张 AI 角色。购买积分包后，每张消耗 7 积分。')}
+              </p>
+            )}
           </>
         )}
         {url && <img src={url} alt={ui('待保存的角色预览')} className="rl-sample" />}
         {picture && <p>{ui('保存时在本机识别外观。可在角色库中修改描述。')}</p>}
         {waiting && <p role="status">{ui(waiting)}</p>}
-        {warning && <p role="alert">{ui(warning)}</p>}
+        {warning && (
+          <p role="alert">
+            {ui(warning)}{' '}
+            {(warning === 'insufficient_credits' || warning === 'role_free_limit') && pricing}
+          </p>
+        )}
         <div className="rl-actions">
           <button type="button" onClick={close}>
             {ui('取消')}

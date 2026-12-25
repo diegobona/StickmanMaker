@@ -18,7 +18,7 @@ const binding = {fetch: async request => {
   reads.push(id)
   return new Response(assets.get(id))
 }}
-assert.equal((await loadReferences([[...registry.keys()]],binding)).size,12)
+assert.equal((await loadReferences([[...registry.keys()]],binding)).size,registry.size)
 await assert.rejects(loadReferences([['../unknown']],binding), /video_reference/)
 reads.length=0
 const take={
