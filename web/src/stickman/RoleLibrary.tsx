@@ -25,9 +25,8 @@ const errors: Record<string, string> = {
   ...imageMessages,
   role_name: '请使用 1–12 个汉字或 1–16 个英文字母，避开预设角色和保留名称。',
   role_exists: '该名称已使用，请换一个名字或恢复已收起的角色。',
-  role_offline: 'AI 生图暂未启用，可改用上传图片。',
+  role_offline: '图片生成服务连接失败，请重试或上传图片。',
   role_file: '请使用有效的 PNG、JPG 或 WebP 图片。',
-  role_vision: '本地外观识别暂时不可用。可手填外观，参考图仍可使用。',
   role_draw: '生图失败，本次未扣除免费次数或积分。请检查描述后再试。',
   role_free_limit: '2 次免费生成已用完。购买积分包后，每张消耗 7 积分。',
   insufficient_credits: '积分不足。购买积分包后再生成，每张消耗 7 积分。',
@@ -38,7 +37,8 @@ const errors: Record<string, string> = {
 }
 function message(e: unknown) {
   const code = (e as Error).message
-  if (isImageCode(code)) return '生图失败，本次未扣除免费次数或积分。请检查描述后再试。'
+  if (code === 'image_access' || code === 'image_balance') return imageMessages[code]
+  if (isImageCode(code)) return errors.role_draw
   return errors[code] ?? '请求未完成，请检查连接后重试。'
 }
 function post(data: unknown, key = crypto.randomUUID() as string): RequestInit {
@@ -98,7 +98,7 @@ export function LibraryProvider({ scope, children }: { scope: string; children: 
       {children}
       {dialog && (
         <RoleCreator
-          enabled={!!data?.ai}
+          enabled={data?.ai ?? (issue ? false : undefined)}
           credits={data?.credits ?? 7}
           paid={data?.paid ?? true}
           freeRemaining={data?.freeRemaining ?? 0}
@@ -186,7 +186,7 @@ function RoleCreator({
   close,
   done,
 }: {
-  enabled: boolean
+  enabled: boolean | undefined
   credits: number
   paid: boolean
   freeRemaining: number
@@ -273,7 +273,7 @@ function RoleCreator({
   }
   async function save() {
     if (!picture || busy || problem || !name.trim()) return
-    wait('正在保存并在本机识别外观…')
+    wait('正在保存角色…')
     warn('')
     const form = new FormData()
     form.set('name', name.trim())
@@ -384,7 +384,7 @@ function RoleCreator({
             >
               {generateLabel}
             </button>
-            {!enabled && <p>{ui(errors.role_offline)}</p>}
+            {enabled === false && <p>{ui(errors.role_offline)}</p>}
             {exhausted ? (
               <p role="status">
                 {ui('2 次免费生成已用完。购买积分包后，每张消耗 7 积分。')} {pricing}
@@ -399,7 +399,7 @@ function RoleCreator({
           </>
         )}
         {url && <img src={url} alt={ui('待保存的角色预览')} className="rl-sample" />}
-        {picture && <p>{ui('保存时在本机识别外观。可在角色库中修改描述。')}</p>}
+        {picture && <p>{ui('保存后可在角色库中编辑角色的外观描述。')}</p>}
         {waiting && <p role="status">{ui(waiting)}</p>}
         {warning && (
           <p role="alert">
@@ -448,14 +448,11 @@ function PortraitDetails({ role }: { role: Personal }) {
       })
     return () => ctrl.abort()
   }, [role.id])
-  async function submit(analyze = false) {
+  async function submit() {
     warn('')
     wait(true)
     try {
-      const res = await request(
-        '/traits',
-        post({ id: role.id, description: analyze ? undefined : draft.trim() }),
-      )
+      const res = await request('/traits', post({ id: role.id, description: draft.trim() }))
       const data = (await res.json()) as PortraitNotes
       update(data)
       edit(data.description)
@@ -474,7 +471,7 @@ function PortraitDetails({ role }: { role: Personal }) {
           disabled={busy}
           aria-label={ui('外观描述')}
           value={draft}
-          placeholder={ui('可补充发型、服装、配饰或需要保留的特征')}
+          placeholder={ui('短卷发、圆框眼镜、红色外套')}
           onChange={(e) => edit(e.target.value)}
         />
       </label>
@@ -483,14 +480,9 @@ function PortraitDetails({ role }: { role: Personal }) {
           ? ui('处理中…')
           : notes
             ? (notes.source === 'vision' ? ui('已在本机识别，可修改') : ui('已保存手动描述')) + ui('。用于新分镜。')
-            : ui('尚未识别，首次生成分镜时会自动尝试。')}
+            : ui('可补充角色的发型、服装和其他外观特征。')}
       </p>
       {error && <p role="alert">{ui(error)}</p>}
-      {!notes && !draft && !busy && (
-        <button type="button" onClick={() => void submit(true)}>
-          {ui('在本机识别外观')}
-        </button>
-      )}
       {draft.trim() && draft.trim() !== notes?.description && (
         <button type="button" disabled={busy} onClick={() => void submit()}>
           {ui('保存外观')}

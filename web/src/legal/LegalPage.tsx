@@ -21,7 +21,7 @@ export function LegalPage({ kind }: { kind: LegalDocumentKind }) {
     <main className="legal-article">
       <span className="legal-badge">{brandName}</span>
       <h1>{doc.title}</h1>
-      <p className="legal-meta">{ui.operator} · {ui.effective}</p>
+      <p className="legal-meta">{ui.operator} · {kind === 'privacy' ? ui.privacyEffective : ui.effective}</p>
       <p>{doc.subtitle}</p>
       {doc.sections.map(([heading,text])=><section className="legal-section" key={heading}>
         <h2>{heading}</h2><p>{text}</p>

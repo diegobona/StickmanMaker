@@ -5,9 +5,9 @@ const returnKey = 'starter-checkout:return'
 const delays = [2000, 4000, 7000, 11000, 15000]
 
 // This tab-local marker only selects a recent order. Payment and access always come from the server.
-export function rememberCheckout(space: ActiveSpace, order: string) {
+export function rememberCheckout(space: ActiveSpace, order: string, target: Window = window) {
   try {
-    sessionStorage.setItem(returnKey, JSON.stringify({ view: viewKey(space), order, expires: Date.now() + 30 * 60_000 }))
+    target.sessionStorage.setItem(returnKey, JSON.stringify({ view: viewKey(space), order, expires: Date.now() + 30 * 60_000 }))
   } catch { /* Storage is optional. */ }
 }
 

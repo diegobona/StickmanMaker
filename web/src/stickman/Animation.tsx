@@ -3,9 +3,9 @@ import { Inspiration } from './Inspiration.tsx'
 import { watchFilms, type Film } from './films'
 import { drawExamples, type Example } from './examples.ts'
 import { useStudioLocale } from './studioLocale'
-import { defaultSeconds, pointsPerSecond, newScriptPoints } from './creditPack.ts'
+import { defaultSeconds, pointsPerSecond, newScriptPoints, welcomePoints, pack, packPrice } from './creditPack.ts'
 import { Icon, PaperPlane } from './StudioArt.tsx'
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState } from 'react'
 
 import {
   animationCast,
@@ -61,6 +61,7 @@ type Task = {
   elapsed: number
   duration: number
   movie: boolean
+  watermarked?: boolean
   points?: number
   draftCredit?: number
   recoverable?: boolean
@@ -124,8 +125,23 @@ type DurationChoice = 'auto' | 'custom' | number
 
 
 
+function TrialOffer() {
+  const { lang } = useStudioLocale()
+  return (
+    <div className="an-trial-offer" id="animation-trial-note">
+      <span className="an-trial-title"><Icon name="clock" />{lang === 'en' ? 'Free trial' : '免费试用'}</span>
+      <span className="an-trial-dot" aria-hidden="true">·</span>
+      <span className="an-trial-credits">{lang === 'en'
+        ? <><b>{welcomePoints} free credits</b> for new users</>
+        : <>新用户获赠 <b>{welcomePoints} 积分</b></>}</span>
+      <span className="an-trial-dot" aria-hidden="true">·</span>
+      <span className="an-trial-video">{lang === 'en' ? `One ${defaultSeconds}-second video` : `可制作 1 条 ${defaultSeconds} 秒视频`}</span>
+    </div>
+  )
+}
+
 function FilmLength({
-  target, estimate, detected, custom, choose, disabled, writing, jobs, action, draftPrice, unlock,
+  target, estimate, detected, custom, choose, disabled, writing, jobs, action, draftPrice, unlock, showTrialOffer,
 }: {
   target?: number
   estimate: number
@@ -136,6 +152,7 @@ function FilmLength({
   jobs: Task[]
   action?: ReactNode
   unlock?: () => void
+  showTrialOffer: boolean
   draftPrice: number
   writing: boolean
 }) {
@@ -147,7 +164,8 @@ function FilmLength({
   return (
     <fieldset className="an-length" disabled={disabled}>
       {unlock ? <div className="an-trial-length">
-        <strong><Icon name="clock" />{lang === 'en' ? `Free trial · ${target} sec` : `免费试用 · ${target} 秒`}</strong>
+        {showTrialOffer ? <TrialOffer /> :
+          <strong><Icon name="clock" />{lang === 'en' ? `Free trial · ${target} sec` : `免费试用 · ${target} 秒`}</strong>}
         <button type="button" onClick={unlock} aria-haspopup="dialog">{lang === 'en' ? 'Unlock longer videos' : '解锁更长视频'} ↗</button>
       </div> : action ? <>
 
@@ -208,18 +226,61 @@ function FilmLength({
 const filters = ['全部作品', '生成中', '已完成', '生成失败']
 const category = (j: Task) => !j.finished ? 1 : j.movie ? 2 : 3
 
-function Film({job, scope, preview}: {job: Task; scope: string; preview: boolean}) {
+// Checkout opens in a separate tab. The intent only picks a film. Access is
+// verified again on the server for both playback and the actual download.
+export function requestOriginal(scope: string, id: string) {
+  try {
+    localStorage.setItem('unlock-animation:' + scope, JSON.stringify({ id, expires: Date.now() + 15 * 60_000 }))
+  } catch { /* Manual downloads also work without storage. */ }
+}
+
+function takeOriginal(scope: string, jobs: Task[]) {
+  const key = 'unlock-animation:' + scope
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return
+    const { id, expires } = JSON.parse(raw)
+    if (!Number.isFinite(expires) || expires <= Date.now()) {
+      localStorage.removeItem(key)
+      return
+    }
+    const film = jobs.find(j => j.id === id && j.finished && j.movie && j.watermarked === false)
+    if (film) {
+      localStorage.removeItem(key)
+      return film.id
+    }
+  } catch { /* Ignore unavailable storage or invalid checkout state. */ }
+}
+
+function Film({job, scope, preview, unlock, auto, setAutoDownload}: {
+  job: Task; scope: string; preview: boolean; unlock: (id: string) => void; auto: boolean; setAutoDownload: (id: string) => void
+}) {
   const { ui, lang } = useStudioLocale()
-  const [version, select] = useState(preview ? 'cover' : 'original')
+  const [selected, select] = useState<{ version: string; save?: boolean }>({version: preview ? 'cover' : 'original'})
+  const version = auto ? 'original' : selected.version
+  const save = useRef<HTMLAnchorElement>(null)
+  useEffect(() => {
+    if (auto) {
+      select({version: 'original', save: true})
+      setAutoDownload('')
+    } else if (job.watermarked && (selected.save || selected.version === 'checked')) {
+      select({version: 'original'})
+    }
+  }, [auto, setAutoDownload, job.watermarked, selected])
   const [retry, reload] = useState(0)
   const [source, setSource] = useState<{path: string; url: string}>()
-  const path = '/api/stickman/animation/' + job.id + '/' + version
   const cover = version === 'cover'
+  const clean = job.watermarked === false && !cover
+  const download = clean && (auto || selected.save)
+  const path = '/api/stickman/animation/' + job.id + '/' + version + (download ? '?download=1' : clean ? '?clean=1' : '')
   useEffect(() => {
     const controller = new AbortController()
     let url = ''
-    fetch(path, {headers: {'X-Account-Scope': scope}, signal: controller.signal})
-      .then(r => { if (!r.ok) throw Error(); return r.blob() })
+    fetch(path, {headers: {'X-Account-Scope': scope}, signal: controller.signal, cache: 'no-store'})
+      .then(r => {
+        if (!r.ok || (clean && r.headers.get('X-Video-Watermarked') === '1')) throw Error()
+        return r.blob()
+      })
       .then(blob => {
         if (!controller.signal.aborted) {
           url = URL.createObjectURL(blob)
@@ -227,28 +288,50 @@ function Film({job, scope, preview}: {job: Task; scope: string; preview: boolean
         }
       }).catch(() => { if (!controller.signal.aborted) setSource({path, url: ''}) })
     return () => { controller.abort(); if (url) URL.revokeObjectURL(url) }
-  }, [scope, path, retry])
+  }, [scope, path, clean, retry])
   const url = source?.path === path ? source.url : undefined
+  useEffect(() => {
+    if (download && url) save.current?.click()
+  }, [download, url])
+  const checked = job.inspected && !job.watermarked
   return <>
-    {cover ? <button type="button" className="an-cover" onClick={() => select('original')} aria-label={ui('播放视频') + ' ' + displayTitle(job.title, lang)}>
+    {cover ? <button type="button" className="an-cover" onClick={() => select({version:'original'})} aria-label={ui('播放视频') + ' ' + displayTitle(job.title, lang)}>
       {url && <img alt="" src={url} />}
       <span>▶</span>
     </button> : url ? <>
       <video controls playsInline src={url} />
-      <a download={'animation-' + version + '.mp4'} href={url}>{ui('下载视频')}</a>
+      {job.watermarked ? <div className="an-downloads">
+        <button type="button" className="an-unlock" aria-haspopup="dialog" onClick={() => unlock(job.id)}>
+          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <rect x="4" y="10" width="16" height="12" rx="3" /><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2" />
+          </svg>
+          {lang === 'en' ? 'Download without watermark' : '下载无水印视频'}
+        </button>
+        <a download="animation-watermarked.mp4" href={url}>{lang === 'en' ? 'Download with watermark' : '下载带水印视频'}</a>
+        <small>{lang === 'en'
+          ? `Buy a ${packPrice} credit pack to unlock this video without a watermark and get ${pack.units.toLocaleString(lang)} credits.`
+          : `购买 ${packPrice} 积分包即可解锁这条视频的无水印版，并获得 ${pack.units.toLocaleString(lang)} 积分。`}</small>
+      </div> : clean && !download
+        ? <button type="button" className="an-unlock" onClick={() => select({version, save:true})}>{ui('下载视频')}</button>
+        : <a ref={save} download={'animation-' + version + '.mp4'} href={url}>{ui('下载视频')}</a>}
     </> : url === '' ? <button type="button" onClick={() => reload(n=>n+1)}>{ui('重新加载视频')}</button> : <p>{ui('视频加载中…')}</p>}
-    {((preview && !cover) || job.inspected || version === 'checked') && <div className="st-tools">
-      {!cover && version !== 'original' && <button type="button" onClick={() => select('original')}>{ui('查看最新版')}</button>}
-      {job.inspected && version !== 'checked' && <button type="button" onClick={() => select('checked')}>{ui('查看自检版')}</button>}
-      {!cover && preview && <button type="button" onClick={() => select('cover')}>{ui('收起')}</button>}
+    {((preview && !cover) || checked || version === 'checked') && <div className="st-tools">
+      {version === 'checked' && <button type="button" onClick={() => select({version:'original'})}>{ui('查看最新版')}</button>}
+      {checked && version !== 'checked' && <button type="button" onClick={() => select({version:'checked'})}>{ui('查看自检版')}</button>}
+      {!cover && preview && <button type="button" onClick={() => select({version:'cover'})}>{ui('收起')}</button>}
     </div>}
   </>
 }
 
-export function Animation({ scope, active, works, setRunning, balance, setBalance, buy, login, prepareLogin }: {
+export type AnimationHandle = { goHome: () => void }
+
+export function Animation({ ref, scope, active, works, setRunning, balance, setBalance, buy, unlock, dismissUnlock, login, prepareLogin }: {
+  ref?: Ref<AnimationHandle>
   prepareLogin?: () => void
   login?: () => void
   buy: () => void
+  unlock: (id: string) => void
+  dismissUnlock: () => void
   works: boolean
   setRunning: (count: number) => void
   scope: string
@@ -320,6 +403,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const [issue, warn] = useState('')
   const storageKey = 'current-animation:' + scope
   const [current, setCurrent] = useState('')
+  const [autoDownload, setAutoDownload] = useState('')
   useEffect(() => {
     if (!scope) return
     try { setCurrent(sessionStorage.getItem(storageKey) || '') } catch { /* Storage may be disabled. */ }
@@ -327,7 +411,9 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const [filter, setFilter] = useState(0)
   const [loaded, setLoaded] = useState(false)
   const [offline, setOffline] = useState(false)
+  const pending = useRef<'foreground' | 'background' | null>(null)
   function track(id: string) {
+    if (id && pending.current === 'background') return
     setCurrent(id)
     try {
       if (id) sessionStorage.setItem(storageKey, id)
@@ -340,14 +426,24 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     window.addEventListener('focus', refreshBalance)
     return () => window.removeEventListener('focus', refreshBalance)
   }, [])
-  const pending = useRef(false)
   const attempts = useRef(new Map<string, string>())
   const reviewed = useRef('')
   const draftId = useRef<string | undefined>(undefined)
+  const hasLocalDraft = !!draftId.current || !!script
   const revisionIds = useRef<string[]>([])
   const [latestDraftId, setLatestDraftId] = useState<string>()
-  const [draftPrice, setDraftPrice] = useState(newScriptPoints)
+  const [standardDraftPrice, setDraftPrice] = useState(newScriptPoints)
   const [trial, setTrial] = useState(false)
+  const [freeRegenerationsRemaining, setFreeRegenerationsRemaining] = useState<number>()
+  // A trial account's second and third scripts share the same allowance across prompts and reloads.
+  const trialRegeneration = trial && freeRegenerationsRemaining !== undefined
+  const exhausted = trialRegeneration && freeRegenerationsRemaining === 0
+  const draftPrice = trialRegeneration ? 0 : standardDraftPrice
+  const regenerationNote = exhausted
+    ? (lang === 'en' ? 'No free regenerations left. Buy credits to regenerate.' : '免费重新生成次数已用完。购买积分后可继续。')
+    : trialRegeneration
+      ? (lang === 'en' ? `${freeRegenerationsRemaining} free regeneration${freeRegenerationsRemaining === 1 ? '' : 's'} remaining` : `还可免费重新生成 ${freeRegenerationsRemaining} 次`)
+      : (lang === 'en' ? `${draftPrice} credits per regeneration` : `每次重新生成消耗 ${draftPrice} 积分`)
   const [undo, setUndo] = useState<{ script: string; map: StoryRoles; revision?: string; timing?: { choice?: DurationChoice; custom: string } }>()
   const [notice, setNotice] = useState('')
   const [choice, setChoice] = useState<DurationChoice>()
@@ -356,6 +452,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const writing = topic && !confirm
   // Keep the same duration and idempotency key if a poll already shows the draft hold.
   const pendingGeneration = useRef<{ idea: string; seconds: number; draft?: Draft } | undefined>(undefined)
+  const generatingDraft = busy === '正在编剧…' || (busy === '正在精简剧本…' && !!pendingGeneration.current?.draft)
   const retryTrial = trial && writing && pendingGeneration.current?.idea === idea ? pendingGeneration.current : undefined
   const retrySeconds = retryTrial?.seconds ?? 0
   const budget = (balance ?? 0) - (writing ? draftPrice : 0)
@@ -364,7 +461,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const replacementSeconds = trial
     ? retryReplacement?.seconds ?? Math.min(defaultSeconds, affordableSeconds((balance ?? 0) - draftPrice))
     : 0
-  const replacementShort = !retryReplacement && balance !== undefined && (balance < draftPrice || (trial && !replacementSeconds))
+  const replacementShort = !retryReplacement && balance !== undefined && (exhausted || balance < draftPrice || (trial && !replacementSeconds))
   const selected = trialSeconds || (choice ?? requested ?? (topic ? defaultSeconds : 'auto'))
   const target = selected === 'custom' ? Number(customSeconds) : selected === 'auto' ? undefined : selected
   const estimate = writing ? 0 : animationSeconds(script, lib.active)
@@ -373,13 +470,16 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const filmPrice = points(seconds)
   // A lost response may have reserved the last points. Allow the same key to retrieve it.
   const canRetry = (endpoint: string) => Array.from(attempts.current.keys()).some(key => key.startsWith(endpoint))
-  const draftShort = balance !== undefined && (balance < draftPrice || (trial && !trialSeconds)) && !canRetry('draft')
+  const draftShort = (exhausted && !retryTrial) ||
+    (balance !== undefined && (balance < draftPrice || (trial && !trialSeconds)) && !canRetry('draft'))
+  const showTrialNote = writing && (!scope || trial) && !generatingDraft && !retryTrial?.draft && !draftShort
+  const showTrialOffer = showTrialNote && !trialRegeneration && (!scope || trialSeconds === defaultSeconds)
   const filmShort = balance !== undefined && balance < filmPrice && !canRetry('film')
   const affordable = filmShort ? affordableSeconds(balance) : 0
   const buyButton = <button type="button" className="sm-instant" aria-haspopup="dialog" onClick={buy}>{ui('购买积分')}</button>
   const lengthPicker = (action?: ReactNode) => (
     <FilmLength action={action} jobs={jobs} target={target} estimate={estimate} unlock={trialSeconds ? buy : undefined} detected={!trialSeconds && requested !== undefined}
-      disabled={!!busy} writing={writing} draftPrice={draftPrice}
+      disabled={!!busy} writing={writing} draftPrice={draftPrice} showTrialOffer={showTrialOffer}
       custom={selected === 'custom' ? customSeconds : typeof selected === 'number' && !presets.includes(selected) ? String(selected) : undefined}
       choose={(v, input) => {
         if (v === 'custom') setCustomSeconds(input ?? String(target || estimate || ''))
@@ -392,6 +492,17 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const enabled = ready && lib.ready && !busy
   const api = '/api/stickman/animation/'
   const headers = { 'X-Account-Scope': scope }
+  const checkDownload = useEffectEvent((rows: Task[]) => {
+    // A purchase in any tab unlocks the entire account's trial films.
+    if (rows.some(j => j.watermarked === false)) dismissUnlock()
+    if (document.hidden || (!active && !works)) return
+    if (!works && !current && (busy || idea || confirm)) return
+    const id = takeOriginal(scope, works || !current ? rows : rows.filter(j => j.id === current))
+    if (!id) return
+    if (works) setFilter(0)
+    else setCurrent(id)
+    setAutoDownload(scope + '/' + id)
+  })
   useEffect(() => {
     if (!scope) return
     const abort = new AbortController()
@@ -409,6 +520,11 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
           available(data.enabled === true)
           setBalance(data.balance)
           setTrial(data.trial === true)
+          // Jobs includes temporary holds. The draft response and the refresh in act()
+          // tell us whether this attempt actually used the last free regeneration.
+          if (!data.trial || !pending.current || !pendingGeneration.current) {
+            setFreeRegenerationsRemaining(data.trial ? data.freeRegenerationsRemaining : undefined)
+          }
           setDraftPrice(data.draftPrice ?? newScriptPoints)
           setLatestDraftId(data.latestDraftId)
           const rows: Task[] = data.jobs
@@ -418,6 +534,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
           setRunning(rows.filter(j => !j.finished).length)
           const tracked = rows.find(j => j.id === current)
           if (current && !tracked) setCurrent('')
+          checkDownload(rows)
           if (current && (!tracked || tracked.finished)) {
             try {
               if (sessionStorage.getItem(storageKey) === current) sessionStorage.removeItem(storageKey)
@@ -440,7 +557,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   }, [active, works, scope, refresh, setBalance, setRunning, current, storageKey])
   async function act(label: string, action: () => Promise<void>) {
     if (pending.current) return
-    pending.current = true
+    pending.current = 'foreground'
     wait(label)
     warn('')
     try {
@@ -452,7 +569,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
           : '请求没有完成，已保留输入。请先查看本页任务状态，避免重复提交。',
       )
     } finally {
-      pending.current = false
+      pending.current = null
       wait('')
       reload((n) => n + 1)
     }
@@ -463,9 +580,10 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     const ref = endpoint + Array.from(new Uint8Array(hash)).join('.')
     const key = attempts.current.get(ref) ?? crypto.randomUUID()
     attempts.current.set(ref, key)
+    const trialDraft = trial && endpoint === 'draft' && !('revision' in body)
     const submit = () => fetch(api + endpoint, {
       method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': key },
+      headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': key, ...(trialDraft ? { 'X-Trial-Draft': '1' } : {}) },
       body: payload,
     })
     let r = await submit()
@@ -486,6 +604,17 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       draftId.current = undefined
       throw Error('请先查看我的作品，确认剧本状态后刷新重试。')
     }
+    if (endpoint === 'draft' && r.status === 409) {
+      const info = await r.json().catch(() => null)
+      if (info?.error === 'trial_regeneration_limit' || info?.error === 'trial_changed') {
+        attempts.current.delete(ref)
+        if (info.error === 'trial_regeneration_limit') setFreeRegenerationsRemaining(0)
+        warn(lang === 'en'
+          ? 'Your trial status changed. No credits were charged. Check the remaining regenerations and cost before continuing.'
+          : '试用状态已变化，本次未扣积分。请核对最新的次数和费用后再继续。')
+        return
+      }
+    }
     if (endpoint === 'draft' && r.status === 422) {
       attempts.current.delete(ref)
       if (!pendingGeneration.current?.draft) {
@@ -497,8 +626,27 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     if (!r.ok) throw Error()
     const value = await r.json()
     attempts.current.delete(ref)
+    if (trialDraft && typeof value.freeRegenerationsRemaining === 'number') {
+      setFreeRegenerationsRemaining(value.freeRegenerationsRemaining)
+    }
     return value
   }
+  function backToPrompt() {
+    pick(undefined)
+    reviewed.current = script
+    setFailure(undefined)
+    show(false)
+  }
+  // Only an explicit Home action leaves the editor. Reusing a film also sets #home.
+  useImperativeHandle(ref, () => ({
+    goHome() {
+      // Let an outstanding request finish without reopening its editor or progress page.
+      if (pending.current) pending.current = 'background'
+      if (confirm) backToPrompt()
+      if (current) track('')
+      warn('')
+    },
+  }))
   function reset() {
     pendingGeneration.current = undefined
     originalIdea.current = ''
@@ -545,7 +693,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     write(draft.script)
     cast(roles)
     background(draft.background)
-    show(true)
+    show(pending.current !== 'background')
   }
   function revise(revision: 'shorten' | 'expand', budgetGoal?: number) {
     const goal = budgetGoal ?? goals[revision]
@@ -773,9 +921,11 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     if (ratios.includes(story.ratio)) aspect(story.ratio)
     if (animationStyles.includes(story.style)) choose(story.style)
     reviewed.current = story.script
-    show(true)
     track('')
-    window.location.hash = 'home'
+    if (pending.current !== 'background') {
+      show(true)
+      window.location.hash = 'home'
+    }
   }
 
   const visible = works ? jobs.filter(j => !filter || category(j) === filter) :
@@ -832,13 +982,18 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 </button>
               ))}
             </div> : null}
+            {showTrialNote && trialRegeneration && <p className="an-trial-note" id="animation-trial-note">{regenerationNote}</p>}
+            {topic && <label className="an-prompt-label" htmlFor="animation-input">
+              <Icon name="pencil" />{lang === 'en' ? 'Enter a topic or story idea' : '输入一个主题或故事创意'}
+            </label>}
             <div className="an-prompt">
             <textarea
               id="animation-input"
               onFocus={prepareLogin}
               ref={ideaInput}
               placeholder={topic ? ui('比如，一个小火柴人捡到了迷路的星星，想送它回家…') : undefined}
-              aria-label={topic ? ui('创作主题') : ui('原稿')}
+              aria-label={topic ? undefined : ui('原稿')}
+              aria-describedby={showTrialOffer || (showTrialNote && trialRegeneration) ? 'animation-trial-note' : undefined}
               rows={topic ? 5 : 10}
               maxLength={topic ? ideaLimit : undefined}
               disabled={!!busy}
@@ -864,11 +1019,11 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                   <Icon name="refresh" />
                 </button>
               </div>
-              {!retryTrial?.draft && (!!draftId.current || latestDraftId) && <button type="button" className="an-restore"
+              {!retryTrial?.draft && (hasLocalDraft || latestDraftId) && <button type="button" className="an-restore"
                 disabled={!!busy || !lib.ready}
-                onClick={() => draftId.current ? show(true) : void act('正在载入…', restoreDraft)}>
+                onClick={() => hasLocalDraft ? show(true) : void act('正在载入…', restoreDraft)}>
                 <Icon name="history" />
-                {draftId.current ? ui('返回已生成的剧本') : ui('恢复上次剧本（免费）')}
+                {hasLocalDraft ? ui('返回已生成的剧本') : ui('恢复上次剧本（免费）')}
               </button>}
               <dialog className="sm-pack" ref={replaceDialog} aria-labelledby="example-title">
                 <h2 id="example-title">{lang === 'en' ? 'Replace your current idea?' : '替换当前文案？'}</h2>
@@ -882,9 +1037,10 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 </div>
               </dialog>
             </div>}
+            {showTrialOffer && !trialSeconds && <TrialOffer />}
             {topic && failure && <p role="alert">{failureMessage(failure,lang) || ui('编剧未完成，已保留输入，请重试。')}</p>}
             {topic && !busy && draftShort && <div className="an-rewrite"><div role="alert">
-              {trial ? (lang === 'en' ? 'Not enough trial credits for a new script and video.' : '试用积分不足以制作新剧本和动画。')
+              {exhausted ? regenerationNote : trial ? (lang === 'en' ? 'Not enough trial credits for a new script and video.' : '试用积分不足以制作新剧本和动画。')
                 : <>{ui('生成新剧本需要')} {draftPrice} {ui('积分，当前积分不足。')}</>}
             </div></div>}
             {lengthPicker(<button className="an-go"
@@ -933,18 +1089,27 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 setFailure(undefined)
               }}
             />
-            <div className="an-script-actions">
-              {topic && <button type="button" className="an-regenerate"
-                aria-haspopup={retryReplacement?.draft ? undefined : 'dialog'} disabled={!enabled || balance === undefined || invalid}
-                onClick={() => {
-                  if (retryReplacement?.draft) return next()
-                  setReplacementIdea(retryReplacement?.idea ?? (originalIdea.current || bg))
-                  regenerateDialog.current?.showModal()
-                }}>
-                <Icon name="refresh" />
-                {busy === '正在编剧…' ? ui(busy) : retryReplacement?.draft ? ui('继续精简（免费）') :
-                  lang === 'en' ? 'Regenerate script' : '重新生成剧本'}
-              </button>}
+            {generatingDraft ? (
+              <div className="an-script-actions" role="status">
+                <span className="an-draft-progress"><Icon name="refresh" />{ui(busy)}</span>
+              </div>
+            ) : <div className="an-script-actions">
+              {topic && <div className="an-regeneration">
+                <button type="button" className="an-regenerate"
+                  aria-describedby={retryReplacement?.draft ? undefined : 'regeneration-note'}
+                  aria-haspopup={retryReplacement?.draft ? undefined : 'dialog'} disabled={!enabled || balance === undefined || invalid}
+                  onClick={() => {
+                    if (retryReplacement?.draft) return next()
+                    if (exhausted && !retryReplacement) return buy()
+                    setReplacementIdea(retryReplacement?.idea ?? (originalIdea.current || bg))
+                    regenerateDialog.current?.showModal()
+                  }}>
+                  <Icon name="refresh" />
+                  {retryReplacement?.draft ? ui('继续精简（免费）') :
+                    lang === 'en' ? 'Regenerate script' : '重新生成剧本'}
+                </button>
+                {!retryReplacement?.draft && <small id="regeneration-note" aria-live="polite">{regenerationNote}</small>}
+              </div>}
               {!filmShort && goals.shorten && (
                 <button type="button" disabled={!enabled} onClick={() => revise('shorten')}>{ui('精简')}</button>
               )}
@@ -966,8 +1131,8 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                   setNotice('已恢复改写前的剧本和角色。')
                 }}>{ui('撤销改写')}</button>
               )}
-            </div>
-            {(notice || busy.includes('剧本')) && <p role="status">{ui(notice || busy)}</p>}
+            </div>}
+            {!generatingDraft && (notice || busy.includes('剧本')) && <p role="status">{ui(notice || busy)}</p>}
             {failure && <p role="alert">{failureMessage(failure,lang)} {ui('未能改写，已保留当前剧本。')}</p>}
             </div>
             <dialog ref={regenerateDialog} className="an-regenerate-dialog" aria-labelledby="regenerate-title">
@@ -982,10 +1147,8 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 <textarea rows={5} maxLength={ideaLimit} value={replacementIdea}
                   onChange={e => setReplacementIdea(e.target.value)} />
               </label>
-              {trial && !!replacementSeconds && <p>{lang === 'en'
-                ? `After the ${draftPrice}-credit script, your trial covers ${replacementSeconds} seconds of animation.`
-                : `生成新剧本消耗 ${draftPrice} 积分，剩余试用积分可制作 ${replacementSeconds} 秒动画。`}</p>}
-              {replacementShort && <p role="alert">{lang === 'en'
+              {!replacementShort && <p>{regenerationNote}</p>}
+              {replacementShort && <p role="alert">{exhausted ? regenerationNote : lang === 'en'
                 ? 'Not enough credits to regenerate. Your current script is safe.'
                 : '积分不足，无法重新生成。当前剧本已保留。'}</p>}
               <div>
@@ -996,7 +1159,8 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                     if (replacementShort) buy()
                     else next()
                   }}>
-                  {replacementShort ? ui('购买积分') : lang === 'en' ? `Regenerate · ${draftPrice} credits` : `重新生成 · ${draftPrice} 积分`}
+                  {replacementShort ? ui('购买积分') : trialRegeneration ? (lang === 'en' ? 'Regenerate for free' : '免费重新生成')
+                    : lang === 'en' ? `Regenerate · ${draftPrice} credits` : `重新生成 · ${draftPrice} 积分`}
                 </button>
               </div>
             </dialog>
@@ -1070,15 +1234,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             </div>
             {unknownMention(script, lib.active) && <p role="alert">{ui('请检查未绑定的 @ 角色。')}</p>}
             <div className="st-tools">
-              <button
-                type="button"
-                onClick={() => {
-                  pick(undefined)
-                  reviewed.current = script
-                  setFailure(undefined)
-                  show(false)
-                }}
-              >
+              <button type="button" onClick={backToPrompt}>
                 <Icon name="back" />{ui('上一步')}
               </button>
               {!!seconds && !!estimate && !tooLong && <div className="an-cost">
@@ -1093,13 +1249,17 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 <Icon name="make" />{ui('生成动画')}<span className="an-accessible">{!!seconds && !!estimate && !tooLong && ' · ' + filmPrice + ' ' + ui('积分')}</span>
               </button>
             </div>
-            <small>{ui('动画提交后预留积分，未生成可用视频将退回动画积分。')}</small>
+            <small>{trial
+              ? (lang === 'en'
+                ? 'We reserve animation credits when you submit and return them if no usable video is delivered. Only the first successful trial script costs credits.'
+                : '提交时预留动画积分。若未交付可用视频，系统会自动退回这些积分。试用期间仅首次成功生成剧本收取积分。')
+              : ui('提交时预留动画积分。若未交付可用视频，系统会自动退回这些积分。已交付的剧本单独计费。')}</small>
           </fieldset>
         )}
         </div>
-        {!ready && balance !== undefined && <p>{ui('制作服务暂不可用，请稍后再试。')}</p>}
+        {loaded && !offline && !ready && balance !== undefined && <p>{ui('制作服务暂不可用，请稍后再试。')}</p>}
       </div>
-      {busy && (writing || !busy.includes('剧本')) && <p role="status">{ui(busy)}</p>}
+      {busy && (writing || (!generatingDraft && !busy.includes('剧本'))) && <p role="status">{ui(busy)}</p>}
       {issue && <p role="alert">{ui(issue)}</p>}
       {offline && <p role="status">{ui('暂时无法更新任务，正在重试。')}</p>}
       {!works && !current && writing && !busy && <Inspiration lang={lang} apply={offerExample} />}
@@ -1115,7 +1275,8 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
         <div className="an-results">
         {visible.map((j) => (
           <article className="an-quote" key={j.id}>
-            {j.movie && <Film key={String(works) + j.version} job={j} scope={scope} preview={works} />}
+            {j.movie && <Film key={scope + String(works) + j.version} job={j} scope={scope} preview={works} unlock={unlock}
+              auto={j.watermarked === false && autoDownload === scope + '/' + j.id} setAutoDownload={setAutoDownload} />}
             <h2>{displayTitle(j.title, lang)}</h2>
             {works && j.created && <small>{new Date(j.created * 1000).toLocaleString(lang)}</small>}
             <Progress job={j} estimate={predicted(j.duration, jobs)} />

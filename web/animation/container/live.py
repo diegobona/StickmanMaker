@@ -21,13 +21,14 @@ import sdk_film
 import studio_run
 from ledger import read, reconcile
 from runner import save
+from watermark import render_watermark
 
 os.umask(0o077)
 local.WRITER_KEY = os.environ.pop("DEEPSEEK_API_KEY", "").encode()
 local.KEY = os.environ.pop("STUDIO_KEY").encode()
 if not local.KEY:
     raise SystemExit("Missing provider configuration")
-os.environ["PATH"] = str(local.HOME / "c09/venv/bin") + ":" + os.environ["PATH"]
+os.environ["PATH"] = f"{local.HOME}/c09/venv/bin:{local.HOME}/bin:" + os.environ["PATH"]
 sdk_film.check_install()
 if not pycld2.detect("The quick brown fox jumps over the lazy dog.", isPlainText=True)[0]:
     raise SystemExit("Language detector unavailable")
@@ -87,7 +88,7 @@ def restore_workspace(folder):
         os.chown(path, 65534, 65534, follow_symlinks=False)
 
 
-def run(account, route, token, job):
+def run(account, route, token, job, watermark):
     global state
     try:
         root = owner_path(account)
@@ -120,6 +121,10 @@ def run(account, route, token, job):
         report = {"phase": "complete", "row": row}
         if row["movie"]:
             report["movie"] = artifact("original", folder/"movie.mp4")
+            if watermark:
+                marked = folder/"watermarked.mp4"
+                render_watermark(folder/"movie.mp4", marked)
+                report["watermarked"] = artifact("watermarked", marked)
             if row.get("previous"):
                 report["previous"] = artifact("previous", folder/"previous.mp4")
             if row.get("inspected"):
@@ -238,7 +243,10 @@ class Transport(BaseHTTPRequestHandler):
                 if incoming.stat().st_size != args["bytes"]:
                     return self.send({}, 400)
                 state = {"phase": "running"}
-                threading.Thread(target=run, args=(account, route, token, job), daemon=True).start()
+                # Only the private launch envelope sets delivery policy. The
+                # user-controlled input is never consulted for this flag.
+                launch = (account, route, token, job, args.get("watermark") is True)
+                threading.Thread(target=run, args=launch, daemon=True).start()
             else:
                 return self.send({}, 404)
             self.send(dict(state, boot=boot))

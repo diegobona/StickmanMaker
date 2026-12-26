@@ -27,7 +27,7 @@ export const films: Film[] = [
       en:'Tell the story of Facebook’s rise from a Harvard dorm to a global empire, using dramatic scenes and dialogue about friendship and betrayal.'} },
   { id:'btc', slug:'bitcoin-explained',
     cover:{ width:720, height:1280 }, linkLabel:{ en:'Stick figure explainer', zh:'火柴人解说' },
-    summary:{en:'How does a Bitcoin transfer differ from a bank transfer? A 30-second animation uses a shared ledger to illustrate the difference.',zh:'比特币转账和银行转账有什么区别？用一本大家共同维护的账本，在 30 秒里解释两者的运作方式。'}, seconds:30, ratio:'9:16', zh:'比特币是什么', en:'Bitcoin Explained',
+    summary:{en:'Alice can copy a photo of her coffee. Can she spend the same bitcoin twice? Follow her payment from Bob’s café to Bitcoin’s shared ledger.',zh:'爱丽丝用手机买了杯咖啡，随手拍了张照。照片能复制，刚花掉的比特币也能再花一次吗？从鲍勃的咖啡店到比特币的共享账本，跟着这笔付款找答案。'}, seconds:90, ratio:'9:16', uploadDate:'2026-12-26', zh:'比特币是什么', en:'Bitcoin Explained',
     genre:{zh:'金融科普', en:'Finance'},
     prompt:{zh:'用银行转账和公共账本的生动比喻，向零基础观众解释比特币的工作原理和稀缺性。',
       en:'Explain Bitcoin to beginners using bank transfers and a shared ledger. Show how it works and why its supply is limited.'} },

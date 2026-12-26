@@ -5,6 +5,7 @@ import { commerce } from '../../src/commerce/worker.ts'
 import { catalog } from '../../src/commerce/billing.ts'
 import { now } from '../../src/commerce/db.ts'
 import { creditUsageSummary } from '../../src/commerce/tasks.ts'
+import { handleAdjustCredits } from '../../src/commerce/directory.ts'
 import { pack, packCatalog } from '../../src/stickman/creditPack.ts'
 import { stickmanHttp } from '../../src/stickman/service.ts'
 import { animationCommerce, usesCommerce } from '../../src/stickman/animationCredits.ts'
@@ -174,17 +175,41 @@ test('trial covers one 30s film and script, including retries, without changing 
     sqlite.prepare(`INSERT INTO starter_credit_batches(id,account_id,units,starts) VALUES(?,?,?,unixepoch())`).run(id,context.accountId,units)
     const view=async()=> (await animationCommerce(db,context,'jobs','-','',async()=>Response.json({outcomes:{}}))).json()
     assert.deepEqual(await view(),{trial:true,balance:units})
-    const post=(path:string,input:object,key=crypto.randomUUID())=>animationCommerce(db,context,path,key,JSON.stringify(input),async()=>Response.json({}))
+    const post=(path:string,input:object,key=crypto.randomUUID(),status=200)=>animationCommerce(db,context,path,key,JSON.stringify(input),async()=>Response.json({},{status}))
     assert.equal((await post('draft',{targetSeconds:31})).status,400)
     assert.equal((await post('film',{seconds:31})).status,400)
     const seconds=(units-30)/10
     const key=crypto.randomUUID()
+    await post('draft',{targetSeconds:seconds},key,202)
+    await assert.rejects(post('draft',{targetSeconds:10}),{code:'trial_changed'})
     await post('draft',{targetSeconds:seconds},key)
     await post('draft',{targetSeconds:seconds},key)
-    await assert.rejects(post('draft',{targetSeconds:seconds}),{code:'insufficient_credits'})
+    assert.equal((await view()).freeRegenerationsRemaining,2)
+    const first=crypto.randomUUID()
+    const request={targetSeconds:seconds,idea:'Another idea'}
+    await post('draft',request,first,202)
+    await post('draft',request,first,202)
+    assert.equal((await view()).freeRegenerationsRemaining,1)
+    await post('draft',request,crypto.randomUUID(),422)
+    assert.equal((await view()).freeRegenerationsRemaining,1)
+    const last=crypto.randomUUID()
+    await post('draft',request,last,202)
+    await assert.rejects(post('draft',request),{code:'trial_regeneration_limit'})
+    for(const token of [first,last,last]){
+      const result=await (await post('draft',request,token)).json()
+      assert.equal(result.draftPoints,0)
+    }
+    await post('draft',{targetSeconds:seconds,revision:'expand'})
+    await post('draft',{targetSeconds:seconds,revision:'shorten'})
+    await assert.rejects(post('draft',{targetSeconds:10,idea:'Changed again'}),{code:'trial_regeneration_limit'})
+    assert.equal((await view()).freeRegenerationsRemaining,0)
     assert.equal((await view()).balance,units-30)
     await post('film',{seconds,draftId:key})
     assert.equal((await view()).balance,0)
     await assert.rejects(post('draft',{targetSeconds:10}),{code:'insufficient_credits'})
+    await handleAdjustCredits(db,'live',{actor:'test'},{accountId:context.accountId,delta:90,
+      reason:'Trial correction',requestId:'correction-test-'+units,confirm:'ADJUST_CREDITS'})
+    assert.equal((await view()).trial,true)
+    assert.equal((await view()).balance,90)
   }
 })

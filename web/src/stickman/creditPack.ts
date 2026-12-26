@@ -4,6 +4,7 @@ export const pack = {
 } as const
 export const pointsPerSecond = 10
 export const newScriptPoints = 30
+export const trialRegenerations = 2
 export const welcomePoints = 330
 export const defaultSeconds = 30
 export const packMinutes = Math.floor(pack.units / (newScriptPoints + defaultSeconds * pointsPerSecond)) * defaultSeconds / 60

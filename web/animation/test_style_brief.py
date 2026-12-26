@@ -32,7 +32,9 @@ class StyleBrief(unittest.TestCase):
                     (root/"script.json").write_text(json.dumps(story), encoding="utf8")
                     prompt, images = website_brief(root, story)
                     for part in ("Film language: en.", story["script"], style, "9:16", "成片时长 30 秒",
-                                 "自主决定", "发型、服装、配饰", marker):
+                                 "自主决定", "发型、服装、配饰", marker,
+                                 "实际背景", "柜台立面", "半身镜头", "支撑脚相对地面不滑动",
+                                 "跳跃", "臀部落在座面", "接稳再松手", "避开字幕把人物抬离地面"):
                         self.assertIn(part, prompt)
                     for other in set(styles.values()) - {marker}:
                         self.assertNotIn(other, prompt)

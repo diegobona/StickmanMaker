@@ -4,6 +4,7 @@ import { intervalLabel, locale, locales, messages } from '../commerce/messages.t
 import { AccountSlot, hasFiles, hasKeys } from '../commerce/account-slot.tsx'
 import { announceChange, monitorSpace, onOtherTabChange, viewKey } from '../commerce/account-events.ts'
 import { forgetCheckout, rememberCheckout, watchCheckout } from '../commerce/checkout-return.ts'
+import { createCheckout, randomKey } from '../commerce/checkout-client.ts'
 import { disableGoogleAutoSelect, GoogleOneTap } from '../commerce/google-one-tap.tsx'
 import { destination } from '../commerce/return.ts'
 import { resolveRequestedSku } from '../commerce/offer-selection.ts'
@@ -53,10 +54,6 @@ function isBlockingSubscription(order: OrderSummary): boolean {
   if (order.kind !== 'subscription') return false
   if (order.subscriptionStatus === 'ended') return false
   return order.status === 'paid' || order.subscriptionStatus !== null
-}
-
-function randomKey() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(32)), number => number.toString(16).padStart(2, '0')).join('')
 }
 
 async function api<T>(path: string, config: Options = {}) {
@@ -423,16 +420,16 @@ function Account() {
     <div className="commerce-folio-body">
       <span className="commerce-eyebrow">{eyebrow}</span>
       <h2>{copy.navigation}</h2>
-      <p>{words.signUp}</p>
       <ul className="commerce-folio-list">
         <li><span>01</span><div><strong>{copy.credits}</strong><small>{words.balance}</small></div></li>
-        <li><span>02</span><div><strong>{copy.teamAccess}</strong><small>{copy.personal} · {copy.team}</small></div></li>
-        <li><span>03</span><div><strong>{words.sessions}</strong><small>{words.method}</small></div></li>
+        <li><span>02</span><div><strong>{words.myAnimations}</strong><small>{words.myAnimationsHint}</small></div></li>
+        <li><span>03</span><div><strong>{words.characterLibrary}</strong><small>{words.characterLibraryHint}</small></div></li>
       </ul>
     </div>
   </aside>
-  const help = (hint: string) => <div className="commerce-hint"><p>{hint}</p>
-    <a href={'/account/setup?lang=' + language}>{copy.setup} →</a></div>
+  const accountUnavailable = <p className="commerce-note" role="status">{copy.unavailable}{' '}
+    <button type="button" disabled={busy} onClick={() => void refresh()}>{words.retry}</button>
+  </p>
   return <main className="starter-account" lang={language} aria-busy={checking || busy}>
     <header>
       <a className="commerce-return" href="/" onClick={() => {
@@ -452,7 +449,7 @@ function Account() {
         <button type="button" disabled={busy} onClick={retryPayment}>{words.retry}</button>
       </p>}
       {!service ? null : service.status === 'protected_demo' ? <p>{copy.unavailable}</p>
-        : service.status === 'setup' ? help(copy.setupLocal)
+        : service.status === 'setup' ? accountUnavailable
         : resetToken ? <div className="commerce-auth-spread"><section className="commerce-login">
           <span className="commerce-eyebrow">{eyebrow}</span>
           <h1>{words.resetPassword}</h1>
@@ -579,7 +576,7 @@ function Account() {
               </p>}
               {service.status === 'local' && <div className="commerce-local-auth"><p>{copy.local} · {copy.localPayments}</p>
                 <button type="button" className="commerce-primary" disabled={busy} onClick={() => void signIn('local-sign-in')}>{copy.localSignIn}</button></div>}
-              {!googleLogin && !service.canEmail && !service.canPassword && service.status !== 'local' && help(copy.setupMail)}
+              {!googleLogin && !service.canEmail && !service.canPassword && service.status !== 'local' && accountUnavailable}
             </>}
         </section>{folio}</div>
         : <DashboardView key={identity} {...dashboard} language={language} local={service.status === 'local'}
@@ -659,18 +656,6 @@ function DashboardView({ space, access, billing, memberRows, language, local, ca
     return { name: display?.name ?? example, cadence, detail }
   }
 
-  function readA7sVisitorId(): string | undefined {
-    try {
-      const w = globalThis as { a7s?: (cmd: string) => unknown }
-      const id = typeof w.a7s === 'function' ? w.a7s('visitor') : undefined
-      return typeof id === 'string' && /^[a-f0-9]{32}$/.test(id) ? id : undefined
-    } catch {
-      return undefined
-    }
-  }
-
-  type StoredCheckoutAttempt = { key: string; order?: string; language: string; a7sVisitorId: string | null }
-
   function clearCheckoutSnapshots(accountId?: string) {
     forgetCheckout()
     try {
@@ -682,43 +667,10 @@ function DashboardView({ space, access, billing, memberRows, language, local, ca
     } catch { /* ignore storage unavailable */ }
   }
 
-  function readCheckoutAttempt(bucket: string): StoredCheckoutAttempt | null {
-    const raw = sessionStorage.getItem(bucket)
-    if (!raw) return null
-    try {
-      const parsed = JSON.parse(raw) as Partial<StoredCheckoutAttempt>
-      if (parsed && typeof parsed.key === 'string' && typeof parsed.language === 'string') {
-        const vid = typeof parsed.a7sVisitorId === 'string' && /^[a-f0-9]{32}$/.test(parsed.a7sVisitorId)
-          ? parsed.a7sVisitorId : null
-        return { key: parsed.key, order: typeof parsed.order === 'string' ? parsed.order : undefined, language: parsed.language, a7sVisitorId: vid }
-      }
-    } catch { /* legacy key:order format */ }
-    const [priorKey, priorOrder] = raw.split(':')
-    return priorKey ? { key: priorKey, order: priorOrder || undefined, language, a7sVisitorId: readA7sVisitorId() ?? null } : null
-  }
-
   async function buy(sku: string) {
-    const bucket = 'starter-checkout:' + space.accountId + '/' + sku
-    const prior = readCheckoutAttempt(bucket)
-    const completed = Boolean(prior?.order && billing.orders.some(order => order.id === prior.order && ['paid', 'refunded'].includes(order.status)))
-    const attempt: StoredCheckoutAttempt = !completed && prior
-      ? prior
-      : { key: randomKey(), language, a7sVisitorId: readA7sVisitorId() ?? null }
-    sessionStorage.setItem(bucket, JSON.stringify(attempt))
-    try {
-      const form = attempt.a7sVisitorId
-        ? { sku, key: attempt.key, language: attempt.language, a7sVisitorId: attempt.a7sVisitorId }
-        : { sku, key: attempt.key, language: attempt.language }
-      const result = await request<{ order: string; url: string }>('checkout', { scope, form })
-      sessionStorage.setItem(bucket, JSON.stringify({ ...attempt, order: result.order }))
-      rememberCheckout(space, result.order)
-      location.assign(result.url)
-    } catch (error) {
-      if (error instanceof Error && ['checkout_expired', 'idempotency_conflict'].includes(error.message)) {
-        sessionStorage.removeItem(bucket)
-      }
-      throw error
-    }
+    const result = await createCheckout(space.accountId, sku, language, billing.orders, form => request('checkout', { form }))
+    rememberCheckout(space, result.order)
+    location.assign(result.url)
   }
 
   const controls = (children: ReactNode) => <fieldset disabled={busy}>{children}</fieldset>

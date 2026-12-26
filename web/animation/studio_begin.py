@@ -28,6 +28,16 @@ STYLE_NOTES = {
 }
 
 
+# Keep this direction in the website brief. Older pipelines budget the shared
+# template twice, once for planning and once for composition.
+CONTACT_NOTES = """【人物与环境的接触】
+全身镜头给人物留出能站稳、走动的地面。先看实际背景在最终画幅中的裁切和透视，按人物所在位置确定支撑面，再根据接触点安排人物大小和姿势。不要把所有镜头的脚底固定在画面同一高度。例如顾客站在柜台前的地板上，脚不能贴在柜台立面上。柜台后的店员下半身应被柜台自然遮挡。空间不足时调整取景或改用自然的半身镜头，保留关键动作。字幕与动作冲突时调整字幕位置或取景，不要为了避开字幕把人物抬离地面。
+
+站立时脚底贴合地面，身体起伏时支撑脚保持稳定。走路时支撑脚相对地面不滑动，重心换到另一只脚后再抬脚。上下台阶逐级踩实。跳跃、腾空或飞行遵循剧情，落地时屈膝承重。坐下时臀部落在座面上，双脚按座高自然着地、踩脚踏或垂下。倚靠时身体在接触处受力。
+
+取物时先触及把手或物体边缘，再让物体随手移动。放下时物体底部先接触台面，手再松开。递接时两人的手对准同一件物品，接稳再松手。推门、握手等动作从接触到分离都要对准受力点。按前后关系遮挡手指、身体和道具，镜头移动或缩放时保持接触点对齐。可按画风和光照在接触处加贴近表面的轻微阴影。"""
+
+
 def initial(script):
     s=json.loads(script.read_text(encoding="utf8"))
     cast=[c["name"] for c in s["characters"]]
@@ -64,7 +74,7 @@ def initial(script):
         )
     prompt=re.sub(r"\{\{(.*?)\}\}",lambda m:values[m[1]],(HERE/"brief.txt").read_text(encoding="utf8"))
     if s.get("pipeline")==7:
-        prompt=film_language.direction(s)+"\n"+prompt
+        prompt=film_language.direction(s)+"\n"+CONTACT_NOTES+"\n\n"+prompt
     return [dict(role="user",content=[dict(type="text",text=prompt),*images] if images else prompt)]
 
 

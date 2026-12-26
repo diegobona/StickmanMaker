@@ -116,9 +116,10 @@ export const en: MarketingCopy = {
     creditsDesc: 'Pay once. Credits never expire. Buy again anytime.',
     creditsFeatures: [
       'Up to 20 × 30-sec clips or 10 × 1-min videos. Max 180 seconds per video.',
-      '30 credits per new script, 10 per second of animation.',
+      'The first script costs 30 credits. Each trial account gets 2 free regenerations. After purchase, each new script or regeneration costs 30 credits. Animation costs 10 credits per second.',
       'Works across web studio, REST & MCP',
-      'Animation credits are returned if no video is delivered',
+      'Generate up to 2 free AI character images in the character library before buying a pack. After purchase, each new image costs 7 credits.',
+      'If no usable video is delivered, we automatically return the reserved animation credits. Any charges for delivered scripts still apply.',
     ],
     creditsCta: 'Buy credit pack',
     featureName: 'Watermark Removal',

@@ -1,13 +1,16 @@
 import { publicHref } from '../locale-paths'
 import { Wordmark } from './Wordmark'
 import { LanguageSwitch, useStudioLocale } from './studioLocale'
-import { matchesPack, pack, packLink, packPrice, packMinutes, newScriptPoints } from './creditPack.ts'
+import { matchesPack, pack, packLink, packPrice, packMinutes, defaultSeconds, newScriptPoints } from './creditPack.ts'
 import { Icon } from './StudioArt.tsx'
 import { GoogleOneTap, disableGoogleAutoSelect, preloadGoogleIdentity } from '../commerce/google-one-tap.tsx'
+import type { ActiveSpace } from '../commerce/account-events.ts'
+import { createCheckout } from '../commerce/checkout-client.ts'
+import { rememberCheckout } from '../commerce/checkout-return.ts'
 import { imageMessages } from './imageMessages.ts'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { Studio } from './Studio.tsx'
-import { Animation } from './Animation.tsx'
+import { Animation, type AnimationHandle, requestOriginal } from './Animation.tsx'
 import { modes, type Mode } from './studio.ts'
 import { Composer, type FilmInput, type StoryInput } from './Composer.tsx'
 import { type Delivery, type Preference, deliveryLabel } from './delivery.ts'
@@ -17,7 +20,7 @@ import { LibraryProvider, LibraryPage } from './RoleLibrary.tsx'
 import './creator.css'
 import './mint.css'
 
-type Scope = { accountId: string; scopeVersion: number; welcome?: boolean; profile?: {name?: string; email?: string; picture?: string} }
+type Scope = ActiveSpace & { welcome?: boolean; profile?: {name?: string; email?: string; picture?: string} }
 type Item = { id: string; title: string; state: string; stage: string }
 type Job = Item & {
   engine?: 'fast' | 'studio' | null
@@ -333,23 +336,76 @@ const menu = [
 ] as const
 
 type BillingOffer = Parameters<typeof matchesPack>[0] & { available: boolean }
+type PackBilling = { products: BillingOffer[]; orders: { id: string; status: string }[] }
 
-function CreditOffer({ scope, local, credits, trigger }: { scope: Scope; local: boolean; credits?: number; trigger: React.Ref<HTMLButtonElement> }) {
+type CreditOfferHandle = { open: (video?: string) => void; dismissUnlock: () => void }
+
+function CreditOffer({ scope, local, credits, trigger }: { scope: Scope; local: boolean; credits?: number; trigger: React.Ref<CreditOfferHandle> }) {
   const { ui, lang } = useStudioLocale()
   const dialog = useRef<HTMLDialogElement>(null)
-  const [available, setAvailable] = useState<boolean>()
-  async function open() {
+  const videoCount = packMinutes * 60 / defaultSeconds
+  const controller = useRef<AbortController | null>(null)
+  const [billing, setBilling] = useState<PackBilling>()
+  const available = billing && !local && billing.products.some(p => p.available && matchesPack(p))
+  const [checkout, setCheckout] = useState<'idle' | 'opening' | 'failed'>('idle')
+  const openingLabel = lang === 'en' ? 'Opening Stripe…' : '正在打开 Stripe…'
+  const [video, setVideo] = useState<string>()
+  useEffect(() => () => controller.current?.abort(), [])
+  useImperativeHandle(trigger, () => ({
+    open,
+    dismissUnlock() {
+      if (video && dialog.current?.open) dialog.current.close()
+    },
+  }))
+  async function open(id?: string) {
+    controller.current?.abort()
+    controller.current = new AbortController()
+    const { signal } = controller.current
+    setVideo(id)
+    setCheckout('idle')
+    setBilling(undefined)
     dialog.current?.showModal()
-    setAvailable(undefined)
     try {
-      const { products } = await api<{products: BillingOffer[]}>('commerce/billing', scope)
-      setAvailable(!local && products.some(p => p.available && matchesPack(p)))
+      const result = await api<PackBilling>('commerce/billing', scope, { signal })
+      if (!signal.aborted) setBilling(result)
     } catch {
-      setAvailable(false)
+      if (!signal.aborted) setBilling({ products: [], orders: [] })
+    }
+  }
+  async function unlock() {
+    const signal = controller.current?.signal
+    if (!signal || signal.aborted || !video || !available || checkout === 'opening') return
+    setCheckout('opening')
+    // Keep the film open for automatic download. Open synchronously while the click is active.
+    let tab: Window | null = null
+    try {
+      tab = window.open('about:blank', '_blank')
+      if (tab) {
+        tab.opener = null
+        tab.document.title = 'Stripe Checkout'
+        tab.document.body.textContent = openingLabel
+      }
+      const result = await createCheckout(scope.accountId, pack.sku, lang, billing.orders, form =>
+        api('commerce/checkout', scope, {
+          method: 'POST', signal, body: JSON.stringify(form),
+          headers: { 'Content-Type': 'application/json', ...(scope.session && { 'X-Account-Session': scope.session }) },
+        }))
+      const url = new URL(result.url)
+      if (signal.aborted || tab?.closed || url.origin !== 'https://checkout.stripe.com' || url.username || url.password) {
+        throw Error('checkout_unavailable')
+      }
+      rememberCheckout(scope, result.order, tab ?? window)
+      if (tab) tab.location.replace(url.href)
+      else window.location.assign(url.href)
+      requestOriginal(scope.accountId + ':' + scope.scopeVersion, video)
+      dialog.current?.close()
+    } catch {
+      tab?.close()
+      if (!signal.aborted) setCheckout('failed')
     }
   }
   return <>
-    <button ref={trigger} type="button" className="sm-credits" title={ui('购买积分')} aria-haspopup="dialog"
+    <button type="button" className="sm-credits" title={ui('购买积分')} aria-haspopup="dialog"
       aria-label={ui('可用积分') + ' ' + (credits ?? ui('加载中')) + ui('，购买积分')} onClick={() => void open()}>
       <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
         <circle cx="8.5" cy="8.5" r="6.5" />
@@ -357,14 +413,46 @@ function CreditOffer({ scope, local, credits, trigger }: { scope: Scope; local: 
       </svg>
       <b>{credits?.toLocaleString(lang) ?? '…'}</b><span aria-hidden="true">＋</span>
     </button>
-    <dialog className="sm-pack" ref={dialog} aria-labelledby="sm-pack-title">
+    <dialog className={video ? 'sm-pack sm-unlock-pack' : 'sm-pack'} ref={dialog} aria-labelledby="sm-pack-title"
+      onClose={event => {
+        if (!event.currentTarget.open) {
+          controller.current?.abort()
+          setVideo(undefined)
+        }
+      }}>
       <button type="button" className="sm-pack-close" aria-label={ui('关闭积分包')} onClick={() => dialog.current?.close()}>×</button>
-      <h2 id="sm-pack-title">{ui('购买积分')}</h2>
+      <h2 id="sm-pack-title">{video ? (lang === 'en' ? 'Unlock your watermark-free video' : '解锁这条视频的无水印版') : ui('购买积分')}</h2>
       <div className="sm-pack-price"><strong>{pack.units.toLocaleString(lang)} {ui('积分')}</strong><b>{packPrice}</b></div>
-      <p>{ui('一次性购买，永久有效，可重复购买。')}</p>
-      <p>{ui('共可制作约')} {packMinutes} {ui('分钟动画，单条最长 180 秒。新剧本扣')} {newScriptPoints} {lang === 'en' ? 'credits. Animation costs 10 credits per second.' : '积分，动画每秒 10 积分。'}</p>
+      {video ? <>
+        <ul className="sm-unlock-benefits">
+          <li><Icon name="check" /><span>{lang === 'en'
+            ? <>This download uses <strong>0 credits</strong></>
+            : <>直接下载原片，<strong>不扣积分</strong></>}</span></li>
+          <li><Icon name="check" /><span>{lang === 'en'
+            ? <>Up to <strong>{videoCount} more videos</strong> ({defaultSeconds}s each)</>
+            : <>最多再做 <strong>{videoCount} 条</strong> {defaultSeconds} 秒动画</>}</span></li>
+          <li><Icon name="check" /><span>{lang === 'en'
+            ? 'Pay once. Credits never expire.'
+            : '一次性购买，积分永久有效'}</span></li>
+        </ul>
+        <details>
+          <summary>{lang === 'en' ? 'Refund details' : '退款说明'}</summary>
+          <p>{lang === 'en'
+            ? 'We log requests for the original with your order for refund reviews. If all packs are refunded, future downloads of this video will include a watermark.'
+            : '原片下载请求会关联到订单，供退款审核。若所有积分包均已退款，再次下载这条视频时会带水印。'}</p>
+        </details>
+      </> : <>
+        <p>{ui('一次性购买，永久有效，可重复购买。')}</p>
+        <p>{ui('共可制作约')} {packMinutes} {ui('分钟动画，单条最长 180 秒。新剧本扣')} {newScriptPoints} {lang === 'en' ? 'credits. Animation costs 10 credits per second.' : '积分，动画每秒 10 积分。'}</p>
+      </>}
+      {video && checkout === 'failed' && <p role="alert">{lang === 'en'
+        ? 'Couldn’t open Stripe. Please try again.' : '无法打开 Stripe 支付页面，请重试。'}</p>}
       {available
-        ? <a href={packLink(lang)} target="_blank" rel="noopener" onClick={() => dialog.current?.close()}>{ui('前往结账 ·')} {packPrice}</a>
+        ? video
+          ? <button type="button" className="sm-unlock-checkout" disabled={checkout === 'opening'} onClick={unlock}>
+            {checkout === 'opening' ? openingLabel : lang === 'en' ? 'Unlock & Download' : '解锁并下载'}
+          </button>
+          : <a href={packLink(lang)} target="_blank" rel="noopener" onClick={() => dialog.current?.close()}>{ui('前往结账 ·') + ' ' + packPrice}</a>
         : <button type="button" disabled>{available === undefined ? ui('正在加载…') : local ? ui('本地预览，支付未开启') : ui('暂时无法购买')}</button>}
     </dialog>
   </>
@@ -396,7 +484,8 @@ export function Creator() {
   const profile = scope?.profile
   const accountName = profile?.name || profile?.email?.split('@')[0] || ui('我的账户')
   const accountMenu = useRef<HTMLDetailsElement>(null)
-  const creditOffer = useRef<HTMLButtonElement>(null)
+  const animation = useRef<AnimationHandle>(null)
+  const creditOffer = useRef<CreditOfferHandle>(null)
   useEffect(() => {
     function dismiss(event: PointerEvent) {
       const menu = accountMenu.current
@@ -603,11 +692,16 @@ export function Creator() {
   const pricingLink = <a className="sm-price-link" href={publicHref('/pricing',lang)}
     target="_blank" rel="noopener">{scope && <Icon name="coin" />}{lang === 'zh' ? '定价' : 'Pricing'}</a>
   return (
-    <main lang={lang} className="sm">
+    <main id="home" lang={lang} className="sm">
       <header className="sm-top">
         <a className="sm-home-link" href="#home" aria-label={ui('首页')}
           aria-current={workspace === 'animation' ? 'page' : undefined}
-          onClick={() => { setWorkspace('animation'); setError('') }}>
+          onClick={event => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+            animation.current?.goHome()
+            setWorkspace('animation')
+            setError('')
+          }}>
           <Wordmark />
         </a>
         {!scope && <div className="sm-account sm-guest">
@@ -679,7 +773,7 @@ export function Creator() {
       {!animationReady ? (
         <section className="sm-login">
           <h1>{ui('已登录 Stickman Animation Maker')}</h1>
-          <p role="status">{ui('动画制作暂未开放。')}</p>
+          <p role="status">{ui('动画服务连接失败，请稍后重试。')}</p>
           <a href={publicHref('/pricing',lang)}>{ui('查看积分包')}</a>
         </section>
       ) : (
@@ -688,7 +782,9 @@ export function Creator() {
             <section>
               {workspace === 'library' && <LibraryPage />}
               <div hidden={workspace !== 'animation' && workspace !== 'works'}>
-                <Animation prepareLogin={!scope ? prepareLogin : undefined} login={!scope && status !== 'loading' ? openLogin : undefined} buy={() => creditOffer.current?.click()}
+                <Animation ref={animation} prepareLogin={!scope ? prepareLogin : undefined} login={!scope && status !== 'loading' ? openLogin : undefined}
+                  buy={() => creditOffer.current?.open()} unlock={id => creditOffer.current?.open(id)}
+                  dismissUnlock={() => creditOffer.current?.dismissUnlock()}
                   works={workspace === 'works'} setRunning={setRunning} balance={credits} setBalance={setCredits} active={workspace === 'animation'} scope={accountScope} />
               </div>
               {scope && <>

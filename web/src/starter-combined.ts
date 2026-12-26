@@ -19,6 +19,11 @@ export default {
     if (env.COMMERCE_ORIGIN === 'https://stickman-animation-maker.com' && url.hostname === 'www.stickman-animation-maker.com') {
       return Response.redirect(env.COMMERCE_ORIGIN + url.pathname + url.search, 308)
     }
+    // These starter pages are for local development only. The setup page is handled before the app router.
+    if (/^\/(?:studio|media|account\/setup)\/*$/i.test(url.pathname) &&
+        !(import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
+      return new Response(null, { status: 410, headers: { 'X-Robots-Tag': 'noindex' } })
+    }
     if (/^\/(admin\/animation\/?|api\/admin\/animation\/.*)$/.test(new URL(request.url).pathname))
       return animationAdmin(request, env)
     if (new URL(request.url).pathname.startsWith('/api/stickman/')) return stickmanHttp(request, env)

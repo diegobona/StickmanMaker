@@ -244,7 +244,8 @@ class Job:
             if digest(image)!=key:
                 raise Paused('stale preview')
             payload['messages'].append(dict(role='user',content=[
-                dict(type='text',text='已校验 MP4 的 12 个等间隔抽帧，按时间从左至右、从上至下。需要时自行核查运动过程和局部。'),
+                dict(type='text',text='已校验 MP4 的 12 个等间隔抽帧，按时间从左至右、从上至下。'
+                     '先看人物与环境的接触位置。抽帧可能错过落脚或交接瞬间，有疑点时按动作时刻补看相邻合成帧。'),
                 dict(type='image_url',image_url=dict(url='data:image/png;base64,'+base64.b64encode(image).decode()))]))
             self.checkpoint.pending_sheet=None
             sheet_sent=True
@@ -715,8 +716,11 @@ async def run(root,resume=False,*,job=None):
             '不要改写创作输入。新增依赖或改变导出方式时重新登记。精修后照常检查修改效果，工作室会在结束时合并导出尚未交付的修改。'
             '复用已有成果。用 compare_views 一次列齐相关画面，paths 看全图，views 可同时放大多个不同局部或加网格。'
             '同一画面尽量沿用预览路径，变化时工作室自动附上同路径同视图的前后版本。先用本次所附画面判断。'
-            '集中检查合成画面中人物与道具的位置、接触、遮挡和表演。只修明显影响观看的问题，核实修改效果，'
-            '避免对未变化的画面重复检查，避免反复打磨同一场景的装饰细节。'
+            '首版就按实际背景和最终裁切定位脚底与地面、臀部与座面、手与道具的接触点。'
+            '根据透视和遮挡区分地面、台面和立面，镜头运动时让接触双方同步变换。地面不足可调整构图或用半身镜头。'
+            '试绘时对照接触前、承重或握持时、分离后的合成画面，检查滑步、悬空、穿透和遮挡。'
+            '发现错位先修正支点、比例或图层并复查相关帧，不要用阴影、字幕遮掩。'
+            '只修明显影响观看的问题，避免对未变化的画面重复检查，避免反复打磨同一场景的装饰细节。'
             '工作室自动反馈已编码成片的抽帧、轨道规格、时长、冻结与静音检测。结合这些结果集中判断，'
             '不要重复探测已确认的指标。针对疑点补查，确需重看时用 compare_views 的 review=true。'
             '作品完整符合剧本且没有需要修正的实质问题时，及时结束并简短报告。')
@@ -724,7 +728,10 @@ async def run(root,resume=False,*,job=None):
         if job.cfg.get('imageTools',True):
             parallel='可用 prepare_assets 同时生图和执行独立命令。'
             if job.notify:
-                parallel+='如有独立工作，可先用 begin_assets 后台生图，同时自主制作配音等内容，需要素材时用 collect_assets 取回，无需轮询。'
+                parallel+=('如有独立工作，可先用 begin_assets 后台生图，同时自主制作配音等内容，需要素材时用 collect_assets 取回，无需轮询。'
+                           '为人物表演生成背景时，每条生图描述都要写清机位、透视、人物预留位置和所需支撑面。'
+                           '全身镜头留出清晰连续的前景地面和行走路线，家具避开路线，露出需要接触的表面。'
+                           '另行绘制的角色和活动道具不要画进背景。仅用于特写、图解或单件素材时无需安排地面。')
         cfg=ag.LocalOpenAIAgentConfig(**options,
             base_url=f'http://127.0.0.1:{proxy.server_port}'+proxy.route,model=HELIUM,
             save_dir=str(root/'sessions'),workspaces=[str(root/'empty')],app_data_dir=str(root/'app'),

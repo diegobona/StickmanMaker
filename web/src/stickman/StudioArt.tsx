@@ -5,6 +5,7 @@ const icons = {
   coin: { size: 20, paths: <><circle cx="8.6" cy="8.6" r="6.5"/><path d="M8 6h1v5m8.6-2A6.5 6.5 0 1 1 9 17.6m8-4-2 2 2 2"/></> },
   chev: { size: 16, paths: <><path d="m6 9 6 6 6-6"/></> },
   clock: { size: 20, paths: <><circle cx="12" cy="12" r="9.1"/><path d="M12 7.2V12l3.2 2"/></> },
+  pencil: { size: 18, paths: <path d="m3 21 4.6-1.1L20.5 7a2.5 2.5 0 0 0-3.5-3.5L4.1 16.4 3 21Zm11.8-15.3 3.5 3.5M4.1 16.4l3.5 3.5"/> },
   history: { size: 17, paths: <path d="M3 4v5h5M3.6 9a9 9 0 1 1-.2 5.5M12 7.5V12l3 2"/> },
   refresh: { size: 17, paths: <path d="M20 10a8 8 0 0 0-14-3L3 10m0-6v6h6M4 14a8 8 0 0 0 14 3l3-3m0 6v-6h-6"/> },
   timer: { size: 19, paths: <><path d="M9.5 2h5M19 7l1.5-1.5M12 14l3-4"/><circle cx="12" cy="13.5" r="8.5"/></> },

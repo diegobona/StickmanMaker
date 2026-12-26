@@ -171,9 +171,9 @@ if(server)await server.listen()
 const origin = server ? new URL(server.resolvedUrls.local[0]).origin : 'http://127.0.0.1:5251'
 const reads = {
   '/api/commerce/entitlements': { units: 900 },
-  '/api/commerce/billing': { products: [{ sku:'stickman-6600',kind:'pack',currency:'USD',amount:990,units:6600,available:false }] },
+  '/api/commerce/billing': { orders: [], products: [{ sku:'stickman-6600',kind:'pack',currency:'USD',amount:990,units:6600,available:false }] },
   '/api/commerce/status': { status: 'local' },
-  '/api/commerce/account': { accountId: 'lab', scopeVersion: '1' },
+  '/api/commerce/account': { accountId: 'lab', scopeVersion: 1, role: 'owner', session: 'offline-session' },
   '/api/stickman/balance': { voice: 'af_heart', seconds: 900, fast: true, localPlanner: false },
   '/api/stickman/projects': [],
   '/api/stickman/characters': { version: 1, spec: catalog.defaults },
@@ -210,6 +210,7 @@ try {
     if (u.pathname === '/api/stickman/animation/draft') {
       const id = req.headers()['idempotency-key']
       const body = req.postDataJSON()
+      assert.equal(req.headers()['x-trial-draft'],tasks.trial && !body.revision ? '1' : undefined)
       if (body.revision) {
         revisions.push({id,body})
         const output=Array.isArray(rewriteOutput) ? rewriteOutput.shift() : rewriteOutput
@@ -228,10 +229,16 @@ try {
         reads['/api/stickman/animation/jobs'].failedDrafts = [{...failedDraft,billing:'settled',cny:.03815}]
         return route.fulfill({status:422, json:{failedDraft}})
       }
-      tasks.balance -= tasks.draftPrice
+      const price = tasks.trial && tasks.freeRegenerationsRemaining !== undefined ? 0 : tasks.draftPrice
+      if (tasks.trial) {
+        assert.notEqual(tasks.freeRegenerationsRemaining,0)
+        tasks.freeRegenerationsRemaining = price ? 2 : tasks.freeRegenerationsRemaining - 1
+      }
+      tasks.balance -= price
       tasks.latestDraftId=id
-      reads['/api/stickman/animation/'+id+'/draft']={draftId:id,draftPoints:30,script:draftOutput ?? story,background:'山顶',...(draftCast ?? {roles:['小明'],uncertain:[]})}
-      return route.fulfill({json:{draftId:id,draftPoints:tasks.draftPrice,script:draftOutput ?? story,background:'山顶',...(draftCast ?? {roles:['小明'],uncertain:[]})}})
+      const draft = {draftId:id,draftPoints:price,script:draftOutput ?? story,background:'山顶',...(draftCast ?? {roles:['小明'],uncertain:[]})}
+      reads['/api/stickman/animation/'+id+'/draft']=draft
+      return route.fulfill({json:{...draft,freeRegenerationsRemaining:tasks.freeRegenerationsRemaining}})
     }
     if (u.pathname === '/api/stickman/animation/resume') {
       resumes.push(req.postDataJSON())
@@ -323,6 +330,11 @@ try {
     const panelTop=await page.locator('.an-panel').evaluate(el=>el.getBoundingClientRect().top)
     assert.ok(featureBoxes.every(box=>box.width>0 && box.bottom<=panelTop+1))
     const input = page.locator('#animation-input')
+    const promptLabel = page.locator('label[for="animation-input"]')
+    assert.equal(await promptLabel.innerText(),'输入一个主题或故事创意')
+    await promptLabel.click()
+    assert.ok(await input.evaluate(el=>el===document.activeElement))
+    await page.locator('.an-examples + .an-trial-offer').getByText('330 积分').waitFor()
     assert.equal(examples.length,14)
     const cards = page.locator('.film-cover')
     await cards.first().waitFor()
@@ -398,6 +410,10 @@ try {
       await page.getByRole('button',{name,exact:true}).click()
     }
     await switchTo('English')
+    assert.equal(await promptLabel.innerText(),'Enter a topic or story idea')
+    assert.match(await input.getAttribute('placeholder'),/^e\.g\. A little stick figure/)
+    assert.deepEqual(await page.locator('.an-trial-offer > span').allTextContents(),
+      ['Free trial','·','330 free credits for new users','·','One 30-second video'])
     assert.deepEqual(await features.allTextContents(),[
       'Type it. Make an animation.','Comedy, explainers, stories & more','Many built-in characters',
       'Custom characters welcome','Multiple animation styles',
@@ -528,6 +544,16 @@ try {
   assert.equal(draftKeys[0],draftKeys[1])
   assert.notEqual(draftKeys[1],draftKeys[2])
   await page.locator('.sm-credits b').getByText('9,970').waitFor()
+  // The editor can already be at #home. Both parts of the brand must work again.
+  for (const part of ['img', 'span']) {
+    await homeLogo.locator(part).click()
+    await promptField.waitFor()
+    assert.equal(await promptField.inputValue(), '小明听见敲窗声')
+    assert.equal(await page.evaluate(() => scrollY), 0)
+    await button('返回已生成的剧本').click()
+    await button('上一步').waitFor()
+    assert.equal(draftKeys.length, 3)
+  }
   await button('上一步').click()
   await button('返回已生成的剧本').click()
   await page.reload()
@@ -656,6 +682,8 @@ try {
   await page.setViewportSize({ width: 1280, height: 910 })
   await menu('角色库').click()
   await homeLogo.click()
+  await promptField.waitFor()
+  await button('返回已生成的剧本').click()
   assert.match(await step.innerText(),/生成动画/)
   await button('生成动画 · 100 积分').click()
   await page.locator('.sm-credits b').getByText('9,870').waitFor()
@@ -675,9 +703,8 @@ try {
   assert.equal(payloads[0].style,'粉笔黑板火柴人')
   for(const field of ['engine','model','imageTools']) assert.ok(!(field in payloads[0]))
   const update=async (fields)=>{
-    await menu('角色库').click()
     reads['/api/stickman/animation/jobs'].jobs=[older,{...job,...fields}]
-    await homeLogo.click()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   }
   await update({})
   await page.getByText(/已用.*预计还需/).waitFor()
@@ -718,8 +745,13 @@ try {
   await button('恢复生成 · 70 积分').waitFor({state:'hidden'})
   await incomplete.waitFor({state:'hidden'})
   assert.deepEqual(resumes.at(-1),{id:job.id,attempt:1,quote:70})
-  await button('继续创作').click()
-  await page.locator('#animation-input').waitFor()
+  await button('继续创作').waitFor()
+  await homeLogo.locator('img').click()
+  await promptField.waitFor()
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('current-animation:lab:1')), null)
+  await page.reload()
+  await page.locator('.an-count').getByText('1').waitFor()
+  await promptField.waitFor()
   assert.equal(await page.locator('.an-quote').count(),0)
   await menu('我的作品').click()
   await page.getByText(older.title,{exact:true}).waitFor()
@@ -736,6 +768,10 @@ try {
   assert.equal(await download.failure(),null)
   await button('重新创作').click()
   await page.locator('.an-steps [aria-current=step]').filter({hasText:'生成动画'}).waitFor()
+  await homeLogo.press('Enter')
+  await promptField.waitFor()
+  await button('返回已生成的剧本').click()
+  await button('上一步').waitFor()
   await button('上一步').click()
   tasks.balance=29
   await update({finished:true,movie:true,stage:'已完成'})
@@ -857,7 +893,10 @@ try {
   tasks.balance=330
   await page.reload()
   const trial=page.locator('.an-trial-length')
-  await trial.getByText('免费试用 · 30 秒').waitFor()
+  const newTrial=trial.getByText('可制作 1 条 30 秒视频')
+  await newTrial.waitFor()
+  assert.equal(await trial.locator('.an-trial-credits').innerText(),'新用户获赠 330 积分')
+  assert.equal(await page.locator('#animation-trial-note').count(),1)
   assert.match(await info.innerText(), /剧本 30 积分 \+ 动画 300 积分/)
   assert.equal(await page.locator('.an-welcome').count(),0)
   assert.equal(await timing('自动').count(),0)
@@ -889,22 +928,37 @@ try {
   assert.equal(tasks.balance,300)
   await trial.getByText('免费试用 · 30 秒').waitFor()
   assert.equal(await reviewLength.count(),0)
+  await scriptActions.getByText('还可免费重新生成 2 次').waitFor()
   await regenerate.click()
-  await confirmation.getByText(/剩余试用积分可制作 27 秒/).waitFor()
+  await confirmation.getByText('还可免费重新生成 2 次').waitFor()
+  await confirmation.getByRole('button',{name:'免费重新生成'}).waitFor()
   await page.keyboard.press('Escape')
   assert.equal(tasks.balance,300)
   await button('上一步').click()
-  await trial.getByText('免费试用 · 27 秒').waitFor()
+  await trial.getByText('免费试用 · 30 秒').waitFor()
+  await page.getByText('还可免费重新生成 2 次',{exact:true}).waitFor()
   // Provider failure and a non-improving draft must not leak through the gate.
   rewriteOutput=[undefined,timedStory(45),timedStory(27)]
   await createTestDraft()
-  assert.deepEqual(revisions.slice(initialRevisions+3).map(r=>r.body.targetSeconds),[27,27,27])
+  assert.deepEqual(revisions.slice(initialRevisions+3).map(r=>r.body.targetSeconds),[30,30,30])
   assert.equal(await scriptTime.textContent(),'当前剧本预计时长约 27 秒')
   assert.equal(revisions.length,initialRevisions+6)
-  assert.equal(tasks.balance,270)
+  assert.equal(tasks.balance,300)
+  await scriptActions.getByText('还可免费重新生成 1 次').waitFor()
+  // Another tab may have used the final free attempt while this dialog was open.
+  await regenerate.click()
+  await page.route('**/api/stickman/animation/draft',r=>{
+    tasks.freeRegenerationsRemaining=0
+    return r.fulfill({status:409,json:{error:'trial_regeneration_limit'}})
+  },{times:1})
+  await confirmation.getByRole('button',{name:'免费重新生成'}).click()
+  await scriptActions.getByText('免费重新生成次数已用完。购买积分后可继续。').waitFor()
+  assert.equal(await scriptTime.textContent(),'当前剧本预计时长约 27 秒')
+  await duration(30)
+  delete tasks.freeRegenerationsRemaining
   tasks.balance=330
   await page.reload()
-  await trial.getByText('免费试用 · 30 秒').waitFor()
+  await newTrial.waitFor()
   rewriteOutput=undefined
   await page.locator('#animation-input').fill('试用免费恢复')
   await button('生成剧本').click()
@@ -927,9 +981,10 @@ try {
   assert.equal(tasks.balance,300)
   assert.equal(drafts.length,chargedDraftCount)
   const beforeExact=revisions.length
+  delete tasks.freeRegenerationsRemaining
   tasks.balance=330
   await page.reload()
-  await trial.getByText('免费试用 · 30 秒').waitFor()
+  await newTrial.waitFor()
   draftOutput=timedStory(40)
   await createTestDraft()
   assert.equal(revisions.length,beforeExact)
@@ -939,9 +994,10 @@ try {
   await duration(30)
   await button('生成动画 · 300 积分').waitFor()
   assert.equal(drafts.at(-1).targetSeconds,30)
+  delete tasks.freeRegenerationsRemaining
   tasks.balance=330
   await page.reload()
-  await trial.getByText('免费试用 · 30 秒').waitFor()
+  await newTrial.waitFor()
   draftOutput=timedStory(41)
   rewriteOutput=timedStory(30)
   await createTestDraft()
@@ -953,6 +1009,7 @@ try {
   await button('购买积分并继续').waitFor()
   await timing('自动').waitFor()
   tasks.trial=false
+  delete tasks.freeRegenerationsRemaining
   tasks.balance=6600
   reads['/api/commerce/status'].status='ready'
   const product=reads['/api/commerce/billing'].products[0]
@@ -1072,7 +1129,9 @@ try {
     const before = tasks.balance
     const key = draftKeys.at(-1)
     const submit = confirmation.getByRole('button',{name:'Regenerate · 30 credits'})
+    await scriptActions.getByText('30 credits per regeneration').waitFor()
     await regenerate.click()
+    await confirmation.getByText('30 credits per regeneration').waitFor()
     assert.equal(await replacement.inputValue(),prior)
     await replacement.fill('  ')
     assert.ok(await submit.isDisabled())
@@ -1120,6 +1179,7 @@ try {
     await regenerate.click()
     assert.equal(await replacement.inputValue(),'A second version')
     await submit.click()
+    await page.getByText(/You can resume shortening later/).waitFor()
     await regenerate.filter({hasText:'free'}).waitFor()
     assert.match(await editor.textContent(),/A new story begins/)
     const paidCount=drafts.length
@@ -1131,21 +1191,96 @@ try {
     tasks.trial=true
     tasks.balance=330
     await page.reload()
-    await trial.getByText(/30 sec/).waitFor()
+    await trial.getByText('One 30-second video').waitFor()
+    await trial.getByRole('button',{name:/Unlock longer videos/}).waitFor()
     draftOutput=timedStory(30)
     await page.locator('#animation-input').fill('An evening walk')
     await page.locator('.an-go').click()
     await page.locator('.sm-credits b').getByText('300',{exact:true}).waitFor()
+    const freeSubmit=confirmation.getByRole('button',{name:'Regenerate for free'})
+    await scriptActions.getByText('2 free regenerations remaining').waitFor()
     await regenerate.click()
-    await confirmation.getByText(/covers 27 seconds/).waitFor()
+    await confirmation.getByText('2 free regenerations remaining').waitFor()
+    await page.route('**/api/stickman/animation/draft',r=>r.fulfill({status:422,json:{failedDraft:{reason:'format'}}}),{times:1})
+    await freeSubmit.click()
+    await page.locator('.an-text [role=alert]').filter({hasText:'invalid script format'}).waitFor()
+    await scriptActions.getByText('2 free regenerations remaining').waitFor()
+    await regenerate.click()
+    await page.route('**/api/stickman/animation/draft',r=>r.fulfill({status:409,json:{error:'trial_changed'}}),{times:1})
+    await freeSubmit.click()
+    await page.getByText(/Your trial status changed/).waitFor()
+    await scriptTime.filter({hasText:'30 sec'}).waitFor()
+    await regenerate.click()
+    await replacement.fill('A morning walk')
     draftOutput=timedStory(27)
-    await submit.click()
+    await freeSubmit.click()
     await scriptTime.filter({hasText:'27 sec'}).waitFor()
-    assert.equal(drafts.at(-1).targetSeconds,27)
-    assert.equal(tasks.balance,270)
+    assert.equal(drafts.at(-1).targetSeconds,30)
+    assert.equal(tasks.balance,300)
+    await duration(30,true)
+    await page.reload()
+    await page.getByText('1 free regeneration remaining').waitFor()
+    await button('Restore last script · Free').click()
+    await scriptActions.getByText('1 free regeneration remaining').waitFor()
+    await regenerate.click()
+    await replacement.fill('One last story')
+    draftOutput=timedStory(45)
+    rewriteOutput=undefined
+    const exhausted='No free regenerations left. Buy credits to regenerate.'
+    const writing=Promise.withResolvers(), shortening=Promise.withResolvers()
+    await page.route('**/api/stickman/animation/draft',async route=>{
+      await (route.request().postDataJSON().revision ? shortening : writing).promise
+      await route.fallback()
+    },{times:2})
+    const checkProgress=async label=>{
+      await page.getByText(label).first().waitFor()
+      const text=await scriptActions.innerText()
+      assert.ok(!text.includes(exhausted),label)
+      assert.doesNotMatch(text,/Continue shortening/,label)
+    }
+    try {
+      await freeSubmit.click()
+      // The last attempt is reserved before the writer has produced a script.
+      const jobs='**/api/stickman/animation/jobs'
+      await page.route(jobs,r=>r.fulfill({json:{...tasks,freeRegenerationsRemaining:0}}),{times:1})
+      const poll=page.waitForResponse(jobs)
+      await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+      await (await poll).finished()
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+      await checkProgress('Writing your script')
+      writing.resolve()
+      await checkProgress('Shortening your script')
+    } finally {
+      writing.resolve()
+      shortening.resolve()
+    }
+    await page.getByText(/You can resume shortening later/).waitFor()
+    await regenerate.filter({hasText:'free'}).waitFor()
+    assert.ok(await regenerate.isEnabled())
+    assert.ok(!(await scriptActions.innerText()).includes(exhausted))
+    assert.equal(tasks.freeRegenerationsRemaining,0)
+    const freeCount=drafts.length
+    rewriteOutput=timedStory(29)
+    await regenerate.click()
+    await scriptTime.filter({hasText:'29 sec'}).waitFor()
+    await scriptActions.getByText(exhausted).waitFor()
+    await duration(30,true)
+    assert.ok(await button('Generate animation · 300 credits').isEnabled())
+    await regenerate.click()
+    await page.getByRole('dialog',{name:'Buy credits'}).waitFor()
+    await page.keyboard.press('Escape')
+    await page.reload()
+    await page.getByText(exhausted).waitFor()
+    await page.locator('#animation-input').fill('A different prompt')
+    await button('Buy credits to continue').waitFor()
+    await button('Restore last script · Free').click()
+    await scriptActions.getByText(exhausted).waitFor()
+    assert.equal(drafts.length,freeCount)
+    assert.equal(tasks.balance,300)
 
     // Carry only the surviving actors through repeated shortening, undo and production.
     tasks.trial=false
+    delete tasks.freeRegenerationsRemaining
     tasks.balance=6600
     await page.reload()
     const cafe='画面：Alice pays Bob.\nBob: Thanks!'
@@ -1199,6 +1334,146 @@ try {
     assert.deepEqual(submitted.characters.map(c=>c.name),['Alice','Bob the barista'])
     assert.deepEqual(submitted.characters[1].mentions.map(m=>m.portrait),['ajie','ajie'])
     assert.deepEqual(submitted.images.map(i=>i.id),['ajie'])
+
+    // Intercept the new tab's first navigation at context level. No request reaches Stripe.
+    const stripeUrl='https://checkout.stripe.com/c/pay/cs_test_offline'
+    const returnUrl=origin+'/account?lang=en'
+    const navigations=[]
+    await page.context().route('**/*',route=>{
+      if (route.request().isNavigationRequest()) navigations.push(route.request().url())
+      if (route.request().url()===stripeUrl) return route.fulfill({contentType:'text/html',body:'Offline checkout'})
+      if (route.request().url()===returnUrl) return route.fulfill({contentType:'text/html',body:'Offline return'})
+      return route.abort()
+    })
+    const finished = {finished:true,movie:true,stage:'已完成',duration:30,points:300}
+    product.units=6600
+    tasks.trial=true
+    tasks.balance=0
+    await update({...finished,watermarked:true})
+    const unlockVideo=button('Download without watermark')
+    await unlockVideo.waitFor()
+    const markedSource=await page.locator('.an-grid video').getAttribute('src')
+    const [trialFile]=await Promise.all([page.waitForEvent('download'),menu('Download with watermark').click()])
+    assert.equal(trialFile.suggestedFilename(),'animation-watermarked.mp4')
+    await unlockVideo.click()
+    const checkout=button('Unlock & Download')
+    const unlockDialog=page.locator('dialog.sm-unlock-pack[open]')
+    const benefits=unlockDialog.locator('.sm-unlock-benefits li')
+    const refund=unlockDialog.locator('details p')
+    const checkUnlockLayout=async()=>{
+      const viewport=page.viewportSize()
+      for(const width of [320,390]){
+        await page.setViewportSize({...viewport,width})
+        assert.ok(await unlockDialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
+        const highlights=benefits.locator('strong')
+        assert.equal(await highlights.count(),2)
+        assert.ok(await highlights.evaluateAll(words=>words.every(word=>
+          word.offsetHeight<=parseFloat(getComputedStyle(word).lineHeight)&&
+          getComputedStyle(word).fontSize===getComputedStyle(word.parentElement).fontSize)))
+      }
+      await page.setViewportSize(viewport)
+    }
+    assert.deepEqual(await benefits.allTextContents(),[
+      'This download uses 0 credits','Up to 20 more videos (30s each)','Pay once. Credits never expire.',
+    ])
+    assert.ok(await refund.isHidden())
+    await checkUnlockLayout()
+    await unlockDialog.getByText('Refund details',{exact:true}).click()
+    await refund.waitFor()
+    assert.match(await refund.innerText(),/future downloads of this video will include a watermark/)
+    await page.keyboard.press('Escape')
+    await unlockVideo.click()
+    await checkout.waitFor()
+    assert.ok(await refund.isHidden())
+    assert.equal(await unlockDialog.locator('a').count(),0)
+    const checkoutCalls=[]
+    const failFirst=Promise.withResolvers()
+    await page.evaluate(()=>{window.a7s=()=> 'a'.repeat(32)})
+    await page.route('**/api/commerce/checkout', async route=>{
+      const req=route.request()
+      checkoutCalls.push({body:req.postDataJSON(),headers:req.headers(),method:req.method()})
+      if(checkoutCalls.length===1){
+        await failFirst.promise
+        return route.fulfill({status:503,json:{error:'provider_unavailable'}})
+      }
+      return route.fulfill({json:{order:'offline-order',url:stripeUrl}})
+    })
+    const originals=[]
+    page.on('request',req=>{if(req.url().endsWith('/original?download=1'))originals.push(req.url())})
+    const studioUrl=page.url()
+    const [pending]=await Promise.all([page.waitForEvent('popup'),checkout.click()])
+    await button('Opening Stripe…').waitFor()
+    assert.ok(await button('Opening Stripe…').isDisabled())
+    const closed=pending.waitForEvent('close')
+    failFirst.resolve()
+    await closed
+    await unlockDialog.getByRole('alert').waitFor()
+    assert.equal(await page.evaluate(()=>localStorage.getItem('unlock-animation:lab:1')),null)
+    assert.equal(checkoutCalls.length,1)
+    assert.equal(checkoutCalls[0].method,'POST')
+    assert.equal(checkoutCalls[0].headers['x-account-scope'],'lab:1')
+    assert.equal(checkoutCalls[0].headers['x-account-session'],'offline-session')
+    const {key:checkoutKey,...checkoutParams}=checkoutCalls[0].body
+    assert.match(checkoutKey,/^[0-9a-f]{64}$/)
+    assert.deepEqual(checkoutParams,{sku:'stickman-6600',language:'en',a7sVisitorId:'a'.repeat(32)})
+    const [payTab]=await Promise.all([page.waitForEvent('popup'),checkout.click()])
+    try {
+      await payTab.waitForURL(stripeUrl)
+      assert.equal(await payTab.evaluate(()=>window.opener===null),true)
+      assert.deepEqual(navigations,[stripeUrl])
+      assert.equal(page.url(),studioUrl)
+      assert.equal(checkoutCalls.length,2)
+      assert.deepEqual(checkoutCalls[1].body,checkoutCalls[0].body)
+      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('unlock-animation:lab:1')).id),job.id)
+      assert.deepEqual(originals,[])
+      await payTab.goto(returnUrl)
+      const marker=await payTab.evaluate(()=>JSON.parse(sessionStorage.getItem('starter-checkout:return')))
+      assert.equal(marker.order,'offline-order')
+      assert.equal(marker.view,'offline-session:lab:1:owner')
+    } finally {await payTab.close()}
+    tasks.trial=false
+    tasks.balance=6600
+    await update({...finished,watermarked:true})
+    await page.locator('.sm-credits b').getByText('6,600').waitFor()
+    assert.deepEqual(originals,[])
+    await unlockVideo.waitFor()
+    const [cleanFile]=await Promise.all([page.waitForEvent('download'),update({...finished,watermarked:false})])
+    assert.equal(cleanFile.suggestedFilename(),'animation-original.mp4')
+    assert.equal(await cleanFile.failure(),null)
+    assert.notEqual(await page.locator('.an-grid video').getAttribute('src'),markedSource)
+    assert.equal(await unlockVideo.count(),0)
+    assert.deepEqual(originals,[origin+'/api/stickman/animation/'+job.id+'/original?download=1'])
+    await menu('My work').click()
+    await page.locator('.an-quote').filter({hasText:job.title}).locator('.an-cover').click()
+    await page.locator('.an-quote').filter({hasText:job.title}).getByText('Download video').waitFor()
+    assert.equal(originals.length,1)
+    await update({...finished,watermarked:true})
+    await unlockVideo.waitFor()
+    await button('Language').click()
+    await button('中文').click()
+    await button('下载无水印视频').click()
+    await button('解锁并下载').waitFor()
+    assert.deepEqual(await benefits.allTextContents(),[
+      '直接下载原片，不扣积分','最多再做 20 条 30 秒动画','一次性购买，积分永久有效',
+    ])
+    await checkUnlockLayout()
+    assert.ok(await refund.isHidden())
+    await unlockDialog.getByText('退款说明',{exact:true}).click()
+    await refund.waitFor()
+    assert.match(await refund.innerText(),/再次下载这条视频时会带水印/)
+    await page.keyboard.press('Escape')
+    await menu('下载带水印视频').waitFor()
+
+    // A refunded pack needs a fresh order. If pop-ups are blocked, still go straight to Stripe.
+    reads['/api/commerce/billing'].orders=[{id:'offline-order',status:'refunded'}]
+    await page.evaluate(()=>{window.open=()=>null})
+    await page.route(stripeUrl,route=>route.fulfill({contentType:'text/html',body:'Offline checkout'}))
+    await button('下载无水印视频').click()
+    await Promise.all([page.waitForURL(stripeUrl),button('解锁并下载').click()])
+    assert.equal(checkoutCalls.length,3)
+    assert.equal(checkoutCalls[2].body.language,'zh')
+    assert.notEqual(checkoutCalls[2].body.key,checkoutKey)
+    assert.equal(originals.length,1)
   }
   assert.deepEqual(errors, [])
   console.log('Edge: creation, current job, refresh, versions, works, playback, download, reuse, credits and resume OK')

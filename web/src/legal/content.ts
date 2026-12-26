@@ -4,9 +4,9 @@ export type LegalDocumentKind = 'privacy' | 'terms' | 'refund'
 export const support = 'zw83716@gmail.com'
 export const legalUi = {
   en: {home:'Back to home',privacy:'Privacy Policy',terms:'Terms of Service',refund:'Refund Policy',
-    operator:'ColdStone Technology Co., Ltd.',effective:'Effective December 24, 2026',contact:'Contact'},
+    operator:'ColdStone Technology Co., Ltd.',effective:'Effective December 26, 2026',privacyEffective:'Effective December 24, 2026',contact:'Contact'},
   zh: {home:'返回首页',privacy:'隐私政策',terms:'服务条款',refund:'退款政策',
-    operator:'ColdStone科技有限公司',effective:'2026 年 12 月 24 日生效',contact:'联系我们'},
+    operator:'ColdStone科技有限公司',effective:'2026 年 12 月 26 日生效',privacyEffective:'2026 年 12 月 24 日生效',contact:'联系我们'},
 }
 
 type Document = { subtitle:string; sections:[string,string][] }
@@ -29,7 +29,7 @@ const en: Record<LegalDocumentKind,Document> = {
       ['Using Stickman Animation Maker','ColdStone Technology Co., Ltd. provides this service. By using it you agree to these terms. Keep your account secure. Do not circumvent credit limits, disrupt the service or access other users’ work without permission.'],
       ['Your content','You must have the rights and permissions needed for material you submit, including images and likenesses. You authorize us and our service providers to process that material to generate, store and deliver your work. Do not use the service for illegal, deceptive or infringing content.'],
       ['AI output','Generated results can contain errors or resemble other work. Check accuracy, permissions and suitability before publishing. The examples illustrate possible results. Reusing a prompt can produce a different video.'],
-      ['Credits and orders','First sign-in includes 330 credits. A new script costs 30 credits separately. Shortening and expanding a script are currently free. Animation costs 10 credits per second. Review the estimate before you submit. A one-time US$9.90 pack includes 6,600 credits. Purchased credits never expire and purchases do not renew automatically.'],
+      ['Credits and orders','First sign-in includes 330 credits. The first script costs 30 credits. Each trial account gets two free script regenerations. After you buy a credit pack, generating or regenerating a script costs 30 credits each time. Failed script requests use no credits or free regenerations. Shortening or expanding a script costs no additional credits. Animation costs 10 credits per second. Review the estimate before you submit. A one-time US$9.90 pack includes 6,600 credits. Purchased credits never expire and purchases do not renew automatically.'],
       ['Problems and changes','We may restrict misuse to protect the service. Contact us about an account issue or an incorrect charge. See the Refund Policy for unused packs and failed jobs. Updates to these terms will show a new effective date. These terms do not limit mandatory consumer rights.'],
     ],
   },
@@ -38,7 +38,7 @@ const en: Record<LegalDocumentKind,Document> = {
     sections:[
       ['Unused packs','You can request a full refund within 14 calendar days of purchase if none of the credits from that pack have been used. We review each purchase separately. This voluntary policy does not cover partially or fully used packs. Free trial credits have no cash refund value.'],
       ['Request a refund','Email us from your account address with the order number and purchase date. Do not send passwords or card details. We check the order and credit history. For approved refunds, we remove the refunded credits and return the payment through Stripe to the original payment method. Bank processing times vary.'],
-      ['Animation not delivered','If a job ends without a usable video, reserved animation credits are returned automatically. A script that was delivered is charged separately. If credits are missing or an order was charged twice, contact us with the task or order details.'],
+      ['Animation not delivered','If a job ends without a usable video, reserved animation credits are returned automatically. Any charges for delivered scripts still apply. If credits are missing or an order was charged twice, contact us with the task or order details.'],
       ['Consumer rights','This voluntary policy does not restrict any rights or remedies you have under applicable law, including for a defective or undelivered service.'],
     ],
   },
@@ -62,7 +62,7 @@ const zh: Record<LegalDocumentKind,Document> = {
       ['使用服务','本服务由 ColdStone科技有限公司提供。使用即表示你同意本条款。请保护账户安全，不得绕过积分限制、干扰服务或擅自访问他人作品。'],
       ['创作素材','请确保你有权使用并提交相关素材，包括图片及人物肖像。你授权我们和服务商为生成、存储及交付作品处理这些素材。不得用本服务制作违法、欺诈或侵权内容。'],
       ['生成结果','AI 生成内容可能存在错误，也可能与其他作品相似。发布前请自行核对准确性、授权范围和适用性。案例仅供参考，复用提示词可能得到不同的视频。'],
-      ['积分与订单','首次登录赠送 330 积分。新剧本独立收费，每次 30 积分。精简和扩充暂时免费。动画每秒 10 积分，提交前请核对预估用量。一次性积分包 9.90 美元，含 6,600 积分，永久有效，不自动续费。'],
+      ['积分与订单','首次登录赠送 330 积分。第一版剧本消耗 30 积分，试用期间每个账号可免费重新生成 2 次。购买积分包后，生成或重新生成剧本每次消耗 30 积分。剧本生成失败不扣积分，也不占用免费次数。精简或扩充剧本不额外消耗积分。动画每秒 10 积分，提交前请核对预估用量。一次性积分包 9.90 美元，含 6,600 积分，永久有效，不自动续费。'],
       ['服务与条款变更','我们可能为保护服务限制滥用行为。账户或扣款异常请联系客户支持。未用积分包与制作失败的处理方式见退款政策。条款更新时将标注新的生效日期。本条款不限制消费者依法享有的强制性权利。'],
     ],
   },
@@ -71,7 +71,7 @@ const zh: Record<LegalDocumentKind,Document> = {
     sections:[
       ['未使用的积分包','购买后 14 个自然日内，只要该积分包内的积分完全未使用，即可申请全额退款。每一笔购买单独核对。部分或全部已使用的积分包不适用这项自愿退款政策。赠送的试用积分不可折现。'],
       ['申请流程','请使用账户邮箱发送订单号和购买日期，无需提供密码或银行卡信息。我们将核对订单及积分记录。通过后移除对应积分，并通过 Stripe 原路退款。到账时间取决于银行处理进度。'],
-      ['动画未交付','任务结束后如未交付可用视频，预留的动画积分将自动退回。已交付的剧本单独计费。如积分未到账或出现重复扣款，请提供任务或订单信息联系我们。'],
+      ['动画未交付','任务结束后如未交付可用视频，预留的动画积分将自动退回。已交付剧本产生的费用不受影响。如积分未到账或出现重复扣款，请提供任务或订单信息联系我们。'],
       ['消费者权利','本自愿退款政策不限制适用法律赋予你的权利和救济，包括服务存在缺陷或未交付时的相关权利。'],
     ],
   },

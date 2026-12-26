@@ -134,6 +134,7 @@ export async function stickmanHttp(request: Request, env: Env) {
         if (remote) {
           const internal = new Request('https://animation.internal/'+signedPath,init)
           if (remoteMovie && !head) {
+            if (url.searchParams.get('download') === '1') internal.headers.set('X-Download','1')
             for (const name of ['Range','If-Range']) {
               const value = request.headers.get(name)
               if (value) internal.headers.set(name,value)
@@ -146,7 +147,8 @@ export async function stickmanHttp(request: Request, env: Env) {
       try {
         if (post && !body) return json({error:'invalid_input'},400)
         const useLedger = (post || path==='jobs' || path.endsWith('/draft')) && (remote || await usesCommerce(db,scope,env))
-        const result = useLedger ? await animationCommerce(db,scope,path,id,body,send) : await send('customer/'+path)
+        const result = useLedger ? await animationCommerce(db,scope,path,id,body,send,
+          request.headers.get('X-Trial-Draft') === '1') : await send('customer/'+path)
         if (result.status===402) return json({error:'insufficient_points'},402)
         if (path==='film' && result.status===409 && (await result.json() as {error?:string}).error==='draft_credit_changed')
           return json({error:'draft_credit_changed'},409)
@@ -167,7 +169,7 @@ export async function stickmanHttp(request: Request, env: Env) {
         if (remoteMovie && (result.ok || result.status===416)) {
           const headers = new Headers({'Cache-Control':'private, no-store, no-transform',
             'X-Content-Type-Options':'nosniff','Content-Type':'video/mp4'})
-          for (const name of ['Accept-Ranges','Content-Range','Content-Length','ETag']) {
+          for (const name of ['Accept-Ranges','Content-Range','Content-Length','ETag','X-Video-Watermarked']) {
             const value = result.headers.get(name)
             if (value) headers.set(name,value)
           }
@@ -177,14 +179,16 @@ export async function stickmanHttp(request: Request, env: Env) {
         if (!result.ok) return json({error:'unavailable'},503)
         if (post) {
           if (path==='draft' && result.status===202) return json({pending:true},202)
-          const {id,script,background,roles,uncertain,draftId,draftPoints}=await result.json() as Record<string, unknown>
-          return json(path==='draft'?{script,background,roles,uncertain,draftId,draftPoints}:{id},result.status)
+          const {id,script,background,roles,uncertain,draftId,draftPoints,freeRegenerationsRemaining}=await result.json() as Record<string, unknown>
+          return json(path==='draft'?{script,background,roles,uncertain,draftId,draftPoints,freeRegenerationsRemaining}:{id},result.status)
         }
         return new Response(result.body,{status:result.status,headers:{
           'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
           'Content-Type':path.endsWith('/cover')?'image/jpeg':path.endsWith('/story')||path.endsWith('/draft')||path==='jobs'?'application/json':'video/mp4',
         }})
       } catch (error) {
+        if (error instanceof CommerceError && ['trial_regeneration_limit','trial_changed'].includes(error.code))
+          return json({error:error.code},409)
         if (error instanceof CommerceError && error.status === 402) return json({error:'insufficient_points'},402)
         return json({error:'unavailable'},503)
       }

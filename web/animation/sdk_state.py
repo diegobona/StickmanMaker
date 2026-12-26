@@ -144,7 +144,8 @@ class Checkpoint:
                 f"{report['videoSeconds']:g}秒，音轨 {report['audio']} {report['sampleRate']}Hz "
                 f"{report['channels']}声道 {report['audioSeconds']:g}秒。解码、比例、时长和主体长时间冻结抽检通过。"
                 f"连续静音（低于 -50dB 至少2秒）：{quiet}。静音仅供对照剧本，保留有意留白。"
-                "请判断实际表演、音画同步与视觉质量。仅修正实质问题，符合要求就简短交付。")
+                "请结合成片抽帧检查表演与音画同步，尤其看换景、起坐、迈步和取放物品时的支撑与遮挡。"
+                "发现脚底悬空或滑动、坐姿脱离座面、手与道具错位或穿透时，核对相邻帧并修正。符合要求就简短交付。")
 
 
 def recovery(folder,job):

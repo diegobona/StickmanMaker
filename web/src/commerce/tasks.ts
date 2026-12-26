@@ -33,8 +33,8 @@ const RESERVED_ADMIN_TASK_PREFIX = 'admin-adjust-'
 export async function reserveTask(db: Database, context: AccountContext, request: {
   taskKey: string; inputHash: string; units: number
   /**
-   * Optional account-wide atomic cap for zero-credit usage counters. Only held
-   * and spent tasks are counted; releasing a failed task restores capacity.
+   * Optional account-wide atomic cap per task prefix and unit price. Only
+   * held and spent tasks count. A failed task restores capacity on release.
    */
   cap?: { prefix: string; maximum: number; code: string }
 }): Promise<{ task: Task; created: boolean }> {
@@ -45,16 +45,16 @@ export async function reserveTask(db: Database, context: AccountContext, request
     throw new CommerceError('invalid_request')
   }
   if (cap && (
-    units !== 0 || !cap.prefix || !taskKey.startsWith(cap.prefix) ||
+    !cap.prefix || !taskKey.startsWith(cap.prefix) ||
     !/^[A-Za-z0-9_-]{1,64}$/.test(cap.prefix) || !Number.isSafeInteger(cap.maximum) ||
     cap.maximum < 1 || cap.maximum > 10000 || !/^[a-z][a-z0-9_]{1,63}$/.test(cap.code)
   )) throw new CommerceError('invalid_request')
   const capped = cap
     ? `AND (SELECT COUNT(*) FROM starter_tasks
-        WHERE account_id = ? AND substr(task_key, 1, ?) = ? AND units = 0
+        WHERE account_id = ? AND substr(task_key, 1, ?) = ? AND units = ?
           AND state IN ('held', 'spent')) < ?`
     : ''
-  const capValues = cap ? [context.accountId, cap.prefix.length, cap.prefix, cap.maximum] : []
+  const capValues = cap ? [context.accountId, cap.prefix.length, cap.prefix, units, cap.maximum] : []
   const guard = scopeGuard(context)
   const id = crypto.randomUUID()
   try {
@@ -72,9 +72,9 @@ export async function reserveTask(db: Database, context: AccountContext, request
   if (!existing) {
     if (cap) {
       const used = await sql(db, `SELECT COUNT(*) AS n FROM starter_tasks
-        WHERE account_id = ? AND substr(task_key, 1, ?) = ? AND units = 0
+        WHERE account_id = ? AND substr(task_key, 1, ?) = ? AND units = ?
           AND state IN ('held', 'spent')`,
-      context.accountId, cap.prefix.length, cap.prefix).first<{ n: number }>()
+      context.accountId, cap.prefix.length, cap.prefix, units).first<{ n: number }>()
       if ((used?.n ?? 0) >= cap.maximum) throw new CommerceError(cap.code, 402)
     }
     throw new CommerceError('scope_changed', 409)

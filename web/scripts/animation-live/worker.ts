@@ -16,22 +16,23 @@ interface Env {
 }
 type Row = {
   id: string; title: string; created: number; elapsed: number; duration: number
+  watermark?: true
   points: number; draftCredit?: number; finished: boolean; movie: boolean; stage: string; incompleteStory?: boolean
   attempt?: number; recoverable?: boolean; previous?: boolean; checked?: boolean; inspected?: boolean; reusable?: boolean
 }
 type Artifact = { sha: string; bytes: number }
 type Report = {
   phase: string; boot: string; failure?: DraftFailure; status?: number; row: Row; checkpoint?: Artifact; movie?: Artifact
-  checked?: Artifact; previous?: Artifact
+  checked?: Artifact; previous?: Artifact; watermarked?: Artifact
 }
 type Ticket = {
   hash: string; job: string; units: number; created: number; kind: 'draft'|'film'|'resume'
-  result?: 'spent'|'released'; used?: string; failure?: DraftFailure
+  result?: 'spent'|'released'; used?: string; failure?: DraftFailure; freeDraft?: true
 }
 type Operation = {
   owner: string; token: string; job: string; route: string; root: string; drafts: string[]
   boot?: string; sent?: boolean; start: number; failures: number; draftId?: string
-  restore?: number; offset?: number; old?: Row; abort?: boolean
+  restore?: number; offset?: number; old?: Row; abort?: boolean; watermark?: true
 }
 const id = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const missing = () => new Response(null,{status:404})
@@ -111,6 +112,17 @@ export default {
 export class Studio extends DurableObject<Env> {
   private get store(){return this.ctx.storage}
   private get bucket(){return this.env.ARCHIVE}
+
+  // A welcome grant identifies trial accounts. A confirmed purchase in that
+  // same environment unlocks their originals, even with a zero balance.
+  private async trialAccess(owner:string){
+    return this.env.COMMERCE_DB.prepare(`SELECT p.id AS orderId FROM starter_orders w
+      LEFT JOIN starter_orders p ON p.account_id=w.account_id AND p.environment=w.environment
+        AND p.provider<>'admin' AND p.kind='pack' AND p.status='paid' AND p.units>0 AND p.minor_amount>0
+      WHERE w.account_id=? AND w.request_key='signup-welcome' AND w.provider='admin' AND w.status='paid'
+      ORDER BY p.created, p.id LIMIT 1`).bind(owner).first<{orderId:string|null}>()
+  }
+
   async fetch(r: Request) {
     const owner=r.headers.get('x-owner')!
     const root='private/'+await digest(owner)+'/'
@@ -134,8 +146,13 @@ export class Studio extends DurableObject<Env> {
           latestDraftId=key;time=t.created
         }
       }
-      const jobs=Array.from(rows.values()).sort((a,b)=>b.created-a.created)
-      for(const row of jobs)if(!row.finished)row.elapsed=Math.max(0,Math.round(Date.now()/1000-row.created))
+      const historyRows=Array.from(rows.values()).sort((a,b)=>b.created-a.created)
+      const locked=historyRows.some(row=>row.watermark&&row.movie) && !(await this.trialAccess(owner))?.orderId
+      const jobs=historyRows.map(({watermark,...row})=>{
+        if(!row.finished)row.elapsed=Math.max(0,Math.round(Date.now()/1000-row.created))
+        if(!watermark||!row.movie)return row
+        return {...row,watermarked:locked,...(locked?{inspected:false,previous:false,checked:false}:{})}
+      })
       return json({enabled:true,draftPrice:30,jobs,outcomes,latestDraftId})
     }
     if(!id.test(job))return missing()
@@ -143,13 +160,31 @@ export class Studio extends DurableObject<Env> {
       const t=await this.store.get<Ticket>(ticket(job))
       if(t?.kind==='draft' && t.result==='released')return json({failedDraft:t.failure},422)
       if(!t||t.used||!t.units||t.kind!=='draft'||t.result!=='spent')return missing()
-      return this.draft(root,job)
+      return this.draft(root,job,t)
     }
     const row=await this.store.get<Row>(jobKey(job))
     if(!row||!row.finished)return missing()
     if(part==='original'||part==='previous'||part==='checked'){
       if(!row.movie || (part!=='original'&&!row[part]))return missing()
-      return (await animationArchive(this.bucket,owner,part==='original'?job:job+'-'+part)).download(r)
+      const order=row.watermark ? (await this.trialAccess(owner))?.orderId : undefined
+      if(row.watermark&&!order){
+        // All variants are private. Never fall back to the master, even if the
+        // trial copy is unavailable or the request is for a single byte range.
+        if(part!=='original')return missing()
+        const result=await (await animationArchive(this.bucket,owner,job+'-watermarked')).download(r)
+        result.headers.set('X-Video-Watermarked','1')
+        return result
+      }
+      const result=await (await animationArchive(this.bucket,owner,part==='original'?job:job+'-'+part)).download(r)
+      if(order&&r.method==='GET'&&r.headers.get('X-Download')==='1'&&result.ok){
+        // Record the first explicit export request for refund review. A preview
+        // or a HEAD request is not a download. This never spends credits.
+        const key='download:'+order+':'+job
+        await this.store.transaction(async tx=>{
+          if(!await tx.get(key))await tx.put(key,{requestedAt:Date.now(),part})
+        })
+      }
+      return result
     }
     if((part==='cover'&&row.movie)||(part==='story'&&row.reusable)){
       const obj=await this.bucket.get(file(root,job,part))
@@ -158,12 +193,12 @@ export class Studio extends DurableObject<Env> {
     return missing()
   }
 
-  async draft(root:string,token:string){
+  async draft(root:string,token:string,t:Ticket){
     const obj=await this.bucket.get(file(root,token,'receipt'))
     if(!obj)return json({},503)
     const data=(await obj.json<Record<string,Record<string,unknown>>>())['draft.json']
     const {script,background,roles,uncertain,draftId,draftPoints,targetSeconds}=data
-    return json({script,background,roles,uncertain,draftId,draftPoints,targetSeconds})
+    return json({script,background,roles,uncertain,draftId,draftPoints:t.freeDraft?0:draftPoints,targetSeconds})
   }
 
   async admit(owner:string,root:string,route:string,token:string,raw:string,hash:string):Promise<Response>{
@@ -173,7 +208,7 @@ export class Studio extends DurableObject<Env> {
     if(prev) {
       if(prev.hash!==hash)return json({},409)
       if(prev.result==='released')return json({failedDraft:prev.failure},kind==='draft'?422:400)
-      if(kind==='draft')return prev.result==='spent'?this.draft(root,token):json({pending:true},202)
+      if(kind==='draft')return prev.result==='spent'?this.draft(root,token,prev):json({pending:true},202)
       return json({id:prev.job})
     }
     const input=JSON.parse(raw)
@@ -202,6 +237,7 @@ export class Studio extends DurableObject<Env> {
       // The new attempt can only get this flag from its own final report.
       delete old.incompleteStory
       op.old=old
+      if(old.watermark)op.watermark=true
       op.restore=0
       row={...old,finished:false,stage:'正在排队',recoverable:false,points:units,created:start/1000}
     }else{
@@ -213,7 +249,8 @@ export class Studio extends DurableObject<Env> {
       if(input.draftId){
         if(!id.test(input.draftId))return stale()
         const original=await this.store.get<Ticket>(ticket(input.draftId))
-        if(original?.kind!=='draft'||original.result!=='spent'||original.units!==30||original.used)return stale()
+        if(original?.kind!=='draft'||original.result!=='spent'||original.units!==30||original.used||
+          (original.freeDraft&&credit))return stale()
         op.draftId=input.draftId
         op.drafts.push(input.draftId)
       }
@@ -225,6 +262,10 @@ export class Studio extends DurableObject<Env> {
       }
       row={id:job,title:input.script.trim().split('\n')[0].slice(0,36),duration:input.seconds,
         created:start/1000,elapsed:0,stage:'正在排队',finished:false,movie:false,points:units,...(credit?{draftCredit:credit}:{})}
+      // Stamp only newly admitted films. Existing work and idempotent replays
+      // retain their original delivery rules; client payload fields are ignored.
+      const access=await this.trialAccess(owner)
+      if(access&&!access.orderId)op.watermark=row.watermark=true
     }
     const requestKey=file(root,token,'input-'+hash)
     await this.bucket.put(requestKey,raw,{onlyIf:{etagDoesNotMatch:'*'}})
@@ -340,7 +381,7 @@ export class Studio extends DurableObject<Env> {
     if(status.phase==='ready'){
       const meta=await this.bucket.head(file(op.root,op.token,'input-'+t.hash))
       if(!meta)throw Error('input missing')
-      await put('begin',JSON.stringify({token:op.token,job:op.job,route:op.route,bytes:meta.size}))
+      await put('begin',JSON.stringify({token:op.token,job:op.job,route:op.route,bytes:meta.size,watermark:op.watermark}))
       return
     }
     if(status.phase==='running'||status.phase==='review'){
@@ -380,6 +421,10 @@ export class Studio extends DurableObject<Env> {
     if(status.row.reusable)await keep('story')
     if(status.row.movie){
       if(!status.movie)throw Error('missing movie')
+      if(op.watermark){
+        if(!status.watermarked||status.watermarked.sha===status.movie.sha)return this.complete(op,t,false)
+        await publish('watermarked',status.watermarked)
+      }
       await publish('original',status.movie)
       if(status.previous)await publish('previous',status.previous)
       if(status.checked)await publish('checked',status.checked)
@@ -393,9 +438,12 @@ export class Studio extends DurableObject<Env> {
     if(!ok&&t.kind==='draft'&&!t.failure)t.failure={reason:op.failures>=60?'timeout':'interrupted'}
     if(t.units){
       const db=this.env.COMMERCE_DB
-      const task=await db.prepare('SELECT id,units FROM starter_tasks WHERE account_id=? AND task_key=?')
+      const task=await db.prepare("SELECT id,units FROM starter_tasks WHERE account_id=? AND task_key=? AND task_kind='usage'")
         .bind(op.owner,'stickman-animation-'+op.token).first<{id:string;units:number}>()
-      if(!task||task.units!==t.units)throw Error('missing reservation')
+      // The writer uses 30 to distinguish full scripts from edits. Only the
+      // account's own zero-unit reservation can waive that full-script fee.
+      if(t.kind==='draft'&&t.units===30&&op.route==='commerce/30/draft'&&task?.units===0)t.freeDraft=true
+      else if(!task||task.units!==t.units)throw Error('missing reservation')
       const settled=await (ok?settleTask:releaseTask)(db,task.id)
       if(settled?.state!==result)throw Error('settlement')
     }
@@ -403,7 +451,7 @@ export class Studio extends DurableObject<Env> {
       if(t.kind!=='draft'){
         const row=final??op.old??(await tx.get<Row>(jobKey(op.job)))!
         const elapsed=Math.round((Date.now()-op.start)/1000)+(op.old?.elapsed??0)
-        await tx.put(jobKey(op.job),{...row,created:op.old?.created??op.start/1000,elapsed,
+        await tx.put(jobKey(op.job),{...row,...(op.watermark?{watermark:true}:{}),created:op.old?.created??op.start/1000,elapsed,
           finished:true,movie:ok,stage:ok?'已完成':'生成未完成',points:ok?t.units:0})
         if(op.draftId&&!final){
           const old=await tx.get<Ticket>(ticket(op.draftId))
