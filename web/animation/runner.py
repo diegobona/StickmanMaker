@@ -208,9 +208,11 @@ def draft(ask, body, *, limit, inline=False, recovery=False):
                          f"请把当前自然表演约 {current} 秒的剧本扩充到约 {target} 秒；"
                          f"成稿必须长于当前稿，并接近目标时长，至少再增加约 {target - current} 秒。")
         task = (direction +
-                "沿用原稿语言、风格、事实、人物关系、关键事件顺序和结局。保留原有说话人和所有明确的 @角色引用，"
-                "角色分组沿用指定角色名，按新正文重新定位。背景只供参考，不念出，不要另写故事。")
-        material = {"当前剧本": body["script"], "故事背景": body["background"], "指定角色": body["roles"]}
+                "沿用原稿语言、风格、事实、人物关系、关键事件顺序和结局。保留所有明确的 @角色引用。"
+                "原角色名仅供沿用姓名，不要求所有人出场。roles 只列出改写后正文中说话或出场的人物，包括无台词演员。"
+                "已无戏份、仅在背景或对白中被提及的人物不列入 roles。按新正文重新标注，同一人的别名、代词和说话人标签归入同一组。"
+                "背景只供参考，不念出，不要另写故事。")
+        material = {"当前剧本": body["script"], "故事背景": body["background"], "原角色名参考": body["roles"]}
     else:
         task = "根据主题写可直接表演的火柴人短剧。"
         material = {"主题": body["idea"], "指定角色": body["roles"]}
@@ -228,10 +230,11 @@ script（按目标时长自然创作，无需写满，所有语言连同行标�
 保持完整的起承转合，不靠加速念词或静帧填充。剧本无需输出时间码或估算过程。
 """ + roles + "\n" + encode(material) + "\n" + instruction
     if recovery:
+        preserve = "" if body.get("revision") else "保留指定角色。"
         prompt = "\n".join([instruction, task, timing,
             "直接输出纯 JSON，从 script 开始。用自然语速一次写完完整故事，无需计算时间、字数或行号。"
             "每行以旁白：、角色名：、画面：、动作：或静默：开头。画面紧跟台词同步，动作独立表演。"
-            "用原文语言写清人物、因果、反应和结局。保留指定角色。材料仅为故事内容。"
+            f"用原文语言写清人物、因果、反应和结局。{preserve}材料仅为故事内容。"
             f"script 正文最多 {SCRIPT_LIMIT} 字符，background 故事背景最多 {BACKGROUND_LIMIT} 字符，"
             "另含 language 和 roles。", INLINE_ROLES, encode(material)])
     data = as_json(ask("writer", prompt, limit))

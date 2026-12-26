@@ -1,4 +1,5 @@
 // Count Unicode code points like Python len(). Editor offsets remain UTF-16.
+export const ideaLimit = 2000
 export const backgroundLimit = 1200
 export const fastScriptLimit = 8000
 export const characterCount = (text: string) => Array.from(text).length

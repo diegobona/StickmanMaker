@@ -144,7 +144,8 @@ const privatelyCast = castScript(
 ).identities
 assert(privatelyCast.roster.every((p) => p.voice))
 assert.equal(new Set(privatelyCast.roster.map((p) => p.voice)).size, 4)
-const whole = [...registry.values()].map((p) => '@' + p.name + '：我们走吧。').join('\n')
+// The public library can grow independently of the 12-actor script limit.
+const whole = [...registry.values()].slice(0, 12).map((p) => '@' + p.name + '：我们走吧。').join('\n')
 const dozen = castScript(whole, initial.spec, {}, undefined, 'auto', {}, [], true).identities
 assert.equal(new Set(dozen.spans.map((s) => s.speakerId)).size, 12)
 assert.throws(

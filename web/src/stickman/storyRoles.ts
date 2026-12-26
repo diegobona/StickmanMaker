@@ -190,6 +190,19 @@ export function readStoryRoles(
   return { ...map, hits: map.hits.sort((a, b) => a.start - b.start) }
 }
 
+// Avoid partial names such as "he" in "teacher" when resolving a speaker
+// or displaying a short cast label. Some scripts don't use word separators.
+const wordChar = /[\p{L}\p{M}\p{N}]/u
+const unspaced = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u
+export function inDescription(description: string, name: string) {
+  if (!name) return false
+  if (unspaced.test(name)) return description.includes(name)
+  for (let i = description.indexOf(name); i >= 0; i = description.indexOf(name, i + 1)) {
+    if (!wordChar.test(description[i - 1] ?? '') && !wordChar.test(description[i + name.length] ?? '')) return true
+  }
+  return false
+}
+
 function fillSpeakerLabels(
   map: StoryRoles,
   text: string,
@@ -205,10 +218,16 @@ function fillSpeakerLabels(
     const groups = names.get(name) ?? new Set<number>()
     names.set(name, groups.add(group))
   }
-  for (const [i, g] of map.groups.entries()) register(g.name, i)
+  // Prefer actors actually marked in the script. An empty "Bob" row from
+  // the writer must not take a missed speaker label from "Bob the barista".
+  const active = new Set(map.hits.map(h => h.group))
+  for (const [i, g] of map.groups.entries()) if (active.has(i)) register(g.name, i)
   for (const h of map.hits) {
-    if (kind(text, h.start, h.end) === 'speaker') register(text.slice(h.start, h.end), h.group)
+    const word = text.slice(h.start, h.end)
+    if (kind(text, h.start, h.end) === 'speaker' || (!h.manual && inDescription(map.groups[h.group]?.name ?? '', word)))
+      register(word, h.group)
   }
+  for (const [i, g] of map.groups.entries()) if (!names.has(g.name)) register(g.name, i)
   // The script parser already distinguishes named exchanges from prose with
   // colons. Keep explicit speaker labels usable if the model misses them.
   const speakers = new Set<string>()
@@ -278,19 +297,24 @@ export function editRoles(map: StoryRoles, previous: string, next: string, custo
     if (h.start < c && h.end > a) bindInlineLook(result, next, h, result.groups[h.group]?.pick)
   result.hits.sort((x, y) => x.start - y.start)
 
-  // A portrait alone is enough for animationCast to submit a character. Drop
-  // orphaned @ groups, but keep untagged cast members supplied by the writer.
+  // The general story editor also supports untagged members supplied by the writer.
   const tagged = new Set(map.hits.filter(h => h.manual).map(h => h.group))
-  const used = new Set(result.hits.map(h => h.group))
+  return referencedRoles(result, i => i < map.groups.length && !tagged.has(i))
+}
+
+// Compact groups and remap every reference together, without mutating the
+// source map (it can still be the undo snapshot). Unresolved hits stay at -1.
+export function referencedRoles(map: StoryRoles, keep?: (index: number) => boolean): StoryRoles {
+  const used = new Set(map.hits.map(h => h.group))
   const indices = new Map<number, number>()
-  result.groups = result.groups.filter((_, i) => {
-    // Re-parsing an @ whose look was changed can also create a temporary group.
-    if (!used.has(i) && (tagged.has(i) || i >= map.groups.length)) return false
+  const groups = map.groups.filter((_, i) => {
+    if (!used.has(i) && !keep?.(i)) return false
     indices.set(i, indices.size)
     return true
   })
-  for (const h of result.hits) h.group = indices.get(h.group) ?? -1
-  return result
+  if (groups.length === map.groups.length) return map
+  const hits = map.hits.map(h => ({ ...h, group: indices.get(h.group) ?? -1 }))
+  return { ...map, groups, hits }
 }
 
 export function retainPicks(fresh: StoryRoles, old?: StoryRoles, keepLocal = true): StoryRoles {

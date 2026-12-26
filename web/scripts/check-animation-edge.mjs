@@ -66,6 +66,49 @@ assert.equal(moved.roles.hits[0].start,5)
 assert.equal(moved.roles.hits[0].look,'other')
 assert.equal(moved.roles.groups[0].pick,'p')
 assert.ok(revisionCast('x\nA: hi',before,'A: hey',{groups:[],hits:[]}).checkLooks)
+// A rewrite can return stale or empty groups alongside valid references.
+// A saved look is not evidence that an actor still appears.
+{
+  const short = '画面：Alice pays Bob.\nBob: Thanks!\n动作：She waves.'
+  const long = short + '\nTeller: Hello.\n画面：Miners arrive.'
+  const old = readStoryRoles(long,[
+    {name:'Teller',mentions:[[4,'Teller']]},
+    {name:'Alice',mentions:[[1,'Alice'],[3,'She']]},
+    {name:'Bob the barista',mentions:[[1,'Bob'],[2,'Bob']]},
+    {name:'Miners',mentions:[[5,'Miners']]},
+  ],[])
+  old.groups[0].pick='teacher'
+  old.groups[1].pick='xiaomei'
+  old.hits.find(h=>long.slice(h.start,h.end)==='She').look='xiaoyu'
+  const saved=structuredClone(old)
+  const fresh=readStoryRoles(short,[
+    {name:'Teller',mentions:[]},
+    {name:'Alice',mentions:[[1,'Alice'],[3,'She']]},
+    {name:'Miners',mentions:[[5,'Miners']]},
+    {name:'Bob the barista',mentions:[[1,'Bob']]},
+    {name:'Bob',mentions:[]},
+  ],[])
+  const {roles}=revisionCast(long,old,short,fresh)
+  assert.deepEqual(castNames(short,roles,'Character'),[{name:'Alice'},{name:'Bob'}])
+  assert.deepEqual(roles.hits.map(h=>h.group),[0,1,1,0])
+  const cast=animationCast(short,roles)
+  assert.deepEqual(cast.map(g=>g.name),['Alice','Bob the barista'])
+  assert.deepEqual(cast[0].mentions.map(m=>m.portrait),['xiaomei','xiaoyu'])
+  assert.deepEqual(old,saved)
+  assert.deepEqual(revisionCast(long,old,'旁白：The end.',{groups:[],hits:[]}).roles.groups,[])
+  assert.deepEqual(animationCast('旁白：The end.',{groups:old.groups,hits:[]}),[])
+}
+{
+  // Only a visual reference, no dialogue. Keep uncertain tags unassigned.
+  const text='Visual: Alice sees her.\nBob: I remember the Teller.\nSilence: 1 sec'
+  const fresh=readStoryRoles(text,[
+    {name:'Teller',mentions:[[2,'Teller']]},
+    {name:'Alice',mentions:[[1,'Alice']]},
+  ],[[1,'her']])
+  const {roles}=revisionCast('',{groups:[],hits:[]},text,fresh)
+  assert.deepEqual(roles.groups.map(g=>g.name),['Alice','Bob'])
+  assert.deepEqual(roles.hits.map(h=>h.group),[0,-1,1])
+}
 assert.equal(estimateAnimationCost(36).total.toFixed(2), '2.29')
 assert.equal(estimateAnimationCost(36, true).total.toFixed(2), '4.06')
 assert.equal(estimateAnimationCost(60).extra.toFixed(2), '2.95')
@@ -166,7 +209,8 @@ try {
         if (!output) return route.fulfill({status:422,json:{failedDraft:{
           id,model:body.model,started:Date.now()/1000,reason:'format',billing:'pending',
         }}})
-        return route.fulfill({json:{draftId:id,script:output,background:'ignored',roles:[],uncertain:[]}})
+        const draft = typeof output === 'string' ? {script:output,roles:[]} : output
+        return route.fulfill({json:{draftId:id,background:'ignored',uncertain:[],...draft}})
       }
       draftKeys.push(id)
       drafts.push(req.postDataJSON())
@@ -279,7 +323,7 @@ try {
     assert.equal(await page.locator('.film-row-wide article').count(),films.filter(film=>film.cover.width>film.cover.height).length)
     assert.equal(await page.locator('.film-row-tall article').count(),films.filter(film=>film.cover.width<film.cover.height).length)
     assert.ok((await cards.locator('time').allTextContents()).includes('3:00'))
-    assert.equal(await page.locator('.film-origin').textContent(),'100%由本网站生成')
+    assert.equal(await page.locator('.film-origin').textContent(),'100%由本网站一次性生成')
     const boxes = async selector => page.locator(selector).evaluateAll(items=>items.map(item=>{
       const box=item.getBoundingClientRect()
       return {top:Math.round(box.top),left:Math.round(box.left),width:Math.round(box.width)}
@@ -305,7 +349,11 @@ try {
       await page.keyboard.press('Escape')
       await page.locator('.inspire video').waitFor({state:'detached'})
     }
-    await page.locator('.film-row .film-use').first().click()
+    await page.locator('.film-row-wide .film-use').first().click()
+    assert.match(await input.inputValue(),/1914/)
+    assert.match(await page.locator('.an-length-info').innerText(),/180/)
+    await input.fill('')
+    await page.locator('.film-row-wide .film-use').nth(1).click()
     assert.match(await input.inputValue(),/画画/)
     assert.match(await page.locator('.an-length-info').innerText(),/60/)
     await input.click()
@@ -347,10 +395,10 @@ try {
       'Type it. Make an animation.','Comedy, explainers, stories & more','Many built-in characters',
       'Custom characters welcome','Multiple animation styles',
     ])
-    assert.equal(await page.locator('.film-origin').textContent(),'100% generated on this website')
+    assert.equal(await page.locator('.film-origin').textContent(),'100% generated in one go on this website')
     assert.deepEqual(await ideas.allTextContents(),batch.map(x=>x.en))
     assert.equal(await input.inputValue(),batch[2].prompt.en)
-    assert.ok((await input.inputValue()).length <= 500)
+    assert.ok((await input.inputValue()).length <= 2000)
     await ideas.first().click()
     await page.getByRole('button',{name:'Use example',exact:true}).click()
     assert.equal(await input.inputValue(),batch[0].prompt.en)
@@ -441,7 +489,11 @@ try {
   assert.equal(await offer.locator('a').count(),0)
   await button('关闭积分包').click()
   assert.equal(await button('文案生成').count(),0)
-  await page.locator('#animation-input').fill('@')
+  const promptField = page.locator('#animation-input')
+  await promptField.fill('a'.repeat(1999) + '中!')
+  assert.equal(await promptField.inputValue(), 'a'.repeat(1999) + '中')
+  assert.equal(await page.locator('.an-prompt span').textContent(), '2000 / 2000')
+  await promptField.fill('@')
   assert.doesNotMatch(await page.locator('.an-grid').innerText(),/输入 @|角色库|更换形象/)
   const story = '旁白：风停了，街灯刚刚亮起。\n动作：@小明 敲了敲窗户。\n@小明：你听到声音了吗？'
   const length = page.locator('.an-length')
@@ -472,8 +524,32 @@ try {
   await button('上一步').click()
   await button('返回已生成的剧本').click()
   await page.reload()
+  if (isolated) {
+    for (const [name, nextLanguage] of [['恢复上次剧本（免费）', 'English'], ['Restore last script · Free', '中文']]) {
+      await button(name).waitFor()
+      for (const width of [320, 390, 820, 1000, 1280]) {
+        await page.setViewportSize({width, height:880})
+        const field = await page.locator('#animation-input').boundingBox()
+        const restore = await button(name).boundingBox()
+        const label = await page.locator('.an-examples > span').boundingBox()
+        assert.ok(Math.abs(restore.x + restore.width - field.x - field.width) < 1, name + ' right edge at ' + width)
+        assert.ok(restore.y >= field.y + field.height && restore.y <= label.y + label.height, name + ' below input at ' + width)
+        assert.ok(label.x + label.width < restore.x, name + ' overlaps label at ' + width)
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + ' overflow at ' + width)
+      }
+      await page.locator('.sm-language').click()
+      await button(nextLanguage).click()
+    }
+  }
   await button('恢复上次剧本（免费）').click()
   await page.locator('.sm-credits b').getByText('9,970').waitFor()
+  const regenerate = page.locator('.an-regenerate')
+  const confirmation = page.locator('.an-regenerate-dialog')
+  const replacement = confirmation.locator('textarea')
+  await regenerate.click()
+  assert.equal(await replacement.inputValue(), '山顶')
+  await confirmation.getByText(/未找到原提示词/).waitFor()
+  await button('取消').click()
   assert.equal(draftKeys.length,3)
   await page.getByText('可更换默认形象').waitFor()
   assert.equal(await page.locator('.an-text button').filter({hasText:'添加角色'}).count(),0)
@@ -772,6 +848,10 @@ try {
   assert.equal(tasks.balance,300)
   await trial.getByText('免费试用 · 30 秒').waitFor()
   assert.equal(await reviewLength.count(),0)
+  await regenerate.click()
+  await confirmation.getByText(/剩余试用积分可制作 27 秒/).waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(tasks.balance,300)
   await button('上一步').click()
   await trial.getByText('免费试用 · 27 秒').waitFor()
   // Provider failure and a non-improving draft must not leak through the gate.
@@ -942,6 +1022,129 @@ try {
     assert.equal(await editor.textContent(),longScript)
     await page.keyboard.insertText('x')
     assert.equal(await editor.textContent(),longScript)
+    const ratio = page.getByRole('combobox',{ name:'Aspect ratio' })
+    await ratio.selectOption('16:9')
+    await reviewLength.selectOption('custom')
+    await customTarget.fill('180')
+    const prior = drafts.at(-1).idea
+    const before = tasks.balance
+    const key = draftKeys.at(-1)
+    const submit = confirmation.getByRole('button',{name:'Regenerate · 30 credits'})
+    await regenerate.click()
+    assert.equal(await replacement.inputValue(),prior)
+    await replacement.fill('  ')
+    assert.ok(await submit.isDisabled())
+    await replacement.fill('A second version')
+    await page.route('**/api/stickman/animation/draft',r=>r.fulfill({status:422,json:{failedDraft:{reason:'format'}}}),{times:1})
+    await submit.click()
+    await rewrite.locator('[role=alert]').waitFor()
+    assert.equal(await field.inputValue(),longBackground)
+    assert.equal(await editor.textContent(),longScript)
+    assert.equal(tasks.balance,before)
+    draftOutput='旁白：A new story begins.\n画面：Kai waves.'
+    draftCast={roles:[{name:'Kai',mentions:[[2,'Kai']]}],uncertain:[]}
+    await regenerate.click()
+    await replacement.fill('A second version')
+    await submit.click()
+    await editor.getByText(/A new story begins/).waitFor()
+    await castCards.filter({hasText:'Kai'}).first().waitFor()
+    assert.equal(await field.inputValue(),'山顶')
+    assert.equal(await ratio.inputValue(),'16:9')
+    assert.equal(await customTarget.inputValue(),'180')
+    assert.equal(drafts.at(-1).targetSeconds,180)
+    assert.equal(drafts.at(-1).idea,'A second version')
+    assert.notEqual(draftKeys.at(-1),key)
+    assert.equal(tasks.balance,before-30)
+    assert.equal(await scriptTime.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)')
+    for (const width of [320,390,950,1280]) {
+      await page.setViewportSize({width,height:860})
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      assert.ok((await field.boundingBox()).height >= 110)
+      const box=await page.locator('.an-text .sr-story').boundingBox()
+      assert.ok(box.height>=240)
+      const action=await regenerate.boundingBox()
+      assert.ok(action.y>=box.y+box.height)
+      if(width>900){
+        const expand=await rewrite.locator('button').first().boundingBox()
+        assert.ok(Math.abs(action.y+action.height-expand.y-expand.height)<2)
+      }
+    }
+    // A paid replacement with a stalled automatic trim must resume without another charge.
+    draftOutput=timedStory(201)
+    draftCast=undefined
+    rewriteOutput=undefined
+    await regenerate.click()
+    assert.equal(await replacement.inputValue(),'A second version')
+    await submit.click()
+    await regenerate.filter({hasText:'free'}).waitFor()
+    assert.match(await editor.textContent(),/A new story begins/)
+    const paidCount=drafts.length
+    rewriteOutput=timedStory(160)
+    await regenerate.click()
+    await scriptTime.filter({hasText:'160 sec'}).waitFor()
+    assert.equal(drafts.length,paidCount)
+    assert.equal(tasks.balance,before-60)
+    tasks.trial=true
+    tasks.balance=330
+    await page.reload()
+    await trial.getByText(/30 sec/).waitFor()
+    draftOutput=timedStory(30)
+    await page.locator('#animation-input').fill('An evening walk')
+    await page.locator('.an-go').click()
+    await page.locator('.sm-credits b').getByText('300',{exact:true}).waitFor()
+    await regenerate.click()
+    await confirmation.getByText(/covers 27 seconds/).waitFor()
+    draftOutput=timedStory(27)
+    await submit.click()
+    await scriptTime.filter({hasText:'27 sec'}).waitFor()
+    assert.equal(drafts.at(-1).targetSeconds,27)
+    assert.equal(tasks.balance,270)
+
+    // Carry only the surviving actors through repeated shortening, undo and production.
+    tasks.trial=false
+    tasks.balance=6600
+    await page.reload()
+    const cafe='画面：Alice pays Bob.\nBob: Thanks!'
+    const alice={name:'Alice',mentions:[[1,'Alice']]}
+    const bob={name:'Bob the barista',mentions:[[1,'Bob']]}
+    draftOutput=cafe+'\nTeller: Next!\n静默：110秒\n画面：Miners arrive.'
+    draftCast={roles:[alice,{name:'Teller',mentions:[[3,'Teller']]},bob,{name:'Miners',mentions:[[5,'Miners']]}],uncertain:[]}
+    await page.locator('#animation-input').fill('Explain Bitcoin at a café.')
+    await page.locator('.an-go').click()
+    await reviewLength.selectOption('90')
+    const names=()=>castCards.locator('strong').allTextContents()
+    assert.deepEqual(await names(),['Alice','Teller','Bob','Miners'])
+    for (const [name,look] of [['Teller','Xiaomei'],['Bob','Ajie']]) {
+      await castCards.filter({hasText:name}).getByRole('button').click()
+      await lookDialog.locator('.sr-grid button').filter({hasText:look}).click()
+    }
+    const cut=seconds=>({script:cafe+'\n静默：'+seconds+'秒',roles:[
+      {name:'Teller',mentions:[]},alice,{name:'Miners',mentions:[[5,'Miners']]},bob,{name:'Bob',mentions:[]}
+    ]})
+    rewriteOutput=[cut(100),cut(86)]
+    const shorten=button('Shorten to about 90 sec')
+    await shorten.click()
+    await button('Undo rewrite').waitFor()
+    assert.deepEqual(revisions.at(-1).body.roles,['Alice','Bob the barista'])
+    assert.deepEqual(await names(),['Alice','Bob'])
+    assert.deepEqual(await editor.locator('.sr-tag').allTextContents(),['Alice','Bob','Bob'])
+    await button('Undo rewrite').click()
+    assert.deepEqual(await names(),['Alice','Teller','Bob','Miners'])
+    await castCards.filter({hasText:'Teller'}).getByText(/Xiaomei/).waitFor()
+    await editor.press('Control+End')
+    await editor.press('Shift+Home')
+    await editor.press('Backspace')
+    assert.deepEqual(await names(),['Alice','Teller','Bob'])
+    rewriteOutput=cut(86)
+    await shorten.click()
+    await button('Undo rewrite').waitFor()
+    assert.deepEqual(await names(),['Alice','Bob'])
+    await button('Generate animation · 900 credits').click()
+    await page.getByText(job.title,{exact:true}).waitFor()
+    const submitted=payloads.at(-1)
+    assert.deepEqual(submitted.characters.map(c=>c.name),['Alice','Bob the barista'])
+    assert.deepEqual(submitted.characters[1].mentions.map(m=>m.portrait),['ajie','ajie'])
+    assert.deepEqual(submitted.images.map(i=>i.id),['ajie'])
   }
   assert.deepEqual(errors, [])
   console.log('Edge: creation, current job, refresh, versions, works, playback, download, reuse, credits and resume OK')

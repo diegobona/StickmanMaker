@@ -1,6 +1,6 @@
 import { castNames } from './castNames.ts'
 import { Inspiration } from './Inspiration.tsx'
-import { films, type Film } from './films'
+import { watchFilms, type Film } from './films'
 import { drawExamples, type Example } from './examples.ts'
 import { useStudioLocale } from './studioLocale'
 import { defaultSeconds, pointsPerSecond, newScriptPoints } from './creditPack.ts'
@@ -22,8 +22,8 @@ import { maxSeconds, minSeconds } from './duration.ts'
 import { PortraitImage, useLibrary } from './RoleLibrary.tsx'
 import { CastLookPicker, RoleScript } from './RoleScript.tsx'
 import { profileFor, references, registry, unknownMention } from './identities.ts'
-import { readStoryRoles, animationRoleInstructions as roleInstructions, type StoryRoles } from './storyRoles.ts'
-import { backgroundLimit, fastScriptLimit, characterCount, withinLimit, draftFailure, type DraftFailure } from './draftLimits.ts'
+import { readStoryRoles, referencedRoles, animationRoleInstructions as roleInstructions, type StoryRoles } from './storyRoles.ts'
+import { backgroundLimit, ideaLimit, fastScriptLimit, characterCount, withinLimit, draftFailure, type DraftFailure } from './draftLimits.ts'
 
 function failureMessage(failure: DraftFailure, lang: string) {
   const count = failure.actual
@@ -283,7 +283,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   }
   useEffect(() => {
     const url = new URL(window.location.href)
-    const film = films.find(item => item.slug === url.searchParams.get('example'))
+    const film = watchFilms.find(item => item.slug === url.searchParams.get('example'))
     if (!film || works) return
     url.searchParams.delete('example')
     history.replaceState(history.state, '', url)
@@ -291,9 +291,16 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   }, [])
   const [script, write] = useState('')
   const [bg, background] = useState('')
-  const [map, cast] = useState<StoryRoles>({ groups: [], hits: [] })
+  const [map, setMap] = useState<StoryRoles>({ groups: [], hits: [] })
+  function cast(roles: StoryRoles) {
+    setMap(referencedRoles(roles))
+  }
   const castLabels = useMemo(() => castNames(script, map, lang === 'en' ? 'Character' : '角色'), [script, map, lang])
   const [confirm, show] = useState(false)
+  const regenerateDialog = useRef<HTMLDialogElement>(null)
+  const originalIdea = useRef('')
+  const [replacementIdea, setReplacementIdea] = useState('')
+  const draftSource = confirm ? replacementIdea : idea
   const [who, pick] = useState<number>()
   const [style, choose] = useState(animationStyles[0])
   const [ratio, aspect] = useState(ratios[0])
@@ -339,11 +346,16 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const requested = topic && choice === undefined ? animationRequest(idea) : undefined
   const writing = topic && !confirm
   // Keep the same duration and idempotency key if a poll already shows the draft hold.
-  const pendingTrial = useRef<{ idea: string; seconds: number; draft?: Draft } | undefined>(undefined)
-  const retryTrial = trial && writing && pendingTrial.current?.idea === idea ? pendingTrial.current : undefined
+  const pendingGeneration = useRef<{ idea: string; seconds: number; draft?: Draft } | undefined>(undefined)
+  const retryTrial = trial && writing && pendingGeneration.current?.idea === idea ? pendingGeneration.current : undefined
   const retrySeconds = retryTrial?.seconds ?? 0
   const budget = (balance ?? 0) - (writing ? draftPrice : 0)
   const trialSeconds = trial ? retrySeconds || Math.min(defaultSeconds, affordableSeconds(budget)) : 0
+  const retryReplacement = confirm && pendingGeneration.current?.idea === replacementIdea ? pendingGeneration.current : undefined
+  const replacementSeconds = trial
+    ? retryReplacement?.seconds ?? Math.min(defaultSeconds, affordableSeconds((balance ?? 0) - draftPrice))
+    : 0
+  const replacementShort = !retryReplacement && balance !== undefined && (balance < draftPrice || (trial && !replacementSeconds))
   const selected = trialSeconds || (choice ?? requested ?? (topic ? defaultSeconds : 'auto'))
   const target = selected === 'custom' ? Number(customSeconds) : selected === 'auto' ? undefined : selected
   const estimate = writing ? 0 : animationSeconds(script, lib.active)
@@ -455,7 +467,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       await new Promise(resolve => setTimeout(resolve, 4000))
       r = await submit()
     }
-    if ((r.status === 402 || r.status === 400) && !pendingTrial.current?.draft) pendingTrial.current = undefined
+    if ((r.status === 402 || r.status === 400) && !pendingGeneration.current?.draft) pendingGeneration.current = undefined
     if (r.status === 402) {
       attempts.current.delete(ref)
       throw Error('请先补充积分，当前余额不足。')
@@ -467,7 +479,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     }
     if (endpoint === 'draft' && r.status === 422) {
       attempts.current.delete(ref)
-      if (!pendingTrial.current?.draft) {
+      if (!pendingGeneration.current?.draft) {
         const info = await r.json().catch(() => null)
         setFailure(draftFailure(info?.failedDraft))
       }
@@ -479,7 +491,8 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     return value
   }
   function reset() {
-    pendingTrial.current = undefined
+    pendingGeneration.current = undefined
+    originalIdea.current = ''
     clearRevisions()
     setChoice(undefined)
     setCustomSeconds('')
@@ -510,15 +523,15 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   function draftRoles(draft: Draft, restoring = false) {
     const text = draft.script
     const roles = readStoryRoles(text, draft.roles, draft.uncertain, lib.active)
-    const chosen = references(restoring ? '' : topic ? idea : script, lib.active)
+    const chosen = references(restoring ? '' : topic ? draftSource : script, lib.active)
     for (const group of roles.groups) group.pick ??= chosen.find((p) => p.name === group.name)?.id
-    for (const role of chosen)
-      if (!roles.groups.some((g) => g.pick === role.id)) roles.groups.push({ name: role.name, pick: role.id })
-    return roles
+    return referencedRoles(roles)
   }
   function review(draft: Draft, restoring = false, roles = draftRoles(draft, restoring)) {
     clearRevisions()
     draftId.current = draft.draftId
+    originalIdea.current = restoring ? '' : draftSource
+    pick(undefined)
     if (trialSeconds) setChoice(trialSeconds)
     write(draft.script)
     cast(roles)
@@ -559,7 +572,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     let stalled = 0
     let aim = goal
     if (estimate > limit) {
-      if (trialMode) pendingTrial.current = { idea, seconds: goal, draft }
+      if (trialMode || (confirm && !initialRoles)) pendingGeneration.current = { idea: draftSource, seconds: goal, draft }
       wait('正在精简剧本…')
     }
     // Continue from the best valid version. Only the editor's own estimate
@@ -598,7 +611,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
         }
       }
     }
-    if (trialMode) pendingTrial.current = undefined
+    if (!initialRoles) pendingGeneration.current = undefined
     return { draft: current, roles: map, revisions }
   }
   async function reviewBoundedDraft(draft: Draft, goal: number, limit: number,
@@ -650,22 +663,28 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
       review({ script, background: bg, roles: [], uncertain: [] })
       return
     }
-    setIdea(idea) // Keep the submitted language fixed for retries.
+    const retry = confirm ? retryReplacement : retryTrial
+    const goal = retry ? retry.seconds || undefined : confirm && trial ? replacementSeconds : target
+    if (!confirm) setIdea(idea) // Keep the submitted language fixed for retries.
     void act('正在编剧…', async () => {
       setFailure(undefined)
+      setNotice('')
       try {
-        if (retryTrial?.draft) return await reviewTrialDraft(retryTrial.draft, retryTrial.seconds)
-        if (trialSeconds) pendingTrial.current = { idea, seconds: trialSeconds }
-        const result = await post('draft', {
-          idea,
-          targetSeconds: target ?? null,
+        if ((trial || confirm) && !retry?.draft) pendingGeneration.current = { idea: draftSource, seconds: goal ?? 0 }
+        const result = retry?.draft ?? await post('draft', {
+          idea: draftSource,
+          targetSeconds: goal ?? null,
           roleInstructions,
-          roles: references(idea, lib.active).map((r) => r.name),
+          roles: references(draftSource, lib.active).map((r) => r.name),
         })
-        pendingTrial.current = undefined
+        pendingGeneration.current = undefined
         if (!result) return
-        if (trialSeconds) await reviewTrialDraft(result, trialSeconds)
-        else await reviewGeneratedDraft(result)
+        if (trial && goal) await reviewTrialDraft(result, goal)
+        else await reviewGeneratedDraft(result, false, goal)
+        if (confirm) {
+          if (!trial && choice === undefined) setChoice(goal ?? 'auto')
+          setIdea(draftSource)
+        }
       } catch (e) {
         if (e instanceof Error && e.message.startsWith('请')) throw e
         throw Error('请保留当前输入，编剧结果暂未确认。请稍后重试。')
@@ -811,7 +830,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
               placeholder={topic ? ui('比如，一个小火柴人捡到了迷路的星星，想送它回家…') : undefined}
               aria-label={topic ? ui('创作主题') : ui('原稿')}
               rows={topic ? 5 : 10}
-              maxLength={topic ? 500 : undefined}
+              maxLength={topic ? ideaLimit : undefined}
               disabled={!!busy}
               value={topic ? idea : script}
               onChange={e => {
@@ -822,19 +841,25 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 warn('')
               }}
             />
-            <span>{topic ? idea.length : characterCount(script)} / {topic ? 500 : fastScriptLimit}</span>
+            <span>{topic ? idea.length : characterCount(script)} / {topic ? ideaLimit : fastScriptLimit}</span>
             </div>
             {topic && <div className="an-examples">
               <span>{lang === 'en' ? 'Need an idea?' : '试试这些灵感'}</span>
-              {examples.map(example => <button type="button" key={example.en} className="an-example" data-genre={example.genre[lang]} aria-description={example.genre[lang]} disabled={!!busy}
-                onClick={() => offerExample(example)}>{example[lang]}</button>)}
-              <button type="button" className="an-refresh" disabled={!!busy}
-                aria-label={lang === 'en' ? 'More ideas' : '换一批'} title={lang === 'en' ? 'More ideas' : '换一批'}
-                onClick={() => setExamples(drawExamples)}>
-                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M20 10a8 8 0 0 0-14-3L3 10m0-6v6h6M4 14a8 8 0 0 0 14 3l3-3m0 6v-6h-6"/>
-                </svg>
-              </button>
+              <div className="an-suggestions">
+                {examples.map(example => <button type="button" key={example.en} className="an-example" data-genre={example.genre[lang]} aria-description={example.genre[lang]} disabled={!!busy}
+                  onClick={() => offerExample(example)}>{example[lang]}</button>)}
+                <button type="button" className="an-refresh" disabled={!!busy}
+                  aria-label={lang === 'en' ? 'More ideas' : '换一批'} title={lang === 'en' ? 'More ideas' : '换一批'}
+                  onClick={() => setExamples(drawExamples)}>
+                  <Icon name="refresh" />
+                </button>
+              </div>
+              {!retryTrial?.draft && (!!draftId.current || latestDraftId) && <button type="button" className="an-restore"
+                disabled={!!busy || !lib.ready}
+                onClick={() => draftId.current ? show(true) : void act('正在载入…', restoreDraft)}>
+                <Icon name="history" />
+                {draftId.current ? ui('返回已生成的剧本') : ui('恢复上次剧本（免费）')}
+              </button>}
               <dialog className="sm-pack" ref={replaceDialog} aria-labelledby="example-title">
                 <h2 id="example-title">{lang === 'en' ? 'Replace your current idea?' : '替换当前文案？'}</h2>
                 <p lang={lang}>{suggestion?.prompt[lang]}</p>
@@ -852,11 +877,6 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
               {trial ? (lang === 'en' ? 'Not enough trial credits for a new script and video.' : '试用积分不足以制作新剧本和动画。')
                 : <>{ui('生成新剧本需要')} {draftPrice} {ui('积分，当前积分不足。')}</>}
             </div></div>}
-            {topic && !retryTrial?.draft && (!!draftId.current || latestDraftId) && <button type="button" className="sm-instant"
-              disabled={!!busy || !lib.ready}
-              onClick={() => draftId.current ? show(true) : void act('正在载入…', restoreDraft)}>
-              {draftId.current ? ui('返回已生成的剧本') : ui('恢复上次剧本（免费）')}
-            </button>}
             {lengthPicker(<button className="an-go"
               type="button"
               onPointerEnter={prepareLogin} onFocus={prepareLogin}
@@ -874,7 +894,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
             <label>
               {ui('故事背景')}
               <textarea
-                rows={3}
+                rows={4}
                 value={bg}
                 onChange={(e) => {
                   if (!withinLimit(e.target.value, backgroundLimit)) return warn('故事背景最多 1200 个字符。')
@@ -889,7 +909,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
               <small aria-live="polite">{estimate > 0 && <><Icon name="timer" />{ui('当前剧本预计时长约')} <strong>{estimate} {ui('秒')}</strong></>}</small>
             </div>
             <RoleScript
-              key={undo?.revision ?? 'original'}
+              key={undo?.revision ?? draftId.current ?? 'original'}
               editorId="animation-story"
               castLabels={castLabels}
               text={script}
@@ -903,7 +923,48 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 setFailure(undefined)
               }}
             />
+            {topic && <button type="button" className="an-regenerate"
+              aria-haspopup={retryReplacement?.draft ? undefined : 'dialog'} disabled={!enabled || balance === undefined || invalid}
+              onClick={() => {
+                if (retryReplacement?.draft) return next()
+                setReplacementIdea(retryReplacement?.idea ?? (originalIdea.current || bg))
+                regenerateDialog.current?.showModal()
+              }}>
+              <Icon name="refresh" />
+              {busy === '正在编剧…' ? ui(busy) : retryReplacement?.draft ? ui('继续精简（免费）') :
+                lang === 'en' ? 'Regenerate script' : '重新生成剧本'}
+            </button>}
             </div>
+            <dialog ref={regenerateDialog} className="an-regenerate-dialog" aria-labelledby="regenerate-title">
+              <h2 id="regenerate-title">{lang === 'en' ? 'Regenerate script?' : '重新生成剧本？'}</h2>
+              <p>{lang === 'en'
+                ? 'When the new script is ready, it will replace your script, story background and cast. Your visual style and aspect ratio will stay the same.'
+                : '新剧本生成成功后会替换当前正文、故事背景和角色，保留视频风格和画面比例。'}</p>
+              {!originalIdea.current && bg && <p>{lang === 'en'
+                ? 'The original prompt is unavailable. We filled in the story background instead.'
+                : '未找到原提示词，已用故事背景预填。'}</p>}
+              <label>{lang === 'en' ? 'Story idea' : '创作主题'}
+                <textarea rows={5} maxLength={ideaLimit} value={replacementIdea}
+                  onChange={e => setReplacementIdea(e.target.value)} />
+              </label>
+              {trial && !!replacementSeconds && <p>{lang === 'en'
+                ? `After the ${draftPrice}-credit script, your trial covers ${replacementSeconds} seconds of animation.`
+                : `生成新剧本消耗 ${draftPrice} 积分，剩余试用积分可制作 ${replacementSeconds} 秒动画。`}</p>}
+              {replacementShort && <p role="alert">{lang === 'en'
+                ? 'Not enough credits to regenerate. Your current script is safe.'
+                : '积分不足，无法重新生成。当前剧本已保留。'}</p>}
+              <div>
+                <button type="button" onClick={() => regenerateDialog.current?.close()}>{lang === 'en' ? 'Cancel' : '取消'}</button>
+                <button type="button" disabled={!replacementShort && (!replacementIdea.trim() || !enabled || invalid)}
+                  onClick={() => {
+                    regenerateDialog.current?.close()
+                    if (replacementShort) buy()
+                    else next()
+                  }}>
+                  {replacementShort ? ui('购买积分') : lang === 'en' ? `Regenerate · ${draftPrice} credits` : `重新生成 · ${draftPrice} 积分`}
+                </button>
+              </div>
+            </dialog>
             <div className="an-config">
             <div className="an-role-heading">
               <h2>{ui('本片角色')}</h2>

@@ -180,15 +180,18 @@ class Transport(BaseHTTPRequestHandler):
             # TLS handshake only. No request, credential or prompt sent.
             if not local.WRITER_KEY:
                 return self.send({"ready": False, "writer": False}, 503)
-            try:
-                for host in ("api.tu-zi.com", "api.deepseek.com"):
-                    with socket.create_connection((host, 443), 8) as sock:
+            errors = {}
+            for service, host in (("studio", "api.tu-zi.com"), ("writer", "api.deepseek.com")):
+                try:
+                    with socket.create_connection((host, 443), 15) as sock:
                         with ssl.create_default_context().wrap_socket(sock, server_hostname=host):
                             pass
-                return self.send({"ready": True, "tls": True, "sdk": local.ANTIGRAVITY,
-                                  "renderer": True, "writer": True})
-            except Exception as exc:
-                return self.send({"ready": False, "error": type(exc).__name__}, 503)
+                except OSError as exc:
+                    errors[service] = type(exc).__name__
+            if errors:
+                return self.send({"ready": False, "renderer": True, "tlsErrors": errors}, 503)
+            return self.send({"ready": True, "tls": True, "sdk": local.ANTIGRAVITY,
+                              "renderer": True, "writer": True})
         path = outputs.get(self.path[1:])
         if not path:
             return self.send({}, 404)

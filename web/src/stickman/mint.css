@@ -141,10 +141,15 @@ main.sm {
 }
 .sm .sm-create textarea:focus,.sm .sr-story:focus-within {outline:0;border-color:#478c79;box-shadow:0 0 0 4px #69dcc30d}
 .sm .an-prompt {position:relative}
-.sm .an-examples,.sm .an-examples dialog>div {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.sm .an-examples,.sm .an-suggestions,.sm .an-examples dialog>div {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .sm .an-examples {margin-top:14px;color:var(--muted);font-size:14px}
+.sm .an-suggestions {flex:1}
+.sm .an-examples:not(:has(.an-restore)) .an-suggestions {display:contents}
 .sm .an-examples button {max-width:100%;padding:7px 13px;border-radius:20px;border:1px solid var(--edge);color:var(--ink);background:var(--control);font-size:14px;font-weight:500;white-space:normal;text-align:left}
 .sm .an-examples button:is(:hover,:focus-visible) {color:var(--accent);border-color:var(--accent)}
+.sm[lang=en] .an-examples:has(.an-restore) .an-example {padding-inline:8px}
+.sm .an-examples .an-restore {display:inline-flex;align-items:center;gap:6px;margin-inline-start:auto;padding:8px 0;color:var(--accent);background:transparent;border:0;border-radius:4px;font-size:inherit}
+.sm .an-restore:enabled:is(:hover,:focus-visible) {text-decoration:underline;text-underline-offset:3px}
 .sm .an-examples dialog>div {justify-content:flex-end}
 .sm .an-examples dialog button:last-child {background:var(--accent);color:var(--deep)}
 .sm .sm-create .an-prompt textarea {margin:0;min-height:186px;height:186px;padding:23px 26px 46px;border-radius:15px;font:inherit;font-size:18px;line-height:1.96;letter-spacing:.4px}
@@ -180,7 +185,7 @@ main.sm {
 .an-text,.an-config {padding:32px 34px;min-width:0}
 .an-text {border-right:1px solid var(--line)}
 .an-text>label,.sm .an-form h2 {font-weight:600;font-size:18px}
-.sm .an-text textarea {font-size:16px;line-height:1.8;font-weight:400;min-height:84px;height:86px;margin:14px 0 24px}
+.sm .an-text textarea {font-size:16px;line-height:1.8;font-weight:400;min-height:112px;height:clamp(112px,14vh,156px);margin:12px 0 18px}
 .sm .sr-story {padding:16px;border-radius:12px}
 .sm .sr-story .cm-content {min-height:260px;caret-color:var(--ink)}
 .sm .sr-story .cm-scroller {max-height:54vh;overflow:auto}
@@ -204,9 +209,20 @@ main.sm {
 
 
 .sm .an-config .an-summary {padding:0;border:0;margin-top:12px}
-.sm .an-script-heading {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
-.sm .an-script-heading small:not(:empty) {display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:20px;background:var(--soft);color:var(--accent);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
-.sm .an-script-heading small strong {font-size:18px;color:inherit;white-space:nowrap}
+.sm .an-script-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
+.sm .an-script-heading h2 {margin:0}
+.sm .an-script-heading small:not(:empty) {display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:15px;font-weight:500;font-variant-numeric:tabular-nums}
+.sm .an-script-heading small strong {color:var(--accent);font-size:18px;font-weight:700;white-space:nowrap}
+.sm .an-script-heading svg {width:18px;height:18px;color:var(--accent)}
+.sm .an-text .an-regenerate {display:flex;align-items:center;justify-content:center;gap:7px;padding:8px 12px;margin:12px 0 0 auto;border-radius:9px;border:1px solid var(--accent);color:var(--accent);background:transparent;font-size:14px;font-weight:600}
+.sm .an-text .an-regenerate:enabled:is(:hover,:focus-visible) {background:var(--soft)}
+.sm .an-regenerate-dialog {width:min(490px,94vw);margin:auto;padding:clamp(16px,4vw,26px);border-radius:18px}
+.sm .an-regenerate-dialog p {color:var(--muted);font-size:14px;margin:12px 0}
+.sm .an-regenerate-dialog label {display:block;font-size:15px;font-weight:600}
+.sm .an-regenerate-dialog textarea {margin:8px 0 0;line-height:1.5;font-size:16px;font-weight:400}
+.sm .an-regenerate-dialog>div {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px;margin-top:18px}
+.sm .an-regenerate-dialog button {background:var(--control);color:var(--ink);font-size:14px;border-radius:9px}
+.sm .an-regenerate-dialog button:last-child {background:var(--accent);color:var(--deep);font-weight:600}
 .sm .an-config .an-rewrite:empty {display:none}
 .sm .an-config .an-shortfall {color:var(--ink);font-size:15px}
 .sm .an-config .an-rewrite button {flex:1 0 auto}
@@ -229,6 +245,9 @@ main.sm {
   .sm .an-plane {width:36%}
   .sm .an-create .an-length-options {gap:6px}
   .sm .an-create .an-length legend {margin-right:14px}
+}
+@media(max-width:999px){
+  .sm .an-suggestions {order:1;flex-basis:100%}
 }
 @media(max-width:900px){
   .sm .an-features {gap:7px;margin-bottom:18px;padding-inline:2px}
@@ -282,6 +301,7 @@ main.sm {
   .sm .an-form>small,.sm .an-form>p {margin-inline:14px}
 }
 @media(max-width:365px){
+  .sm .an-examples:has(.an-restore) {font-size:13px}
   .sm .sm-account {gap:6px}
   .sm .sm-top nav a {font-size:13px}
   .sm .an-intro h1 {font-size:18px}
@@ -368,9 +388,17 @@ main.sm {
 }
 
 @media (min-width:901px) {
-  .sm .an-text .sr-story .cm-scroller {max-height:clamp(180px,22vh,315px)}
-  .sm .an-text .sr-story .cm-content {min-height:clamp(165px,21vh,300px)}
-  .sm .an-text .sr-story {padding:10px 14px}
+  .sm .an-text {display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto 1fr auto;column-gap:16px}
+  .sm .an-text>* {grid-column:1/-1}
+  .sm .an-text .sr-story {contain:size;min-height:clamp(240px,28vh,380px);padding:10px 14px}
+  .sm .an-text .sr-story .cm-editor {height:100%}
+  .sm .an-text .sr-story .cm-scroller {max-height:none}
+  .sm .an-text .sr-story .cm-content {min-height:100%}
+  .sm .an-text .sr-actions {grid-area:4/1}
+  .sm .an-text .an-regenerate {grid-area:4/2;align-self:end}
+  .sm .an-config {display:flex;flex-direction:column}
+  .sm .an-config>h2 {margin-top:auto}
+  .sm .an-config .an-length:has(+ .an-rewrite:empty) {margin-bottom:0}
   .sm .an-edit .an-steps {height:90px}
   .sm .an-text,.sm .an-config {padding:26px 32px 20px}
   .sm .an-rewrite {margin-bottom:0}
@@ -380,6 +408,8 @@ main.sm {
   .sm .an-form>small {margin-bottom:12px}
 }
 @media(max-width:400px){
+  .sm .an-script-heading small:not(:empty) {font-size:13px;gap:4px}
+  .sm .an-script-heading small strong {font-size:16px}
   .sm .sm-top .sm-credits {padding:3px 5px;font-size:12px;gap:2px}
   .sm .sm-top .sm-credits svg {width:15px}
   .sm .sm-top .sm-profile summary {width:32px;height:32px}

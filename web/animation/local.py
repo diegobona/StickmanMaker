@@ -418,7 +418,7 @@ class Handler(BaseHTTPRequestHandler):
                         or type(estimate) is not int or estimate<10
                         or (target>=estimate if mode=="shorten" else target<=estimate)):
                     return self.reply(400,{})
-            elif not isinstance(body.get("idea"),str) or not 0<len(body["idea"].strip())<=500:
+            elif not isinstance(body.get("idea"),str) or not body["idea"].strip() or len(body["idea"])>2000:
                 return self.reply(400,{})
             draft_ids=[]
         folder=owner/ident

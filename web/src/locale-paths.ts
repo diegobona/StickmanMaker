@@ -1,5 +1,5 @@
 import { languageNames, type Locale } from './i18n'
-import { films } from './stickman/films'
+import { watchFilms } from './stickman/films'
 import { siteSeo } from './studio/site'
 
 // Only static public pages with localized copy can opt in. A translated header
@@ -16,7 +16,7 @@ for (const path of pages) {
   if (others.length) byPath.set(path, ['en', ...others])
 }
 
-for (const film of films) byPath.set('/examples/' + film.slug, ['en','zh'])
+for (const film of watchFilms) byPath.set('/examples/' + film.slug, ['en','zh'])
 
 export function pageLocales(path: string) {
   return byPath.get(path)

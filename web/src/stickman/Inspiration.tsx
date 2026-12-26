@@ -30,7 +30,7 @@ export function Inspiration({lang, apply}: {lang:'en'|'zh'; apply:(film:Film)=>v
   return <section className="inspire" aria-labelledby="inspire-title">
     {lang === 'en' && <p className="guide-intro">{introduction}</p>}
     <h2 id="inspire-title">{lang === 'en' ? 'Stickman animation examples' : '灵感广场'}</h2>
-    <p className="film-origin">{lang === 'en' ? '100% generated on this website' : '100%由本网站生成'}</p>
+    <p className="film-origin">{lang === 'en' ? '100% generated in one go on this website' : '100%由本网站一次性生成'}</p>
     <div className="film-row film-row-wide">{wide.map(card)}</div>
     <div className="film-row film-row-tall">{tall.map(card)}</div>
     <dialog ref={dialog} aria-labelledby="film-title" onClose={()=>select(undefined)}>

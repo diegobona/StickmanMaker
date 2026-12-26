@@ -1,19 +1,8 @@
-import { kind, type StoryRoles } from './storyRoles.ts'
+import { inDescription, kind, type StoryRoles } from './storyRoles.ts'
 
 const key = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim()
-// A reference alone is not evidence of a name. Avoid partial matches such as
-// "he" in "teacher", while allowing names inside unspaced scripts.
 const word = /[\p{L}\p{M}\p{N}]/u
-const unspaced = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u
 const pronoun = /^(?:he|she|his|her|hers|him|they|them|theirs?|it|its|i|me|my|mine|we|our|us|you|your|himself|herself|themselves|我|你|您|他|她|它|牠|祂|咱|俺|自己)(?:们|們)?(?:的)?$/iu
-
-function inDescription(description: string, name: string) {
-  if (unspaced.test(name)) return description.includes(name)
-  for (let i = description.indexOf(name); i >= 0; i = description.indexOf(name, i + 1)) {
-    if (!word.test(description[i - 1] ?? '') && !word.test(description[i + name.length] ?? '')) return true
-  }
-  return false
-}
 
 export type CastLabel = { name: string; detail?: string }
 

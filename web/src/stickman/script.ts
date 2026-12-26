@@ -32,7 +32,7 @@ for (const [role, names] of Object.entries({
   lead: ['主角', '角色一', '角色甲', '甲', 'lead', 'a', 'speaker 1'],
   guest: ['配角', '角色二', '角色乙', '乙', 'guest', 'b', 'speaker 2'],
   narrator: ['旁白', '解说', 'narrator', 'narration'],
-  silent: ['动作', '出场', '画面', '静默', 'action', 'entrance', 'silent'],
+  silent: ['动作', '出场', '画面', '静默', '停顿', '停留', '同步动作', '独立动作', 'action', 'entrance', 'visual', 'silent', 'silence', 'pause'],
   thought: ['心声', '内心独白', '主角心声', 'thought', 'inner voice'],
   guestThought: ['配角心声', 'guest thought'],
   off: ['画外音', 'offscreen', 'off-screen'],

@@ -2,7 +2,7 @@ import { maxSeconds, minSeconds, requestedSeconds, validDuration } from './durat
 import { pointsPerSecond } from './creditPack.ts'
 import { hanCount, readLabel, speakerName } from './script.ts'
 import { type Catalog, replaceReferences } from './identities.ts'
-import { retainPicks, type StoryRoles } from './storyRoles.ts'
+import { referencedRoles, retainPicks, type StoryRoles } from './storyRoles.ts'
 
 export const animationStyles = ['彩色手绘火柴人', '极简黑白火柴人', '粉笔黑板火柴人']
 export const ratios = ['9:16', '16:9', '1:1']
@@ -63,7 +63,7 @@ export function animationSeconds(text: string, custom: Catalog) {
     }
     const tag = readLabel(line)
     const label = tag?.name ?? ''
-    const pause = /^(?:静默|停顿|停留|silent|pause)$/.test(label)
+    const pause = /^(?:静默|停顿|停留|silent|silence|pause)$/.test(label)
     const action = tag?.role === 'silent' || pause || /^(?:同步动作|独立动作|visual)$/.test(label)
     const labeled = tag && (action || tag.role || /^[@＠]/.test(label) || speakerName(tag.literal))
     const body = replaceReferences(labeled ? tag.value : line, () => '', custom).trim()
@@ -113,13 +113,13 @@ export function revisionGoals(estimate: number, target?: number) {
 // A rewrite changes offsets. Carry global selections by identity, and local
 // overrides only when their original line can be located unambiguously.
 export function revisionCast(before: string, old: StoryRoles, after: string, fresh: StoryRoles) {
+  // A previous selection can style a surviving actor, never add one back.
+  fresh = referencedRoles(fresh)
   const groups = fresh.groups.map((g) => {
     const matches = old.groups.filter((v) => v.name === g.name && v.pick)
     return matches.length === 1 && fresh.groups.filter((v) => v.name === g.name).length === 1
       ? matches[0] : g
   })
-  for (const g of old.groups)
-    if (g.pick && !groups.some((v) => v.name === g.name && v.pick === g.pick)) groups.push(g)
   const hits = []
   let checkLooks = false
   for (const h of old.hits) {
@@ -135,7 +135,8 @@ export function revisionCast(before: string, old: StoryRoles, after: string, fre
     }
     hits.push({ ...h, start: pos + h.start - start, end: pos + h.end - start })
   }
-  return { roles: retainPicks({ ...fresh, groups }, { groups: old.groups, hits }), checkLooks }
+  const roles = retainPicks({ ...fresh, groups }, { groups: old.groups, hits })
+  return { roles: referencedRoles(roles), checkLooks }
 }
 
 // Keep local costumes separate from a character's identity. Never read image names.
@@ -153,5 +154,5 @@ export function animationCast(text: string, map: StoryRoles) {
           portrait: h.look ?? g.pick,
         })),
     }))
-    .filter((g) => g.mentions.length || g.portrait)
+    .filter((g) => g.mentions.length)
 }

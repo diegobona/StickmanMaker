@@ -76,7 +76,10 @@ class Writer(unittest.TestCase):
 
     def test_official_commerce_and_helium_handoff(self):
         idea = "Tell a first-person mystery story. Every night, I receive texts from my future self. At first, they remind me to bring an umbrella or avoid traffic. Then they start warning me against meeting certain people. One night, I receive a chilling message: “Whatever happens, do not text your past self tonight.” Build suspense through narration, dialogue, and inner thoughts, ending with a surprising yet logical twist."
-        self.assertEqual(len(idea),412)
+        idea = idea.ljust(1999, "x") + "!"
+        self.body.update(idea=idea+"?",targetSeconds=180)
+        self.assertEqual(self.request(str(uuid.uuid4()),"commerce/30/draft")[0],400)
+        self.send.assert_not_called()
         self.body.update(idea=idea,targetSeconds=180,model="deepseek-flash")
         script="旁白：My phone lit up at midnight.\n画面：[[1|Mia]] reads a text.\n"
         text=json.dumps(dict(script=script*70,background="A quiet house.",language="en",
@@ -466,6 +469,23 @@ class Writer(unittest.TestCase):
             self.assertEqual(workshop.settled(self.owner/other),0)
             self.body["revisionIds"]=[str(uuid.uuid4())]
             self.assertEqual(self.request(str(uuid.uuid4()),"film")[0],400)
+
+    def test_revision_cast_follows_rewritten_script_even_on_recovery(self):
+        for mode, estimate, target in (("shorten", 120, 90), ("expand", 90, 120)):
+            body = dict(script="画面：Alice 与 Bob 走过银行。\n动作：@classic 向柜员挥手。",
+                        background="柜员在银行工作。", roles=["Alice", "Bob", "柜员"],
+                        roleInstructions="", revision=mode, estimateSeconds=estimate, targetSeconds=target)
+            for recovery in (False, True):
+                with self.subTest(mode=mode, recovery=recovery):
+                    ask = unittest.mock.Mock(return_value=json.dumps(dict(script="画面：@classic 推开门。")))
+                    runner.draft(ask, body, limit=1000, inline=recovery or target>=120, recovery=recovery)
+                    prompt = ask.call_args.args[1]
+                    self.assertIn('"原角色名参考":["Alice","Bob","柜员"]', prompt)
+                    self.assertIn("保留所有明确的 @角色引用", prompt)
+                    self.assertIn("只列出改写后正文中说话或出场的人物", prompt)
+                    self.assertIn("同一人的别名、代词和说话人标签归入同一组", prompt)
+                    self.assertNotIn("保留指定角色", prompt)
+                    self.assertNotIn("保留原有说话人", prompt)
 
     def test_revision_prompt_targets_requested_length(self):
         self.body.pop("idea")

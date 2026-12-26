@@ -34,6 +34,12 @@ function Document({ children }: { children: ReactNode }) {
     <html lang={initialLocale()}>
       <head>
         <HeadContent />
+        <script
+          defer
+          src="https://www.pvuv.ai/f.js"
+          data-site="MkykEQ4U"
+          data-api="https://in.pvuv.ai"
+        ></script>
       </head>
       <body><CommerceNavigation monitorOnly />
         {children}

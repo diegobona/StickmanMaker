@@ -3,7 +3,7 @@ import { bytes, digest, hex, mac, same, type Database } from '../../src/commerce
 import { settleTask, releaseTask } from '../../src/commerce/tasks.ts'
 import { animationArchive, type ArchiveBucket } from '../../src/stickman/animationArchive.ts'
 
-import { backgroundLimit, fastScriptLimit, withinLimit, draftFailure, type DraftFailure } from '../../src/stickman/draftLimits.ts'
+import { backgroundLimit, ideaLimit, fastScriptLimit, withinLimit, draftFailure, type DraftFailure } from '../../src/stickman/draftLimits.ts'
 
 interface Env {
   BOX: DurableObjectNamespace
@@ -188,6 +188,7 @@ export class Studio extends DurableObject<Env> {
       if(!withinLimit(input.script,fastScriptLimit)||!withinLimit(input.background,backgroundLimit))return json({},400)
     }
     if(kind==='draft'){
+      if(!input.revision && (!withinLimit(input.idea,ideaLimit) || !input.idea.trim()))return json({},400)
       if(bytes(raw).length>(input.revision?96*1024:24000)||units!==(input.revision?0:30))return json({},400)
       // Free edits are available only to the account that already wrote a script.
       if(!units){

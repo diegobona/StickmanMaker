@@ -1,5 +1,5 @@
 import { createFileRoute, notFound } from '@tanstack/react-router'
-import { films } from '../stickman/films'
+import { watchFilms } from '../stickman/films'
 import { initialLocale } from '../studio/locale'
 import { publicHref } from '../locale-paths'
 import { routeHead, routeLanguage } from '../route-head'
@@ -9,7 +9,7 @@ import '../stickman/watch.css'
 
 export const Route = createFileRoute('/examples/$slug')({
   loader: ({params}) => {
-    const film = films.find(item => item.slug === params.slug)
+    const film = watchFilms.find(item => item.slug === params.slug)
     if (!film) throw notFound()
     return film
   },

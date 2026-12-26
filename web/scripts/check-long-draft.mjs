@@ -23,10 +23,11 @@ const box={fetch:async (path,init)=>{
   assert.equal(path,'https://render/state')
   return Response.json({boot:'test',phase:'failed',failure:{...failure,private:'redacted'}})
 }}
-studio.env={BOX:{idFromName:n=>n,get:()=>box},ARCHIVE:{async delete(){}}}
+const inputs = []
+studio.env={BOX:{idFromName:n=>n,get:()=>box},ARCHIVE:{async delete(){},put:(_,raw)=>inputs.push(JSON.parse(raw))}}
 studio.ctx={storage:{
   get:k=>records.get(k),
-  transaction:fn=>fn({put:(k,v)=>records.set(k,v),delete:k=>records.delete(k)})
+  transaction:fn=>fn({get:k=>records.get(k),put:(k,v)=>records.set(k,v),delete:k=>records.delete(k),setAlarm(){}})
 }}
 await studio.advance(op,job)
 const stored=records.get('ticket:'+token)
@@ -38,6 +39,12 @@ assert.deepEqual(await read.json(),{failedDraft:failure})
 const replay=await studio.admit('offline',op.root,'commerce/0/draft',token,'{}',job.hash)
 assert.equal(replay.status,422)
 assert.deepEqual(await replay.json(),{failedDraft:failure})
+const submitIdea = idea => studio.admit('offline',op.root,'commerce/30/draft',crypto.randomUUID(),JSON.stringify({idea}),job.hash)
+const fullIdea = '历史'.repeat(1000)
+assert.equal((await submitIdea(fullIdea + '!')).status,400)
+assert.equal((await submitIdea('   ')).status,400)
+assert.equal((await submitIdea(fullIdea)).status,202)
+assert.deepEqual(inputs,[{idea:fullIdea}])
 assert.deepEqual(draftFailure({reason:'arbitrary provider text',actual:123}),{reason:'unknown'})
 assert.ok(withinLimit('🌍'.repeat(8000),8000))
 assert.ok(!withinLimit('🌍'.repeat(8001),8000))

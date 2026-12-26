@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { existsSync, statSync } from 'node:fs'
-import { films } from '../src/stickman/films.ts'
+import { films, watchFilms } from '../src/stickman/films.ts'
 
 const expected = [
   {
-    id: 'gym', slug: 'first-day-at-the-gym', seconds: 30, ratio: '16:9', cover: [960, 540],
+    id: 'gym-vertical', slug: 'first-day-at-the-gym', seconds: 30, ratio: '9:16', cover: [720, 1280],
     prompt: 'A gym newbie pretends to be an expert, misuses every machine, and gets effortlessly outperformed by a grandma.',
   },
   {
@@ -12,8 +12,8 @@ const expected = [
     prompt: 'I meet my future self in a café. I eagerly ask about my future, but he only came to tell me to sleep earlier tonight. Funny dialogue with a heartfelt ending.',
   },
   {
-    id: 'cat', slug: 'your-cat-interrogates-you', seconds: 30, ratio: '9:16', cover: [960, 1706],
-    prompt: 'POV: You come home at 2 AM. Your cat interrogates you like a detective about your late return and the smell of another cat.',
+    id: 'truce', slug: 'the-christmas-truce-of-1914', seconds: 180, ratio: '16:9', cover: [960, 540],
+    prompt: 'Tell the story of the 1914 Christmas Truce through two fictional soldiers, Wilhelm, a German teacher, and Arthur, a British farmhand. Open on the Western Front on Christmas Eve. A carol crosses the trenches. Follow the soldiers into no man’s land as they share a photograph, a carved wooden horse and a game of football. End at dawn with a promise neither knows how to keep. Use restrained narration, brief dialogue and quiet pauses.',
   },
   {
     id: 'futuretexts', slug: 'texts-from-my-future-self', seconds: 180, ratio: '16:9', cover: [960, 540],
@@ -23,8 +23,9 @@ const expected = [
 assert.equal(films.length, 8)
 assert.equal(new Set(films.map(film => film.id)).size, films.length)
 assert.equal(new Set(films.map(film => film.slug)).size, films.length)
-assert.equal(films.filter(film => film.cover.width > film.cover.height).length, 3)
-assert.equal(films.filter(film => film.cover.width < film.cover.height).length, 5)
+assert.deepEqual(films.filter(f => f.cover.width > f.cover.height).map(f => f.id), ['truce', 'twogirl', 'futuretexts'])
+assert.deepEqual(films.filter(f => f.cover.width < f.cover.height).map(f => f.id), ['yunshi', 'facebook', 'btc', 'futurecafe', 'gym-vertical'])
+assert.ok(watchFilms.some(f => f.slug === 'your-cat-interrogates-you' && f.id === 'cat'))
 for (const wanted of expected) {
   const film = films.find(item => item.id === wanted.id)
   assert.ok(film, wanted.id)

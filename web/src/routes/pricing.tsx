@@ -68,8 +68,8 @@ function PricingPage() {
               <span aria-hidden="true">i</span>
             </summary>
             <p>{zh
-              ? `按 2026 年 12 月 24 日一家竞争对手公布的 10 分钟一次性永久积分包价格 ${referencePrice} 与本包 ${packPrice} 比较。各平台的动画效果与配音计费方式可能不同。`
-              : `Based on one competitor’s advertised 10-minute, non-expiring credit pack on Dec 24, 2026 (${referencePrice} vs our ${packPrice}). Animation styles and voiceover charges may differ.`}</p>
+              ? `按一家竞争对手公布的 10 分钟一次性永久积分包价格 ${referencePrice} 与本包 ${packPrice} 比较。`
+              : `Based on one competitor’s advertised 10-minute, non-expiring credit pack (${referencePrice} vs our ${packPrice}).`}</p>
           </details>}
           <p>{copy.pricing.creditsDesc}</p>
           <ul>
