@@ -21,7 +21,7 @@ export const Route = createFileRoute('/examples/$slug')({
     const poster = '/inspiration/'+film.id+'.webp'
     const video = {
       '@context':'https://schema.org','@type':'VideoObject',name:film[lang],
-      description:film.summary[lang],inLanguage:'en',thumbnailUrl:[origin+poster],
+      description:film.summary[lang],inLanguage:film.noDialogue ? undefined : 'en',thumbnailUrl:[origin+poster],
       uploadDate:film.uploadDate ?? '2026-12-24',duration:'PT'+film.seconds+'S',
       contentUrl:origin+'/inspiration/'+film.id+'.mp4',url:origin+publicHref(path,lang),
     }
@@ -46,7 +46,7 @@ function Watch() {
     <article>
       <video controls playsInline preload="metadata" aria-label={film[lang]} src={'/inspiration/'+film.id+'.mp4'} poster={'/inspiration/'+film.id+'.webp'} />
       <div>
-        <small>{film.genre[lang]} · {film.seconds}{zh?' 秒':' sec'} · {film.ratio} · {zh?'英语原片':'English'}</small>
+        <small>{film.genre[lang]} · {film.seconds}{zh?' 秒':' sec'} · {film.ratio}{!film.noDialogue && (zh?' · 英语原片':' · English')}</small>
         <h1>{film[lang]}</h1>
         <p>{film.summary[lang]}</p>
         <h2>{zh?'同款提示词':'Try this prompt'}</h2>

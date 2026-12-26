@@ -11,7 +11,7 @@ import {
 } from './google.ts'
 import { mailEnabled } from './mail/index.ts'
 import { locale } from './messages.ts'
-import { chargeHistory, history } from './order-history.ts'
+import { chargeHistory, hasPaidPack, history } from './order-history.ts'
 import {
   changePassword, loginWithPassword, passwordAuthEnabled, registerWithPassword,
   requestPasswordReset, resetPasswordWithToken,
@@ -298,8 +298,10 @@ export async function commerce(request: Request, env: BillingEnv & ResourcesEnv 
     if (action === 'billing' && method === 'GET') {
       const settings = catalog(env)
       const allChannelKeys = Array.from(new Set([...providers, ...Object.keys(channels)]))
+      const orders = await history(db, context, environment, teams, channels, env)
       return json({
-        orders: await history(db, context, environment, teams, channels, env),
+        orders,
+        ...(url.searchParams.has('downloads') ? { hasPaidPack: await hasPaidPack(db, context, environment, orders) } : {}),
         products: settings.products.map(product => {
           const provider = product.provider ?? settings.defaultProvider
           return { sku: product.sku, amount: product.amount, currency: product.currency, kind: product.kind,

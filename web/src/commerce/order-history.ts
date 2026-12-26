@@ -11,6 +11,18 @@ export interface Charge {
   starts: number | null; expires: number | null; held: number; spent: number
 }
 
+// Download access survives spending the credits. History only returns the latest 50 orders.
+export async function hasPaidPack(db: Database, context: AccountContext, mode: Mode, orders: OrderSummary[]) {
+  if (context.kind !== 'personal' || context.role !== 'owner') return false
+  if (orders.some(o => o.kind === 'pack' && o.status === 'paid' && o.units > 0 && o.amount > 0)) return true
+  if (orders.length < 50) return false
+  const guard = scopeGuard(context)
+  return Boolean(await sql(db, `SELECT 1 FROM starter_orders
+    WHERE account_id = ? AND environment = ? AND provider <> 'admin' AND kind = 'pack'
+      AND status = 'paid' AND units > 0 AND minor_amount > 0 AND ${guard.condition} LIMIT 1`,
+  context.accountId, mode, ...guard.values).first())
+}
+
 export async function history(db: Database, context: AccountContext, mode: Mode, teams: boolean, adapters: Adapters, env: BillingEnv = {}) {
   if (context.role !== 'owner') return []
   const guard = scopeGuard(context)

@@ -2,7 +2,7 @@ import { examples, type Example } from './examples.ts'
 
 export type Film = Example & {
   id: string; slug: string; cover: { width: number; height: number }; linkLabel: { en:string; zh:string }
-  summary: { en:string; zh:string }; seconds: number; ratio: string; uploadDate?: string
+  summary: { en:string; zh:string }; seconds: number; ratio: string; uploadDate?: string; noDialogue?: boolean
 }
 const existing = (title: string) => examples.find(item => item.en === title)!
 export const films: Film[] = [
@@ -50,6 +50,14 @@ export const films: Film[] = [
     genre:{zh:'第一人称悬疑', en:'First-person mystery'},
     prompt:{en:'Tell a first-person mystery story. Every night, I receive texts from my future self. At first, they remind me to bring an umbrella or avoid traffic. Then they start warning me against meeting certain people. One night, I receive a chilling message: “Whatever happens, do not text your past self tonight.” Build suspense through narration, dialogue, and inner thoughts, ending with a surprising yet logical twist.',
       zh:'用第一人称讲一个悬疑故事。每晚我都会收到未来自己发来的短信。起初，它们提醒我带伞、避开堵车；后来，它们开始警告我别去见某些人。一天夜里，我收到一条令人毛骨悚然的信息：“无论发生什么，今晚都不要给过去的自己发短信。”用旁白、对白和内心独白层层铺垫，并以一个出人意料却合乎逻辑的反转收尾。'} },
+  { id:'runaway-hat', slug:'the-runaway-hat', zh:'飞走的红帽子', en:'The Runaway Hat',
+    seconds:30, ratio:'9:16', uploadDate:'2026-12-27', noDialogue:true,
+    cover:{ width:720, height:1280 }, genre:{ zh:'无对白动作', en:'Silent action' },
+    linkLabel:{ zh:'火柴人动作喜剧', en:'Stickman comedy' },
+    summary:{en:'A gust of wind sends a red cap flying across the park. A stick figure vaults a bench, ducks under a branch and dives for the brim. The wind has one last trick.',
+      zh:'一阵风把火柴人的红帽子吹跑了。他翻过长椅，躲开树枝，眼看就要抓住帽檐，纵身一扑……风又跟他开了个玩笑。'},
+    prompt:{en:'A gust of wind blows a red cap off a stick figure’s head. He desperately chases it through a park, vaults over a bench, ducks under a tree branch, and makes a dramatic slow-motion dive. He misses and lands face down in the grass. A moment later, the cap gently floats back onto his head. Still lying face down, he gives a thumbs-up.\n\nExaggerated physical comedy, expressive reactions, and a funny ending. No dialogue, no narration, no subtitles.',
+      zh:'一阵风吹走了火柴人头上的红帽子。他在公园里拼命追赶，翻过长椅，低头躲过树枝，最后用一个夸张的慢动作飞扑去抓帽子。他扑了个空，脸朝下摔在草地上。片刻后，帽子轻轻飘回他头上。他趴在地上，默默竖起了大拇指。\n\n用夸张的肢体动作和丰富的表情制造笑点。无对白、无旁白、无字幕。'} },
 ]
 
 // Keep previously published watch links and their prompt actions working off the homepage.

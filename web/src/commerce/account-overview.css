@@ -1,0 +1,185 @@
+/* Personal Google accounts share the creator's dark theme and credit accent. */
+.starter-account.account-overview {
+  --a7s-credit: #f3c367;
+  --a7s-danger: #ffa995;
+  --a7s-serif: "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-family: var(--a7s-serif);
+  max-width: 800px;
+  padding-block: 12px 48px;
+  font-variant-numeric: tabular-nums;
+}
+.account-overview header .commerce-return { color: var(--a7s-ink-muted); font-size: 15px; }
+.account-overview header .commerce-return:hover { color: var(--a7s-seal); }
+.account-overview header select { max-width: 45%; }
+.account-overview h1 {
+  font: 700 clamp(28px, 4vw, 36px)/1.2 var(--a7s-serif);
+  letter-spacing: -.035em;
+  margin: 26px 0 20px;
+}
+.account-overview :is(button, summary, select) { cursor: pointer; }
+.account-overview :is(button, summary, select, a):focus-visible {
+  outline: 2px solid var(--a7s-seal);
+  outline-offset: 3px;
+}
+.account-overview button:disabled { opacity: .6; cursor: default; }
+.account-overview .account-identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+.account-picture {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 50%;
+  color: var(--a7s-seal);
+  background: var(--a7s-seal-soft);
+  box-shadow: 0 0 0 2px var(--a7s-hairline-strong);
+  font-size: 20px;
+  font-weight: 700;
+}
+.account-picture img { width: 100%; height: 100%; object-fit: cover; }
+.account-identity strong { font-size: 17px; font-weight: 600; }
+.account-identity div span { display: block; color: var(--a7s-ink-muted); font-size: 14px; }
+.account-overview .account-identity button {
+  color: var(--a7s-ink-muted);
+  background: transparent;
+  border-color: var(--a7s-hairline-strong);
+  font-size: 14px;
+}
+.account-wallet {
+  background: var(--a7s-surface);
+  border: 1px solid var(--a7s-hairline);
+  border-radius: 20px;
+  padding: 24px 28px;
+  box-shadow: var(--a7s-shadow);
+}
+.account-overview .account-balance h2 {
+  color: var(--a7s-ink-muted);
+  font-size: 15px;
+  font-weight: 500;
+  margin: 0;
+  letter-spacing: normal;
+}
+.account-balance strong {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--a7s-credit);
+  margin-block: 4px 6px;
+  font-size: clamp(34px, 5vw, 44px);
+  font-weight: 700;
+  letter-spacing: -.025em;
+  line-height: 1.16;
+}
+.account-balance strong svg { width: .78em; height: .78em; flex: none; }
+.account-overview .account-balance p { display: flex; align-items: center; gap: 6px; margin: 0; }
+.account-overview .account-unlocked { color: var(--a7s-seal); font-weight: 500; }
+.account-overview .account-offers { margin-top: 20px; }
+.account-overview .account-offers .commerce-product {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: start;
+  padding-top: 18px;
+}
+.account-overview .account-offers .commerce-product:only-child {
+  padding-inline: 0;
+  border-inline: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.account-overview .account-offers h3 { font-size: 19px; font-weight: 600; margin: 0; line-height: 1.45; }
+.account-overview .account-offers p { margin: 3px 0 0; }
+.account-overview .commerce-price { display: contents; }
+.account-overview .commerce-price strong { font-size: 21px; line-height: 1.35; }
+.account-overview .commerce-price button.commerce-primary {
+  grid-column: 1 / -1;
+  color: var(--a7s-on-ink);
+  background: var(--a7s-seal);
+  border: 0;
+  border-radius: 11px;
+  font-size: 17px;
+  font-weight: 650;
+  min-height: 48px;
+}
+.account-overview .commerce-price button.commerce-primary:hover:not(:disabled) {
+  background: var(--a7s-ink-hover);
+  opacity: 1;
+}
+.account-overview #orders { padding: 26px 0 0; border: 0; }
+.account-overview #orders h2, .account-overview #sessions h2 {
+  font-size: 19px;
+  margin: 0 0 12px;
+  letter-spacing: -.015em;
+  color: var(--a7s-ink);
+}
+.account-overview summary { list-style: none; }
+.account-overview summary::-webkit-details-marker { display: none; }
+.account-overview summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+  margin: 0 5px 4px;
+  color: var(--a7s-ink-muted);
+}
+.account-overview details[open] > summary::after { transform: rotate(225deg); margin-block: 4px 0; }
+.account-overview #orders .account-order {
+  display: grid;
+  grid-template-columns: 1.1fr 1.5fr 1fr 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding-block: 16px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.account-order strong { font-weight: 600; }
+.account-order [data-status] { justify-self: end; color: var(--a7s-ink-muted); font-size: 14px; }
+.account-order [data-status="paid"] { color: var(--a7s-seal); }
+.account-order [data-status="failed"] { color: var(--a7s-danger); }
+.account-overview .account-settings {
+  margin-top: 24px;
+  border-top: 1px solid var(--a7s-hairline);
+}
+.account-overview #orders + .account-settings { margin-top: 0; }
+.account-overview .account-settings summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: 18px;
+  color: var(--a7s-ink-muted);
+  font-weight: 500;
+}
+.account-overview summary:hover, .account-overview summary:hover::after { color: var(--a7s-seal); }
+.account-overview #sessions { padding: 8px 0 18px; border: 0; }
+.account-overview #sessions p { margin-block: 2px; }
+.account-overview #delete-account { padding: 0; border: 0; }
+.account-overview #delete-account :is(summary, button.commerce-danger) { color: var(--a7s-danger); }
+.account-overview #delete-account button.commerce-danger { border-color: currentColor; }
+.account-overview #delete-account button.commerce-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--a7s-danger) 14%, transparent);
+}
+@media (max-width: 600px) {
+  .account-overview h1 { margin: 18px 0; }
+  .account-overview .account-identity { gap: 10px; margin-bottom: 20px; }
+  .account-overview .account-identity button { padding-inline: 10px; max-width: 100px; }
+  .account-picture { width: 38px; }
+  .account-wallet { padding: 20px 16px; border-radius: 16px; }
+  .account-overview .account-offers .commerce-product { gap: 12px 8px; }
+  .account-overview .account-offers .commerce-product > div:first-child { display: contents; }
+  .account-overview .account-offers h3 { font-size: 17px; }
+  .account-overview .account-offers p { grid-column: 1 / -1; grid-row: 2; margin-top: -8px; }
+  .account-overview .commerce-price strong { font-size: 18px; }
+  .account-overview #orders .account-order { grid-template-columns: 1fr auto auto; gap: 2px 10px; }
+  .account-order time { grid-area: 2 / 1; }
+  .account-order [data-status] { grid-area: 2 / 2; }
+  .account-order::after { grid-area: 1 / 3 / 3; }
+  .account-order span { justify-self: end; }
+}

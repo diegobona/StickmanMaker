@@ -349,14 +349,20 @@ try {
     }))
     const wideDesktop=await boxes('.film-row-wide article'), tallDesktop=await boxes('.film-row-tall article')
     assert.ok(wideDesktop.every(item=>item.top===wideDesktop[0].top))
-    assert.ok(tallDesktop.every(item=>item.top===tallDesktop[0].top))
+    const checkRows=(items,columns)=>{
+      for(const [i,item] of items.entries()){
+        assert.equal(item.left,items[i%columns].left)
+        assert.equal(item.top,items[i-i%columns].top)
+        if(i>=columns)assert.ok(item.top>items[i-columns].top)
+      }
+    }
+    checkRows(tallDesktop,5)
     assert.ok(tallDesktop[0].top>wideDesktop[0].top)
     assert.ok(wideDesktop[0].width>tallDesktop[0].width)
     await page.setViewportSize({width:390,height:880})
     const wideMobile=await boxes('.film-row-wide article'), tallMobile=await boxes('.film-row-tall article')
     assert.ok(wideMobile.every((item,i)=>i===0||item.top>wideMobile[i-1].top))
-    assert.equal(tallMobile[0].top,tallMobile[1].top)
-    assert.ok(tallMobile[2].top>tallMobile[0].top)
+    checkRows(tallMobile,2)
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     await page.setViewportSize({width:1280,height:910})
     assert.equal(await page.locator('.inspire video').count(),0)

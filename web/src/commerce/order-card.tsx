@@ -19,8 +19,9 @@ function subscription(language: Language, order: OrderSummary, active: boolean) 
   return [label, active ? words.active : words.inactive].filter(Boolean).join(' · ')
 }
 
-export function OrderCard({ order, active, name, language, busy, load, manage, onScopeChanged }: {
+export function OrderCard({ order, active, name, language, busy, load, manage, onScopeChanged, compact }: {
   order: OrderSummary; active: boolean; name: string; language: Language; busy: boolean
+  compact?: boolean
   load: (signal: AbortSignal) => Promise<Charge[]>; manage: () => void; onScopeChanged: () => void
 }) {
   const copy = messages[language]
@@ -52,8 +53,13 @@ export function OrderCard({ order, active, name, language, busy, load, manage, o
     return () => controller.abort()
   }, [open, attempt, order.id, order.status, active])
   return <details onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><strong>{name}</strong> · {statusLabel(language, order.status)} · <time>{date(order.created)}</time></summary>
-    <p>{providers[order.provider] ?? order.provider} · {words.order} {formatMoney(language, order.currency, order.amount)}</p>
+    {compact ? <summary className="account-order">
+      <time>{new Date(order.created * 1000).toLocaleDateString(language, { dateStyle: 'medium' })}</time>
+      <strong>{name}</strong>
+      <span>{formatMoney(language, order.currency, order.amount)}</span>
+      <span data-status={order.status}>{statusLabel(language, order.status)}</span>
+    </summary> : <summary><strong>{name}</strong> · {statusLabel(language, order.status)} · <time>{date(order.created)}</time></summary>}
+    <p>{providers[order.provider] ?? order.provider}{!compact && <> · {words.order} {formatMoney(language, order.currency, order.amount)}</>}</p>
     <p><code>{order.id}</code></p>
     {order.kind === 'subscription' && <p>{copy.recurring} · {subscription(language, order, active)}</p>}
     <h3>{words.charges}{charges?.length === 50 && ' · ' + words.recent}</h3>

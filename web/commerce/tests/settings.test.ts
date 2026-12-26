@@ -84,6 +84,33 @@ test('revocation only applies to another active browser of the same user, never 
   assert.equal((await settings(f, stranger)).sessions.length, 1)
 })
 
+test('account downloads reflect unrefunded purchases even beyond the visible order history', async () => {
+  const f = fixture()
+  const owner = await seedIdentity(f.sqlite, 'downloads')
+  const other = await seedIdentity(f.sqlite, 'downloads-other')
+  const read = async (user = owner, path = 'billing?downloads=1') => (await commerce(
+    request(path, undefined, user.cookie, user.context.accountId + ':0'), f.env,
+  )).json()
+  const add = f.sqlite.prepare(`INSERT INTO starter_orders(id, account_id, buyer_id, request_key, provider, environment,
+    sku, product_ref, kind, units, minor_amount, currency, status, created)
+    VALUES (?1, ?2, ?3, ?1, ?4, 'test', 'pack', 'pack', 'pack', 6600, ?5, 'USD', ?6, ?7)`)
+  const order = (id: string, created: number, status: string, amount = 990, provider = 'stripe') =>
+    add.run(id, owner.context.accountId, owner.context.userId, provider, amount, status, created)
+  order('gift', 1, 'paid', 0, 'admin')
+  order('no-charge', 2, 'paid', 0)
+  assert.equal((await read()).hasPaidPack, false)
+  order('purchase', 3, 'paid')
+  assert.equal((await read()).hasPaidPack, true)
+  assert.equal((await read(other)).hasPaidPack, false)
+  assert.equal((await read(owner, 'billing')).hasPaidPack, undefined)
+  for (let i = 0; i < 50; i++) order('open-' + i, i + 4, 'open')
+  const result = await read()
+  assert.equal(result.orders.length, 50)
+  assert.equal(result.hasPaidPack, true)
+  f.sqlite.prepare("UPDATE starter_orders SET status = 'refunded' WHERE id = 'purchase'").run()
+  assert.equal((await read()).hasPaidPack, false)
+})
+
 test('order totals and actual charges are distinct, scoped, redacted and free of unconfigured portal links', async () => {
   const f = fixture()
   const { context, cookie } = await seedIdentity(f.sqlite, 'orders')

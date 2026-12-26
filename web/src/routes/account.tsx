@@ -11,9 +11,11 @@ import { resolveRequestedSku } from '../commerce/offer-selection.ts'
 import { settingsCopy } from '../commerce/settings-copy.ts'
 import type { Preferences, Settings } from '../commerce/settings.ts'
 import type { Charge, OrderSummary } from '../commerce/order-history.ts'
-import { OrderCard } from '../commerce/order-card.tsx'
+import { formatMoney, OrderCard } from '../commerce/order-card.tsx'
+import { AccountBalance, AccountIdentity, type GoogleProfile, overviewCopy } from '../commerce/account-overview.tsx'
 import { TurnstileWidget } from '../components/TurnstileWidget.tsx'
 import '../commerce/account.css'
+import '../commerce/account-overview.css'
 
 export const Route = createFileRoute('/account')({ component: Account })
 declare const __OFFICIAL_DEMO__: boolean
@@ -26,10 +28,21 @@ type Service = { status: 'local' | 'ready' | 'setup' | 'protected_demo'; canEmai
 type Space = { id: string; kind: 'personal' | 'team'; role: 'owner' | 'member' }
 type AccountState = Omit<Space, 'id'> & {
   accountId: string; scopeVersion: number; session?: string; teams: boolean; agent: boolean; files?: boolean; accounts: Space[]; settings?: Settings
+  welcome?: boolean; profile?: GoogleProfile
 }
+function personalAccount(space: AccountState) {
+  return space.kind === 'personal' && space.role === 'owner' && !space.teams && space.accounts.length <= 1 &&
+    space.settings?.method === 'google'
+}
+
+function readBilling(space: AccountState, options: Options) {
+  return api<Billing>(personalAccount(space) ? 'billing?downloads=1' : 'billing', options)
+}
+
 type Access = { units: number; features: string[]; subscriptions: string[] }
 type Billing = {
   orders: OrderSummary[]
+  hasPaidPack?: boolean
   products: {
     sku: string; amount: number; currency: string; available: boolean; kind: 'pack' | 'subscription' | 'feature'
     units: number; interval?: string; display?: Record<string, { name: string; description?: string }>
@@ -116,7 +129,7 @@ function Account() {
 
     const retry = watchCheckout(space, snapshot.billing.orders, options.signal, async (id, signal, initialPaid) => {
       const request = { ...options, signal }
-      const billing = initialPaid ? snapshot.billing : await api<Billing>('billing', request)
+      const billing = initialPaid ? snapshot.billing : await readBilling(space, request)
       const order = billing.orders.find(item => item.id === id)
       if (!order || order.status === 'open') return false
       // Show a confirmed charge even if the following entitlement or settings read fails.
@@ -157,7 +170,7 @@ function Account() {
       const space = await api<AccountState>('account?settings=1', { signal })
       const options = { signal, scope: space.accountId + ':' + space.scopeVersion, session: space.session }
       const [access, billing, memberRows] = await Promise.all([
-        api<Access>('entitlements', options), api<Billing>('billing', options),
+        api<Access>('entitlements', options), readBilling(space, options),
         space.kind === 'team' && space.role === 'owner' ? api<Member[]>('members', options) : Promise.resolve([]),
       ])
       if (signal.aborted) return
@@ -205,7 +218,12 @@ function Account() {
   }, [identity])
 
   useEffect(() => {
-    if (!checking && dashboard && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView()
+    if (checking || !dashboard || !location.hash) return
+    const id = location.hash.slice(1)
+    const target = document.getElementById(id) ?? (id === 'orders' ? document.getElementById('credits') : null)
+    const settings = target?.closest<HTMLDetailsElement>('details.account-settings')
+    if (settings) settings.open = true
+    target?.scrollIntoView()
   }, [checking, dashboard])
 
   useEffect(() => {
@@ -430,11 +448,12 @@ function Account() {
   const accountUnavailable = <p className="commerce-note" role="status">{copy.unavailable}{' '}
     <button type="button" disabled={busy} onClick={() => void refresh()}>{words.retry}</button>
   </p>
-  return <main className="starter-account" lang={language} aria-busy={checking || busy}>
+  const compact = dashboard && !login && !resetToken && personalAccount(dashboard.space)
+  return <main className={compact ? 'starter-account account-overview' : 'starter-account'} lang={language} aria-busy={checking || busy}>
     <header>
-      <a className="commerce-return" href="/" onClick={() => {
+      <a className="commerce-return" href={compact && language === 'zh' ? '/zh' : '/'} onClick={() => {
         try { localStorage.setItem('starter.language', language) } catch { /* Optional. */ }
-      }}>← {copy.back}</a>
+      }}>← {compact ? overviewCopy[language].back : copy.back}</a>
       <select aria-label={copy.language} value={language} onChange={event => changeLanguage(event.target.value)}>
         {locales.map(key => <option key={key} value={key}>{new Intl.DisplayNames([key], { type: 'language' }).of(key)}</option>)}
       </select>
@@ -685,6 +704,131 @@ function DashboardView({ space, access, billing, memberRows, language, local, ca
     if (!matchedSku) return
     document.getElementById('offer-' + matchedSku)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [matchedSku])
+  const compact = personalAccount(space)
+  const labels = overviewCopy[language]
+  const signOut = () => void act(async () => {
+    clearCheckoutSnapshots()
+    await request('logout', { form: {} })
+    disableGoogleAutoSelect()
+    await changed()
+  })
+  const notifications = <>
+    {local && <p className="commerce-local">{copy.local} · {copy.localPayments}</p>}
+    {skuResolution.status === 'unavailable' && <p className="commerce-note" role="status" data-requested-sku={skuResolution.sku}>
+      {words.requestedSkuUnavailable} (<code>{skuResolution.sku}</code>)
+    </p>}
+    {notice && <p role="alert" className="commerce-note" ref={node => { node?.scrollIntoView({ block: 'nearest' }) }}>
+      {copy[notice]} <button type="button" disabled={busy} onClick={() => void refresh()}>{words.retry}</button>
+    </p>}
+  </>
+  const activeSessions = <>
+    <h2>{words.sessions}</h2>
+    {sessions.map(session => <article key={session.id}>
+      <div><strong>{session.browser || words.browser}</strong>
+        {session.current && ' · ' + words.current}
+        <p>{session.started && new Date(session.started * 1000).toLocaleString(language) + ' · '}
+          {words.expires} {new Date(session.expires * 1000).toLocaleDateString(language)}</p>
+      </div>
+      {!session.current && <button type="button" disabled={busy} onClick={() => void act(async () => {
+        await request('revoke-session', { form: { id: session.id } })
+        setSessions(list => list.filter(row => row.id !== session.id))
+      })}>{words.revoke}</button>}
+    </article>)}
+  </>
+  const deleteAccount = settings && !local && <section className="commerce-card" id="delete-account">
+    <details>
+      <summary>{words.deleteAccount}</summary>
+      <p>{words.deleteAccountHint}</p>
+      {space.accounts.some(account => account.kind === 'team') && <p className="commerce-warning">{words.deleteTeamFirst}</p>}
+      {hasBlockingSubs && <div className="commerce-note">
+        <p>{words.deleteActiveSubs}</p>
+        {blockingSubs.map(order => <article key={order.id}>
+          <div><strong>{productName(order.sku)}</strong> · <code>{order.id.slice(0, 8)}</code></div>
+          {space.kind === 'personal' && order.canManage && <button type="button" disabled={busy} onClick={() => void act(async () => {
+            const result = await request<{ url: string }>('portal', { form: { orderId: order.id, language } })
+            location.assign(result.url)
+          })}>{copy.manage} ↗</button>}
+        </article>)}
+      </div>}
+      <form onSubmit={form(async () => {
+        await request('account/delete', { form: { confirm: deleteConfirm } })
+        setDeleteConfirm('')
+        await changed()
+      })}>{controls(<>
+        <input value={deleteConfirm} maxLength={16} placeholder={words.deleteConfirmPlaceholder} required
+          onChange={event => setDeleteConfirm(event.target.value)} />
+        <button type="submit" className="commerce-danger"
+          disabled={deleteConfirm !== 'DELETE' || space.accounts.some(account => account.kind === 'team') || hasBlockingSubs}>
+          {words.deleteAccount}
+        </button>
+      </>)}</form>
+    </details>
+  </section>
+  const resources = <>
+    {hasFiles && space.files && <AccountSlot section="files" {...slot} />}
+    {hasKeys && space.agent && <AccountSlot section="keys" {...slot} />}
+  </>
+  const purchaseOptions = hasOffers && <section className={compact ? "account-offers" : "commerce-card"} id="credits" aria-label={compact ? labels.buy : undefined}>
+    {!compact && <h2>{copy.topUp}</h2>}
+    {skuResolution.status === 'matched' && (!compact || products.length > 1) && <p className="commerce-note" role="status">{words.selectedOffer}</p>}
+    {products.map(product => {
+      const pack = compact && product.kind === 'pack'
+      const item = displayProduct(product)
+      const selected = matchedSku === product.sku
+      return <article
+        className={selected ? 'commerce-product commerce-product-selected' : 'commerce-product'}
+        id={'offer-' + product.sku}
+        data-sku={product.sku}
+        data-selected={selected ? 'true' : undefined}
+        key={product.sku}
+      >
+        <div>
+          <h3>{pack ? labels.credits.replace('{n}', beautifulNumber.format(product.units)) : item.name}</h3>
+          <p>{pack ? labels.terms : item.cadence + (item.detail ? ' · ' + item.detail : '')}</p>
+        </div>
+        <div className="commerce-price">
+          <strong>{formatMoney(language, product.currency, product.amount)}</strong>
+          <button type="button" className="commerce-primary" disabled={busy}
+            onClick={() => void act(() => buy(product.sku))}>{pack ? labels.buy : copy.checkout}</button>
+        </div>
+      </article>
+    })}
+  </section>
+  const orderHistory = <section className="commerce-card" id="orders">
+    <h2>{compact ? labels.orders : copy.orders}{billing.orders.length === 50 && ' · ' + words.recent}</h2>
+    {!billing.orders.length && <p>{copy.emptyOrders}</p>}
+    {billing.orders.map(order => {
+      const product = billing.products.find(candidate => candidate.sku === order.sku)
+      return <OrderCard compact={compact} key={order.id} order={order} language={language} busy={busy}
+        active={access.subscriptions.includes(order.id)}
+        name={compact && order.kind === 'pack' ? labels.credits.replace('{n}', beautifulNumber.format(order.units))
+            : product ? displayProduct(product).name : productName(order.sku)}
+        load={signal => request<Charge[]>('charges?id=' + encodeURIComponent(order.id), { signal })}
+        onScopeChanged={slot.onScopeChanged}
+        manage={() => void act(async () => {
+          const result = await request<{ url: string }>('portal', { form: { orderId: order.id, language } })
+          location.assign(result.url)
+        })} />
+    })}
+  </section>
+
+  if (compact) return <div className="commerce-panels" aria-busy={busy}>
+    <h1>{copy.title}</h1>
+    <AccountIdentity language={language} profile={space.profile} busy={busy} signOut={signOut} />
+    {notifications}
+    <div className="account-wallet">
+      <AccountBalance language={language} units={access.units} paid={billing.hasPaidPack} welcome={space.welcome} />
+      {purchaseOptions}
+    </div>
+    {billing.orders.length > 0 && orderHistory}
+    {resources}
+    <details className="account-settings">
+      <summary>{labels.settings}</summary>
+      <section className="commerce-card" id="sessions">{activeSessions}</section>
+      {deleteAccount}
+    </details>
+  </div>
+
   return <>
     <div className="commerce-page-head">
       <span className="commerce-eyebrow">{copy[space.kind]} · {words[space.role]}</span>
@@ -712,12 +856,7 @@ function DashboardView({ space, access, billing, memberRows, language, local, ca
             {copy[account.kind]}{account.kind === 'team' ? ' ' + account.id.slice(0, 8) : ''} · {words[account.role]}
           </option>)}
         </select>
-        <button type="button" onClick={() => void act(async () => {
-          clearCheckoutSnapshots()
-          await request('logout', { form: {} })
-          disableGoogleAutoSelect()
-          await changed()
-        })}>{copy.signOut}</button>
+        <button type="button" onClick={signOut}>{copy.signOut}</button>
       </>)}</div>
     </section>
     <div className="commerce-layout" aria-busy={busy}>
@@ -732,10 +871,7 @@ function DashboardView({ space, access, billing, memberRows, language, local, ca
         {settings && !local && <a href="#delete-account">{words.deleteAccount}</a>}
       </nav>
       <div className="commerce-panels">
-        {local && <p className="commerce-local">{copy.local} · {copy.localPayments}</p>}
-        {skuResolution.status === 'unavailable' && <p className="commerce-note" role="status" data-requested-sku={skuResolution.sku}>
-          {words.requestedSkuUnavailable} (<code>{skuResolution.sku}</code>)
-        </p>}
+        {notifications}
         {settings && settings.method === 'email' && !settings.emailVerified && <div className="commerce-note" role="alert">
           <p>{words.emailUnverifiedBanner}</p>
           {canEmail ? <form onSubmit={form(async () => {
@@ -748,9 +884,6 @@ function DashboardView({ space, access, billing, memberRows, language, local, ca
           </>)}</form> : <p>{words.mailNotConfiguredVerify}</p>}
           {verifySent && <p role="status">{words.verificationSent}</p>}
         </div>}
-        {notice && <p role="alert" className="commerce-note" ref={node => { node?.scrollIntoView({ block: 'nearest' }) }}>
-          {copy[notice]} <button type="button" disabled={busy} onClick={() => void refresh()}>{words.retry}</button>
-        </p>}
         {settings && profile && draft && <>
           <section className="commerce-card" id="profile">
             <h2>{words.profile}</h2>
@@ -781,12 +914,7 @@ function DashboardView({ space, access, billing, memberRows, language, local, ca
             <article><div><h3>{words.method}</h3>
               <p>{settings.method === 'google' ? 'Google' : copy[settings.method]}{settings.linkedGoogle ? ' · ' + words.googleLinked : ''}</p>
             </div>
-              <button type="button" disabled={busy} onClick={() => void act(async () => {
-                clearCheckoutSnapshots()
-                await request('logout', { form: {} })
-                disableGoogleAutoSelect()
-                await changed()
-              })}>{words.switchUser}</button>
+              <button type="button" disabled={busy} onClick={signOut}>{words.switchUser}</button>
             </article>
             {canGoogle && settings.method === 'email' && !settings.linkedGoogle && (settings.emailVerified ? <form onSubmit={form(async () => {
               const result = await request<{ url: string }>('auth/google/link', { form: { email: linkEmail, language } })
@@ -809,18 +937,7 @@ function DashboardView({ space, access, billing, memberRows, language, local, ca
                 onChange={event => setNewPassword(event.target.value)} /></label>
               <button type="submit">{words.changePassword}</button>
             </>)}</form>}
-            <h2>{words.sessions}</h2>
-            {sessions.map(session => <article key={session.id}>
-              <div><strong>{session.browser || words.browser}</strong>
-                {session.current && ' · ' + words.current}
-                <p>{session.started && new Date(session.started * 1000).toLocaleString(language) + ' · '}
-                  {words.expires} {new Date(session.expires * 1000).toLocaleDateString(language)}</p>
-              </div>
-              {!session.current && <button type="button" disabled={busy} onClick={() => void act(async () => {
-                await request('revoke-session', { form: { id: session.id } })
-                setSessions(list => list.filter(row => row.id !== session.id))
-              })}>{words.revoke}</button>}
-            </article>)}
+            {activeSessions}
           </section>
         </>}
         <section className="commerce-card commerce-balance" id="access">
@@ -833,46 +950,8 @@ function DashboardView({ space, access, billing, memberRows, language, local, ca
           {access.subscriptions.length > 0 && <p>{copy.subscriptions} <strong>{beautifulNumber.format(access.subscriptions.length)}</strong></p>}
         </section>
         {space.role === 'owner' && <>
-          {hasOffers && <section className="commerce-card" id="credits">
-            <h2>{copy.topUp}</h2>
-            {skuResolution.status === 'matched' && <p className="commerce-note" role="status">{words.selectedOffer}</p>}
-            {products.map(product => {
-              const money = new Intl.NumberFormat(language, { style: 'currency', currency: product.currency })
-              const fraction = money.resolvedOptions().maximumFractionDigits ?? 2
-              const item = displayProduct(product)
-              const selected = matchedSku === product.sku
-              return <article
-                className={selected ? 'commerce-product commerce-product-selected' : 'commerce-product'}
-                id={'offer-' + product.sku}
-                data-sku={product.sku}
-                data-selected={selected ? 'true' : undefined}
-                key={product.sku}
-              >
-                <div><h3>{item.name}</h3><p>{item.cadence}{item.detail && ' · ' + item.detail}</p></div>
-                <div className="commerce-price">
-                  <strong>{money.format(product.amount / 10 ** fraction)}</strong>
-                  <button type="button" className="commerce-primary" disabled={busy}
-                    onClick={() => void act(() => buy(product.sku))}>{copy.checkout}</button>
-                </div>
-              </article>
-            })}
-          </section>}
-          <section className="commerce-card" id="orders">
-            <h2>{copy.orders}{billing.orders.length === 50 && ' · ' + words.recent}</h2>
-            {!billing.orders.length && <p>{copy.emptyOrders}</p>}
-            {billing.orders.map(order => {
-              const product = billing.products.find(candidate => candidate.sku === order.sku)
-              return <OrderCard key={order.id} order={order} language={language} busy={busy}
-                active={access.subscriptions.includes(order.id)}
-                name={product ? displayProduct(product).name : productName(order.sku)}
-                load={signal => request<Charge[]>('charges?id=' + encodeURIComponent(order.id), { signal })}
-                onScopeChanged={slot.onScopeChanged}
-                manage={() => void act(async () => {
-                  const result = await request<{ url: string }>('portal', { form: { orderId: order.id, language } })
-                  location.assign(result.url)
-                })} />
-            })}
-          </section>
+          {purchaseOptions}
+          {orderHistory}
         </>}
         {space.teams && <section className="commerce-card" id="teams">
           <h2>{copy.teamAccess}</h2>
@@ -922,37 +1001,8 @@ function DashboardView({ space, access, billing, memberRows, language, local, ca
           </>}
         </section>}
         {output && <output>{output}</output>}
-        {hasFiles && space.files && <AccountSlot section="files" {...slot} />}
-        {hasKeys && space.agent && <AccountSlot section="keys" {...slot} />}
-        {settings && !local && <section className="commerce-card" id="delete-account">
-          <details>
-            <summary>{words.deleteAccount}</summary>
-            <p>{words.deleteAccountHint}</p>
-            {space.accounts.some(account => account.kind === 'team') && <p className="commerce-warning">{words.deleteTeamFirst}</p>}
-            {hasBlockingSubs && <div className="commerce-note">
-              <p>{words.deleteActiveSubs}</p>
-              {blockingSubs.map(order => <article key={order.id}>
-                <div><strong>{productName(order.sku)}</strong> · <code>{order.id.slice(0, 8)}</code></div>
-                {space.kind === 'personal' && order.canManage && <button type="button" disabled={busy} onClick={() => void act(async () => {
-                  const result = await request<{ url: string }>('portal', { form: { orderId: order.id, language } })
-                  location.assign(result.url)
-                })}>{copy.manage} ↗</button>}
-              </article>)}
-            </div>}
-            <form onSubmit={form(async () => {
-              await request('account/delete', { form: { confirm: deleteConfirm } })
-              setDeleteConfirm('')
-              await changed()
-            })}>{controls(<>
-              <input value={deleteConfirm} maxLength={16} placeholder={words.deleteConfirmPlaceholder} required
-                onChange={event => setDeleteConfirm(event.target.value)} />
-              <button type="submit" className="commerce-danger"
-                disabled={deleteConfirm !== 'DELETE' || space.accounts.some(account => account.kind === 'team') || hasBlockingSubs}>
-                {words.deleteAccount}
-              </button>
-            </>)}</form>
-          </details>
-        </section>}
+        {resources}
+        {deleteAccount}
       </div>
     </div>
   </>
