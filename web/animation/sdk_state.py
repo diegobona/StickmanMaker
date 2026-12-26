@@ -6,6 +6,7 @@ from pathlib import Path
 import stat
 from hashlib import sha256
 import batch
+import story_check
 import sdk_export
 from ledger import HELIUM, HELIUM_OUTPUT_CNY, read
 from runner import save
@@ -42,9 +43,9 @@ def offline_candidate(folder):
             (folder/'work/movie.mp4').lstat().st_ctime_ns>failed.stat().st_mtime_ns)
 
 
-def movie_stamp(folder):
+def movie_stamp(folder, name="movie.mp4"):
     try:
-        info=(folder/'work/movie.mp4').lstat()
+        info=(folder/'work'/name).lstat()
     except FileNotFoundError:
         return None
     if stat.S_ISREG(info.st_mode) and info.st_size:
@@ -56,6 +57,7 @@ class Checkpoint:
     def __init__(self,folder,story,notify):
         self.folder,self.story,self.notify=folder,story,notify
         self.stamp=None
+        self.timing_stamp=None
         self.pending_sheet=None
         self.dirty=False
         self.export=None
@@ -75,6 +77,19 @@ class Checkpoint:
 
     def capture(self,before,plan=None,success=True):
         stamp=movie_stamp(self.folder)
+        if success and not stamp and not self.stamp and not plan:
+            timing=movie_stamp(self.folder, "story-timing.json")
+            if timing and timing != self.timing_stamp:
+                self.timing_stamp=timing
+                error=self.folder/'sdk-error.json'
+                try:
+                    note=story_check.preflight(self.folder/'work',self.story)
+                except story_check.IncompleteStory as exc:
+                    self.timing_stamp=None
+                    save(error,dict(detail=str(exc),incompleteStory=True))
+                    return "排时预检未通过，请先修正，不能截断原稿。"+str(exc)
+                error.unlink(missing_ok=True)
+                return note
         if not stamp or self.stamp==stamp:
             if self.export:
                 self.dirty=self.workspace()!=self.export['version']

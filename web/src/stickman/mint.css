@@ -205,17 +205,21 @@ main.sm {
 .sm .an-config .st-settings label,.sm .an-config .an-length .an-duration-select {display:flex;align-items:center;gap:18px;color:var(--muted)}
 .sm .an-config .st-settings select,.sm .an-config .an-duration-select select {min-width:0;flex:1;height:44px;padding-inline:12px}
 .sm .an-config .an-length {margin:18px 0}
-
-
-
+.sm .an-final-duration {display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:14px;font-size:15px;color:var(--ink)}
+.sm .an-final-duration strong {color:var(--accent);font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sm .an-config .an-summary {padding:0;border:0;margin-top:12px}
 .sm .an-script-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
 .sm .an-script-heading h2 {margin:0}
 .sm .an-script-heading small:not(:empty) {display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:15px;font-weight:500;font-variant-numeric:tabular-nums}
 .sm .an-script-heading small strong {color:var(--accent);font-size:18px;font-weight:700;white-space:nowrap}
 .sm .an-script-heading svg {width:18px;height:18px;color:var(--accent)}
-.sm .an-text .an-regenerate {display:flex;align-items:center;justify-content:center;gap:7px;padding:8px 12px;margin:12px 0 0 auto;border-radius:9px;border:1px solid var(--accent);color:var(--accent);background:transparent;font-size:14px;font-weight:600}
-.sm .an-text .an-regenerate:enabled:is(:hover,:focus-visible) {background:var(--soft)}
+.sm .an-script-actions {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:12px}
+.sm .an-script-actions:empty {display:none}
+.sm .an-script-actions button {display:flex;align-items:center;justify-content:center;gap:7px;padding:8px 12px;border-radius:9px;border:1px solid var(--edge);color:var(--ink);background:var(--control);font-size:14px;font-weight:600}
+.sm .an-script-actions .an-regenerate {border-color:var(--accent);color:var(--accent);background:transparent}
+.sm .an-script-actions .an-undo {color:var(--muted);background:transparent}
+.sm .an-script-actions button:enabled:is(:hover,:focus-visible) {border-color:var(--accent);background:var(--soft)}
+.sm .an-text>p[role=alert] {color:#ffac9f}
 .sm .an-regenerate-dialog {width:min(490px,94vw);margin:auto;padding:clamp(16px,4vw,26px);border-radius:18px}
 .sm .an-regenerate-dialog p {color:var(--muted);font-size:14px;margin:12px 0}
 .sm .an-regenerate-dialog label {display:block;font-size:15px;font-weight:600}
@@ -299,6 +303,8 @@ main.sm {
   .sm .an-form>.st-tools button:first-child {padding:6px 0;font-size:14px;gap:0}
   .sm .an-form>.st-tools>button:last-child {font-size:14px;min-width:0;min-height:44px;padding:10px;gap:4px}
   .sm .an-form>small,.sm .an-form>p {margin-inline:14px}
+  .sm .an-script-actions button {flex:1 0 auto;min-height:42px}
+  .sm .an-script-actions .an-regenerate {flex-basis:100%}
 }
 @media(max-width:365px){
   .sm .an-examples:has(.an-restore) {font-size:13px}
@@ -382,20 +388,17 @@ main.sm {
 .an-cost {margin-left:auto;margin-right:18px;gap:20px;color:var(--muted);font-size:15px}
 .an-cost span+span {border-left:1px solid var(--edge);padding-left:20px}
 .an-accessible {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-@media(max-width:780px) {
+@media(max-width:900px) {
   .an-cost {order:-1;flex-basis:100%;flex-wrap:wrap;gap:5px 14px;margin:0 0 12px;font-size:14px}
   .an-cost span+span {border:0;padding:0}
 }
 
 @media (min-width:901px) {
-  .sm .an-text {display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto 1fr auto;column-gap:16px}
-  .sm .an-text>* {grid-column:1/-1}
+  .sm .an-text {display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr}
   .sm .an-text .sr-story {contain:size;min-height:clamp(240px,28vh,380px);padding:10px 14px}
   .sm .an-text .sr-story .cm-editor {height:100%}
   .sm .an-text .sr-story .cm-scroller {max-height:none}
   .sm .an-text .sr-story .cm-content {min-height:100%}
-  .sm .an-text .sr-actions {grid-area:4/1}
-  .sm .an-text .an-regenerate {grid-area:4/2;align-self:end}
   .sm .an-config {display:flex;flex-direction:column}
   .sm .an-config>h2 {margin-top:auto}
   .sm .an-config .an-length:has(+ .an-rewrite:empty) {margin-bottom:0}

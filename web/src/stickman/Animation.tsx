@@ -16,7 +16,7 @@ import {
   animationTiming,
   ratios,
   revisionCast,
-  revisionGoals,
+  scriptEditGoals,
 } from './animation.ts'
 import { maxSeconds, minSeconds } from './duration.ts'
 import { PortraitImage, useLibrary } from './RoleLibrary.tsx'
@@ -57,6 +57,7 @@ type Task = {
   reusable?: boolean
   stage: string
   finished: boolean
+  incompleteStory?: boolean
   elapsed: number
   duration: number
   movie: boolean
@@ -111,6 +112,9 @@ function Progress({ job, estimate }: { job: Task; estimate: number }) {
     {job.points !== undefined && <p>{job.finished ? ui('实际消耗') + ' ' : ui('预计消耗') + ' '}{job.points + (job.draftCredit ?? 0)} {ui('积分')}
       {!!job.draftCredit && (lang === "en" ? ` (includes ${job.draftCredit} for the script)` : `（含剧本 ${job.draftCredit} 积分）`)}
       {job.finished && !job.movie && ' ' + ui('· 动画预留积分已退回')}</p>}
+    {job.finished && !job.movie && job.incompleteStory && (
+      <p>{ui('未能确认视频完整呈现了剧本。请尝试精简剧本或延长视频时长。')}</p>
+    )}
     {!job.finished && <small>{job.movie ? ui('可以先下载，检查完成后可查看最新版。') : ui('离开页面后仍会继续生成。')}</small>}
   </>
 }
@@ -172,6 +176,11 @@ function FilmLength({
             onChange={(e) => choose('custom', e.target.value)} />{ui('秒')}
           <small className="an-duration-limit">{ui('最长')} {maxSeconds} {ui('秒')}</small>
         </label>
+      )}
+      {!action && !!estimate && !!seconds && (
+        <div className="an-final-duration" aria-live="polite" aria-atomic="true">
+          {ui('成片时长')} <strong>{seconds} {ui('秒')}</strong>
+        </div>
       )}
       {(action || invalid || tooLong) && (
         <div className="an-summary">
@@ -359,7 +368,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   const selected = trialSeconds || (choice ?? requested ?? (topic ? defaultSeconds : 'auto'))
   const target = selected === 'custom' ? Number(customSeconds) : selected === 'auto' ? undefined : selected
   const estimate = writing ? 0 : animationSeconds(script, lib.active)
-  const goals = trialSeconds && estimate <= trialSeconds + trialTolerance ? {} : revisionGoals(estimate, target)
+  const goals = trialSeconds && estimate <= trialSeconds + trialTolerance ? {} : scriptEditGoals(estimate, target)
   const { seconds, invalid, tooLong } = animationTiming(estimate, target)
   const filmPrice = points(seconds)
   // A lost response may have reserved the last points. Allow the same key to retrieve it.
@@ -541,11 +550,12 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
   function revise(revision: 'shorten' | 'expand', budgetGoal?: number) {
     const goal = budgetGoal ?? goals[revision]
     if (!enabled || !goal) return
-    void act(revision === 'shorten' ? '正在精简剧本…' : '正在扩充剧本…', async () => {
+    void act(revision === 'shorten' ? '正在精简剧本…' : '正在扩写剧本…', async () => {
       pick(undefined)
       setFailure(undefined)
       setNotice('')
-      if (revision === 'shorten') {
+      // Optional edits get one pass. Only hard limits need an automatic fit.
+      if (revision === 'shorten' && (tooLong || budgetGoal || trial)) {
         const starting: Draft = { script, background: bg, roles: [], uncertain: [] }
         const fitted = await fitDraftWithin(starting, goal, goal, false, false, map)
         for (const id of fitted.revisions.slice(0, -1)) revisionIds.current.push(id)
@@ -641,7 +651,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
     if (!next || !withinLimit(text, fastScriptLimit) || next > maxSeconds ||
         (revision === 'shorten' ? next >= estimate : next <= estimate) ||
         Math.abs(next - goal) >= Math.abs(estimate - goal)) {
-      setNotice('改写结果未更接近目标时长，已保留原稿。')
+      setNotice('剧本长度未按要求调整，已保留原稿。')
       return
     }
     const selectedIds = new Set(references(text, lib.active).map((r) => r.id))
@@ -923,17 +933,42 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 setFailure(undefined)
               }}
             />
-            {topic && <button type="button" className="an-regenerate"
-              aria-haspopup={retryReplacement?.draft ? undefined : 'dialog'} disabled={!enabled || balance === undefined || invalid}
-              onClick={() => {
-                if (retryReplacement?.draft) return next()
-                setReplacementIdea(retryReplacement?.idea ?? (originalIdea.current || bg))
-                regenerateDialog.current?.showModal()
-              }}>
-              <Icon name="refresh" />
-              {busy === '正在编剧…' ? ui(busy) : retryReplacement?.draft ? ui('继续精简（免费）') :
-                lang === 'en' ? 'Regenerate script' : '重新生成剧本'}
-            </button>}
+            <div className="an-script-actions">
+              {topic && <button type="button" className="an-regenerate"
+                aria-haspopup={retryReplacement?.draft ? undefined : 'dialog'} disabled={!enabled || balance === undefined || invalid}
+                onClick={() => {
+                  if (retryReplacement?.draft) return next()
+                  setReplacementIdea(retryReplacement?.idea ?? (originalIdea.current || bg))
+                  regenerateDialog.current?.showModal()
+                }}>
+                <Icon name="refresh" />
+                {busy === '正在编剧…' ? ui(busy) : retryReplacement?.draft ? ui('继续精简（免费）') :
+                  lang === 'en' ? 'Regenerate script' : '重新生成剧本'}
+              </button>}
+              {!filmShort && goals.shorten && (
+                <button type="button" disabled={!enabled} onClick={() => revise('shorten')}>{ui('精简')}</button>
+              )}
+              {!trial && !filmShort && goals.expand && (
+                <button type="button" disabled={!enabled} onClick={() => revise('expand')}>{ui('扩写')}</button>
+              )}
+              {undo && (
+                <button type="button" className="an-undo" onClick={() => {
+                  write(undo.script)
+                  if (undo.timing) {
+                    setChoice(undo.timing.choice)
+                    setCustomSeconds(undo.timing.custom)
+                  }
+                  cast(undo.map)
+                  pick(undefined)
+                  setUndo(undefined)
+                  setFailure(undefined)
+                  warn('')
+                  setNotice('已恢复改写前的剧本和角色。')
+                }}>{ui('撤销改写')}</button>
+              )}
+            </div>
+            {(notice || busy.includes('剧本')) && <p role="status">{ui(notice || busy)}</p>}
+            {failure && <p role="alert">{failureMessage(failure,lang)} {ui('未能改写，已保留当前剧本。')}</p>}
             </div>
             <dialog ref={regenerateDialog} className="an-regenerate-dialog" aria-labelledby="regenerate-title">
               <h2 id="regenerate-title">{lang === 'en' ? 'Regenerate script?' : '重新生成剧本？'}</h2>
@@ -1030,33 +1065,6 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                     {lang === 'en' ? `Use ${estimate} seconds` : `按剧本时长制作（${estimate} 秒）`}
                   </button>)}
               {filmShort && buyButton}
-              {!filmShort && goals.shorten && (
-                <button type="button" disabled={!enabled} onClick={() => revise('shorten')}>
-                  {ui('AI 精简至约')} {goals.shorten} {ui('秒')}
-                </button>
-              )}
-              {!trial && !filmShort && goals.expand && (
-                <button type="button" disabled={!enabled} onClick={() => revise('expand')}>
-                  {ui('AI 扩充至约')} {goals.expand} {ui('秒')}
-                </button>
-              )}
-              {undo && (
-                <button type="button" onClick={() => {
-                  write(undo.script)
-                  if (undo.timing) {
-                    setChoice(undo.timing.choice)
-                    setCustomSeconds(undo.timing.custom)
-                  }
-                  cast(undo.map)
-                  pick(undefined)
-                  setUndo(undefined)
-                  setFailure(undefined)
-                  warn('')
-                  setNotice('已恢复改写前的剧本和角色。')
-                }}>{ui('撤销改写')}</button>
-              )}
-              {(notice || busy.includes('剧本')) && <div role="status">{ui(notice || busy)}</div>}
-              {failure && <p role="alert">{failureMessage(failure,lang)} {ui('未能改写，已保留当前剧本。')}</p>}
             </div>
             </div>
             </div>
@@ -1074,7 +1082,7 @@ export function Animation({ scope, active, works, setRunning, balance, setBalanc
                 <Icon name="back" />{ui('上一步')}
               </button>
               {!!seconds && !!estimate && !tooLong && <div className="an-cost">
-                <span><Icon name="coin" />{lang === 'en' ? `Animation · ${filmPrice} credits` : `动画消耗 ${filmPrice} 积分`}</span>
+                <span><Icon name="coin" />{seconds} {ui('秒视频')} · {lang === 'en' ? `${filmPrice} credits` : `动画消耗 ${filmPrice} 积分`}</span>
                 <span><Icon name="timer" />{ui('预计制作约')} {Math.ceil(predicted(seconds, jobs) / 60)} {ui('分钟')}</span>
               </div>}
               <button

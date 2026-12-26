@@ -79,8 +79,15 @@ def public_jobs(owner, enabled, recovery_mode, commerce=False):
             row['points'] = j['points'] if movie or not done else 0
             if j.get('draftCredit'):
                 row['draftCredit'] = j['draftCredit']
-        if done and not movie and bool(j.get('commerce')) == commerce and (owner/j['id']/'script.json').is_file():
-            if recovery_mode(owner/j['id'], j):
+        if done and not movie:
+            # Only expose the validation category, never the SDK log or script excerpts.
+            try:
+                error = read(folder/'sdk-error.json')
+            except (OSError, ValueError):
+                error = None
+            if isinstance(error, dict) and error.get('incompleteStory') is True:
+                row['incompleteStory'] = True
+            if bool(j.get('commerce')) == commerce and row['reusable'] and recovery_mode(folder, j):
                 row.update(recoverable=True,attempt=j.get('attempt',0),quote=j.get('points',0))
         rows.append(row)
     drafts = paid_drafts(owner, commerce)

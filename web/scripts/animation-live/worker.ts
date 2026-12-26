@@ -16,7 +16,7 @@ interface Env {
 }
 type Row = {
   id: string; title: string; created: number; elapsed: number; duration: number
-  points: number; draftCredit?: number; finished: boolean; movie: boolean; stage: string
+  points: number; draftCredit?: number; finished: boolean; movie: boolean; stage: string; incompleteStory?: boolean
   attempt?: number; recoverable?: boolean; previous?: boolean; checked?: boolean; inspected?: boolean; reusable?: boolean
 }
 type Artifact = { sha: string; bytes: number }
@@ -199,6 +199,8 @@ export class Studio extends DurableObject<Env> {
       const old=await this.store.get<Row>(jobKey(job))
       if(!old?.finished||old.movie||!old.recoverable||old.attempt!==input.attempt||
         (old as Row&{quote:number}).quote!==units)return json({},400)
+      // The new attempt can only get this flag from its own final report.
+      delete old.incompleteStory
       op.old=old
       op.restore=0
       row={...old,finished:false,stage:'正在排队',recoverable:false,points:units,created:start/1000}

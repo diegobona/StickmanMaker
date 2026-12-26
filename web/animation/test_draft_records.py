@@ -62,6 +62,32 @@ class Writer(unittest.TestCase):
     def account(self):
         return self.request("-", "customer/jobs")[1]
 
+    def test_failed_job_exposes_only_confirmed_story_flag(self):
+        key = str(uuid.uuid4())
+        folder = self.owner/key
+        folder.mkdir(parents=True)
+        job = dict(id=key, submitted=1, finished=2, movie=False, points=600, commerce=True)
+        runner.save(folder/"status.json", job)
+        marker = folder/"sdk-error.json"
+
+        def report():
+            return self.request("-", "commerce/jobs")[1]
+
+        self.assertNotIn("incompleteStory", report()["jobs"][0])
+        marker.write_text("{")
+        self.assertNotIn("incompleteStory", report()["jobs"][0])
+        runner.save(marker, dict(incompleteStory=False))
+        self.assertNotIn("incompleteStory", report()["jobs"][0])
+        runner.save(marker, dict(incompleteStory=True, detail="private text"))
+        failure = report()
+        self.assertIs(failure["jobs"][0]["incompleteStory"], True)
+        self.assertEqual(failure["jobs"][0]["points"], 0)
+        self.assertEqual(failure["outcomes"][key], "released")
+        self.assertNotIn("private text", json.dumps(failure))
+        for state in (dict(job, movie=True), dict(job, finished=0)):
+            runner.save(folder/"status.json", state)
+            self.assertNotIn("incompleteStory", report()["jobs"][0])
+
     def assert_official(self, models):
         self.assertEqual(len(models),self.send.call_count)
         for entry, model in zip(self.send.call_args_list, models):

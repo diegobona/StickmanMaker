@@ -14,6 +14,7 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 import artwork
+import story_check
 import visual_guard
 from ledger import MODEL, HELIUM, HELIUM_RATES, read, input_allowance, usage
 from runner import prepare, save
@@ -58,7 +59,10 @@ def provision(folder, body, pipeline=5):
             shutil.copyfile(src, work/src.name)
             (work/src.name).chmod(0o444)
         os.chown(work, 65534, 65534)
-    return read(folder/"script.json")
+    story = read(folder/"script.json")
+    if story.get("pipeline") == 7:
+        story_check.prepare_cues(work, story)
+    return story
 
 
 def reserve(folder, model, phase, messages, pending_images=0, extra_input=0):
@@ -285,7 +289,7 @@ def silence_ranges(log, seconds):
     return spans
 
 
-def validate_movie(path, story, *, sheet=None):
+def validate_movie(path, story, *, sheet=None, work=None):
     workshop = story.get("pipeline") in (6,7)
     video = visual_guard.decode_args(story["seconds"]) if workshop else ["-map","0:v:0"]
     audio=["-af","silencedetect=noise=-50dB:d=2"] if story.get('pipeline')==7 else []
@@ -326,11 +330,13 @@ def validate_movie(path, story, *, sheet=None):
             v=next(item for item in streams if item['codec_type']=='video')
             a=next(item for item in streams if item['codec_type']=='audio')
             rate=v.get('avg_frame_rate','0/0')
-            return dict(seconds=seconds,width=w,height=h,video=v.get('codec_name'),
+            report = dict(seconds=seconds,width=w,height=h,video=v.get('codec_name'),
                         fps=round(float(Fraction(rate)),3) if rate!='0/0' else None,
                         audio=a.get('codec_name'),sampleRate=a.get('sample_rate'),channels=a.get('channels'),
                         videoSeconds=float(v['duration']),audioSeconds=float(a['duration']),
                         freezeCheck='passed',silence=silence_ranges(log,seconds))
+            report["story"] = story_check.verify(path, work or path.parent/"work", story, report, probe.stdout)
+            return report
 
 
 def finish_messages(folder,story):
@@ -409,7 +415,7 @@ def accept_movie(folder,story,phase,result,revised=False,*,require_exit=True,she
         if data[4:8] != b"ftyp":
             raise ValueError("无效的 MP4 文件")
         tmp.write_bytes(data)
-        report=validate_movie(tmp,story,sheet=sheet) if sheet else validate_movie(tmp,story)
+        report=validate_movie(tmp,story,sheet=sheet,work=work)
         public=target/"movie.mp4"
         if phase=="sdk" and public.is_file():
             prior=read(folder/"sdk-report.json")
@@ -426,7 +432,8 @@ def accept_movie(folder,story,phase,result,revised=False,*,require_exit=True,she
                 previous.replace(target/"previous.mp4")
         tmp.replace(target/"movie.mp4")
     except (ValueError, OSError, subprocess.SubprocessError) as err:
-        save(folder/(phase+"-error.json"),dict(detail=str(err)[-2400:]))
+        save(folder/(phase+"-error.json"),dict(detail=str(err)[-2400:],
+                                              incompleteStory=isinstance(err,story_check.IncompleteStory)))
         raise Pause("本地执行或音视频校验失败") from err
     finally:
         tmp.unlink(missing_ok=True)

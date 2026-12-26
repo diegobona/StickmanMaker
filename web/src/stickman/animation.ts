@@ -105,9 +105,22 @@ export function affordableSeconds(balance: number) {
 
 export function revisionGoals(estimate: number, target?: number) {
   if (!estimate || !validDuration(target)) return {}
-  // Skip small pacing differences unless the script exceeds the submission limit.
+  // A small pacing difference doesn't need a rewrite to match the selection.
   if (estimate <= maxSeconds && Math.abs(estimate - target) <= target * .05) return {}
   return estimate > target ? { shorten: target } : { expand: target }
+}
+
+// Optional edits change the script, not the selected video length. In Auto or
+// when editing away from the selected length, ask for a modest relative change.
+export function scriptEditGoals(estimate: number, target?: number) {
+  if (!estimate || (target !== undefined && !validDuration(target))) return {}
+  const suggested = revisionGoals(estimate, target)
+  if (estimate > maxSeconds) return { shorten: suggested.shorten ?? maxSeconds }
+  const step = Math.round(estimate * .2)
+  return {
+    shorten: estimate > minSeconds ? suggested.shorten ?? Math.max(minSeconds, estimate - step) : undefined,
+    expand: estimate < maxSeconds ? suggested.expand ?? Math.min(maxSeconds, estimate + step) : undefined,
+  }
 }
 
 // A rewrite changes offsets. Carry global selections by identity, and local

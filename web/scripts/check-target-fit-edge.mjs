@@ -46,7 +46,7 @@ const overlong = timed(422), shorter = timed(300), fitted = timed(180)
 let draftOutput = overlong
 let rewriteOutput = [shorter, fitted]
 let rewriteByTarget
-const drafts = [], revisions = []
+const drafts = [], revisions = [], submissions = []
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 try {
@@ -58,6 +58,10 @@ try {
     if (url.origin !== origin) return route.abort()
     if (!url.pathname.startsWith('/api/')) return route.continue()
     if (reads[url.pathname]) return route.fulfill({ json: reads[url.pathname] })
+    if (url.pathname === '/api/stickman/animation/film') {
+      submissions.push(req.postDataJSON())
+      return route.fulfill({ json: { id: req.headers()['idempotency-key'] } })
+    }
     if (url.pathname !== '/api/stickman/animation/draft') return route.abort()
     const id = req.headers()['idempotency-key']
     const body = req.postDataJSON()
@@ -81,6 +85,10 @@ try {
   await page.locator('#animation-input').fill('露西连续三周收到未来自己的短信')
   await page.getByRole('button', { name: '生成剧本', exact: true }).click()
   const scriptTime = page.locator('.an-text .an-script-heading small')
+  const actions = page.locator('.an-text .an-script-actions')
+  const shorten = actions.getByRole('button', { name: '精简', exact: true })
+  const duration = page.locator('.an-config .an-length .an-final-duration')
+  const selection = page.locator('.an-duration-select select')
   await scriptTime.waitFor()
 
   assert.equal(drafts.at(-1).targetSeconds, 180)
@@ -106,8 +114,9 @@ try {
   await page.waitForFunction(()=>document.querySelector('.an-text .an-script-heading small')?.textContent?.includes('422 秒'))
   rewriteOutput = [shorter, fitted]
   const beforeManual = revisions.length
-  await page.getByRole('button', { name: 'AI 精简至约 180 秒', exact: true }).click()
-  await page.waitForTimeout(200)
+  assert.equal(await duration.count(), 0)
+  await shorten.click()
+  await scriptTime.filter({ hasText: '180 秒' }).waitFor()
   assert.equal(revisions.length, beforeManual + 2)
   assert.equal(revisions[beforeManual].body.script, editedOverlong)
   assert.equal(revisions[beforeManual + 1].body.script, shorter)
@@ -124,8 +133,8 @@ try {
   await page.waitForFunction(()=>document.querySelector('.an-text .an-script-heading small')?.textContent?.includes('201 秒'))
   rewriteByTarget = body => body.targetSeconds > 150 ? nearOverlong : fitted
   const beforeAdaptive = revisions.length
-  await page.getByRole('button', { name: 'AI 精简至约 180 秒', exact: true }).click()
-  await page.waitForTimeout(300)
+  await shorten.click()
+  await scriptTime.filter({ hasText: '180 秒' }).waitFor()
   const adaptive = revisions.slice(beforeAdaptive)
   assert.ok(adaptive.length >= 2)
   assert.ok(adaptive[0].body.targetSeconds < 180)
@@ -133,6 +142,70 @@ try {
   assert.equal(await scriptTime.textContent(), '当前剧本预计时长约 180 秒')
   assert.doesNotMatch(await page.locator('body').innerText(), /exceeds the 180-second limit|kept the original|超过 180 秒上限|保留原稿|saved.*resume/i)
   console.log('Edge: new and existing overlong drafts are automatically fitted to 180 seconds OK')
+
+  // Choosing a film duration never implicitly edits the approved text or drops its ending.
+  const withEnding = n => story + '\n' + '旁白：他从口袋里掏出一枚钥匙，小心地打开了窗户。\n'.repeat(n)
+    + '静默：4秒\n旁白：门开了，他终于回家了。\n动作：最后一盏灯熄灭。'
+  const original = withEnding(11), edited = withEnding(10)
+  assert.equal(animationSeconds(original, []), 68)
+  assert.equal(animationSeconds(edited, []), 63)
+  const showDraft = async () => {
+    draftOutput = original
+    rewriteByTarget = undefined
+    rewriteOutput = [edited]
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.locator('#animation-input').fill('深夜归家的故事')
+    await length.getByRole('button', { name: '自动', exact: true }).click()
+    await page.getByRole('button', { name: '生成剧本', exact: true }).click()
+    await scriptTime.filter({ hasText: '68 秒' }).waitFor()
+    assert.equal(await selection.inputValue(), 'auto')
+    await shorten.waitFor()
+    await actions.getByRole('button', { name: '扩写', exact: true }).waitFor()
+  }
+  const generate = seconds => page.getByRole('button', { name: `生成动画 · ${seconds * 10} 积分`, exact: true })
+  const verify = async seconds => {
+    assert.equal(await duration.textContent(), `成片时长 ${seconds} 秒`)
+    assert.equal(await page.locator('.an-cost span').first().textContent(), `${seconds} 秒视频 · 动画消耗 ${seconds * 10} 积分`)
+    assert.ok(await generate(seconds).isEnabled())
+  }
+  const submit = async (seconds, script) => {
+    await verify(seconds)
+    const count = submissions.length
+    await Promise.all([page.waitForResponse('**/api/stickman/animation/film'), generate(seconds).click()])
+    assert.equal(submissions.length, count + 1)
+    assert.equal(submissions.at(-1).seconds, seconds)
+    assert.equal(submissions.at(-1).script, script)
+  }
+  const beforeOptional = revisions.length
+  await showDraft()
+  await verify(68)
+  await selection.selectOption('60')
+  assert.equal(await scriptTime.textContent(), '当前剧本预计时长约 68 秒')
+  await submit(60, original)
+  assert.equal(revisions.length, beforeOptional)
+
+  // One voluntary pass may leave a 63s estimate. The 60s submission remains immediately available.
+  await showDraft()
+  await selection.selectOption('60')
+  await shorten.click()
+  await scriptTime.filter({ hasText: '63 秒' }).waitFor()
+  assert.equal(revisions.length, beforeOptional + 1)
+  assert.equal(revisions.at(-1).body.targetSeconds, 60)
+  assert.equal(revisions.at(-1).body.script, original)
+  await submit(60, edited)
+  assert.equal(revisions.length, beforeOptional + 1)
+
+  await showDraft()
+  await selection.selectOption('custom')
+  await length.getByRole('spinbutton').fill('75')
+  await submit(75, original)
+  await showDraft()
+  await shorten.click()
+  await scriptTime.filter({ hasText: '63 秒' }).waitFor()
+  assert.equal(await selection.inputValue(), 'auto')
+  await submit(63, edited)
+  assert.equal(revisions.length, beforeOptional + 2)
+  console.log('Edge: Auto, custom and 68s script to 60s film preserve the approved ending, exact costs and single-pass edits OK')
 } finally {
   await browser.close()
   await server.close()
