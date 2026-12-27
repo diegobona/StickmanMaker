@@ -83,6 +83,8 @@ def timeline(work, story, report=None):
                 raise IncompleteStory(f"第 {number} 项需要保留指定停顿。")
         elif end > audio_end - .119:
             raise IncompleteStory(f"第 {number} 句太靠近片尾，请为尾音留出至少 0.12 秒。")
+    if story.get("timedDraft") and max(rows[-1]["end"], spoken_end) < seconds - 2:
+        raise IncompleteStory("片尾有超过 2 秒未安排结局动作或台词，请重新分配自然表演时间，不要补空白。")
     return rows
 
 
@@ -148,8 +150,40 @@ def match_voice(np, mix, voice, row):
                                   "请核对整句混音、尾音和时间表后重新输出。")
 
 
+def check_padding(frames, rows):
+    # Reuse the decoded, caption-cropped RGB samples. Inspect across cue
+    # boundaries: splitting a blank into several short shots cannot hide it.
+    fps, size = visual_guard.FPS, visual_guard.FRAME
+    holds = []
+    for row in rows:
+        if row["kind"] != "visual":
+            continue
+        if re.search(r"片尾(?:字幕|文字|卡)|字幕卡|(?:end|title) card|\bcredits\b|"
+                     r"(?:final|on[- ]screen) text", row["text"], re.I):
+            holds.append((row["start"], row["end"]))
+    run = 0
+    for pos in range(0, len(frames), size):
+        frame = frames[pos:pos+size]
+        t = (pos // size + .5) / fps
+        channels = (frame[i::3] for i in range(3))
+        if all(max(c) - min(c) <= 6 for c in channels):
+            run += 1
+            if run >= 2 * fps:
+                raise IncompleteStory(f"约 {t:g} 秒附近连续空白或纯色，请补齐实际表演。")
+        else:
+            run = 0
+    # Detect a still tail shorter than the general ten-second freeze check.
+    tail = frames[-5*fps*size:]
+    frozen = visual_guard.stuck_span(tail, 5)
+    end = len(frames) / size / fps
+    if frozen and frozen[1] == 5 and not any(a <= end-3 and b >= end-1 for a, b in holds):
+        raise IncompleteStory("片尾连续定格，请安排完整的结局动作，不要用静帧补足时长。")
+
+
 def verify(path, work, story, report, frames):
     rows = timeline(work, story, report)
+    if story.get("timedDraft"):
+        check_padding(frames, rows)
     # A black pad cannot stand in for a whole shot, even if another shot
     # follows. Allow intentional fades and black screens in the script.
     samples = memoryview(frames)

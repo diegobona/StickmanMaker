@@ -48,17 +48,25 @@ function actionSeconds(text: string, pause: boolean, holds: number[]) {
   return Math.max(2, otherLetters(text) / 16 + hanCount(text) / 8 + (text.match(/[a-z]+/gi)?.length ?? 0) / 4)
 }
 
+// For a requested silent film, time the visible beats rather than how
+// many words the writer used to describe the set. Explicit timings win.
+function silentBeatSeconds(text: string) {
+  if (!text) return 0
+  const steps = text.match(/[。！？.!?;；]+(?=\s*[^\s。！？.!?;；])|然后|随后|接着|\b(?:then|next|afterwards)\b/gi)
+  return 3.5 + Math.min(4, steps?.length ?? 0) * .5
+}
+
 // A visual may share the previous or next spoken beat, never both. Silence
 // and sequential actions keep their own time. Background and actor tags are metadata.
 export function animationSeconds(text: string, custom: Catalog) {
   return scriptDuration(text, custom).estimate
 }
 
-export function scriptDuration(text: string, custom: Catalog) {
+export function scriptDuration(text: string, custom: Catalog, fixed = false) {
   const holds: number[] = []
   let hasSpeech = false
   if (!text.trim()) return { estimate: 0, pauseSeconds: 0, holds, hasSpeech }
-  let total = 0, speech = 0, visual = 0, speaker = '', pauseSeconds = 0
+  let total = 0, speech = 0, visual = 0, speaker = '', pauseSeconds = 0, silent = 0
   function finish() {
     total += Math.max(speech, visual)
     speech = visual = 0
@@ -77,7 +85,9 @@ export function scriptDuration(text: string, custom: Catalog) {
     const labeled = tag && (action || tag.role || /^[@＠]/.test(label) || speakerName(tag.literal))
     const body = replaceReferences(labeled ? tag.value : line, () => '', custom).trim()
     if (action || (!body && /^[@＠]/.test(line))) {
+      const previousHolds = holds.length
       const duration = actionSeconds(body, pause, holds)
+      if (fixed) silent += holds.length === previousHolds ? silentBeatSeconds(body) : duration
       if (pause) pauseSeconds += duration
       const simultaneous = /^(?:画面|同步动作|visual)$/.test(label) ||
         /^(?:同时|同步|说话时|旁白时|meanwhile\b|while\b)/i.test(body)
@@ -98,7 +108,26 @@ export function scriptDuration(text: string, custom: Catalog) {
     }
   }
   finish()
+  if (fixed && !hasSpeech) total = silent
   return { estimate: Math.max(minSeconds, Math.ceil(total + .55)), pauseSeconds, holds, hasSpeech }
+}
+
+export function minimumDraftSeconds(goal: number) {
+  return Math.max(minSeconds, Math.ceil(goal * .9))
+}
+
+// Compare the content, ignoring a writer's changes to labels and punctuation.
+// The final render separately checks every approved cue and the actual frames.
+export function invalidDraftEdit(before: string, after: string, expand: boolean) {
+  const cues = (text: string) => text.split(/\r?\n/).map(line =>
+    (readLabel(line.trim())?.value ?? line).toLowerCase().replace(/[\p{P}\s]/gu, '')
+  ).filter(Boolean)
+  const source = cues(before), result = cues(after)
+  const known = new Set(source)
+  if (!result.length || source.join('').startsWith(result.join(''))) return true
+  if (result.every(line => known.has(line)) && (expand || !result.includes(source[source.length - 1]))) return true
+  return result.some(line => !known.has(line) &&
+    /^(?:(?:holdon|show|cutto)?(?:a)?(?:blank|white|black)(?:screen|frame)?|(?:画面)?(?:黑屏|白屏|空白画面|纯黑|纯白))$/.test(line))
 }
 
 // This tolerance is for reviewing a draft only. It never extends the film,

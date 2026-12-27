@@ -94,6 +94,64 @@ class Coverage(unittest.TestCase):
         self.check([rows[0], dict(rows[1], text="Fade to black."), rows[2]])
         story_check.verify(None, self.work, self.story, self.report, frames)
 
+    def timed_shots(self, ending="The street blooms."):
+        self.story.update(script="Action: Robo waters the flower.\nVisual: "+ending,
+                          seconds=30, timedDraft=True)
+        story_check.prepare_cues(self.work, self.story)
+        rows = ledger.read(self.work/"story-cues.json")
+        rows[0].update(start=0, end=20)
+        rows[1].update(start=20, end=30)
+        self.check(rows)
+        return rows
+
+    def test_timed_film_must_cover_the_ending(self):
+        rows = self.timed_shots()
+        rows[-1].update(end=24)
+        with self.assertRaisesRegex(IncompleteStory, "片尾"):
+            self.check(rows)
+        rows[0].update(end=30)  # A long first action cannot replace the ending.
+        with self.assertRaisesRegex(IncompleteStory, "片尾"):
+            self.check(rows)
+        rows[-1].update(end=29)
+        self.check(rows)
+        self.story.pop("timedDraft")
+        rows[-1].update(end=24)
+        self.check(rows)
+
+    def test_timed_film_rejects_blank_runs_and_frozen_tail_but_allows_end_cards(self):
+        self.timed_shots()
+        fps, frame = visual_guard.FPS, visual_guard.FRAME
+        moving = b"".join(bytes([i*29%256])*(frame//2) + bytes([90])*(frame//2)
+                          for i in range(30*fps))
+        stride = fps*frame
+        white = b"\xff"*stride
+        blue = b"\x04\x10\xe0"*(stride//3)
+        still = moving[-frame:]*fps
+
+        def verify(samples):
+            visual_guard.validate(samples, 30)
+            story_check.verify(None, self.work, self.story, self.report, samples)
+
+        for pad in (white, blue, bytes(stride), still):
+            with self.subTest(color=pad[:3]), self.assertRaises(IncompleteStory):
+                verify(moving[:25*stride]+pad*5)
+        with self.assertRaises(IncompleteStory):
+            verify(moving[:8*stride]+blue*4+moving[12*stride:])
+        verify(moving[:29*stride]+bytes(stride))
+        self.timed_shots("片尾，机器人走向花海。")
+        with self.assertRaises(IncompleteStory):
+            verify(moving[:25*stride]+still*5)
+        for card in ("End card: A new beginning", "On-screen text: Thank you!", "片尾字幕：再见！"):
+            with self.subTest(card=card):
+                self.timed_shots(card)
+                verify(moving[:25*stride]+still*5)
+        self.timed_shots("Fade to black.")
+        verify(moving[:29*stride]+bytes(stride))
+        with self.assertRaises(IncompleteStory):
+            verify(moving[:25*stride]+bytes(stride)*5)
+        self.story.pop("timedDraft")
+        verify(moving[:25*stride]+white*5)
+
     @unittest.skipUnless(os.getenv("ANIMATION_TEST_SANDBOX"), "requires offline Linux studio")
     def test_real_aac_rejects_cut_speech_despite_full_length_and_sound_underneath(self):
         home = Path.home()/".local/share/stickman-local-5194"

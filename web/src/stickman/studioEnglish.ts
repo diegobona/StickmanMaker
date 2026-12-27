@@ -81,6 +81,8 @@ export const english: Readonly<Record<string, string>> = {
   "继续精简（免费）": "Continue shortening for free",
   "请稍后继续精简，剧本已保存，无需再次扣分。": "Your script is saved. You can resume shortening later at no extra cost.",
   "正在精简剧本…": "Shortening your script…",
+  "正在调整剧本…": "Adjusting your script…",
+  "请稍后再试，已保留当前剧本，调整不扣积分。": "Your script is saved. Try adjusting it again later at no extra cost.",
   "部分原句已改写，请核对这些位置的角色造型。": "Some lines changed. Check the character designs in those lines.",
   "正在编剧…": "Writing your script…",
   "请保留当前输入，编剧结果暂未确认。请稍后重试。": "We couldn’t confirm the result. Keep your prompt and try again later.",

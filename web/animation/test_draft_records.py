@@ -62,6 +62,21 @@ class Writer(unittest.TestCase):
     def account(self):
         return self.request("-", "customer/jobs")[1]
 
+    def test_timed_film_uses_original_draft_even_after_free_rewrite(self):
+        for target in (30, None):
+            with self.subTest(target=target):
+                original, revision, film = (str(uuid.uuid4()) for _ in range(3))
+                for key, text, goal in [(original, "First", target), (revision, "Edited", None)]:
+                    folder = self.owner/key
+                    folder.mkdir(parents=True)
+                    runner.save(folder/"draft.json", dict(script=text, draftSeconds=1, targetSeconds=goal))
+                self.body = dict(script="Edited", background="", ratio="9:16", style="彩色手绘火柴人",
+                                 images=[], characters=[], seconds=29, draftId=original, revisionIds=[revision],
+                                 _timedDraft=not target)
+                with patch.object(local.POOL, "submit"), patch("batch.os.chown"):
+                    self.assertEqual(self.request(film, "commerce/290/film")[0], 202)
+                self.assertEqual(ledger.read(self.owner/film/"script.json").get("timedDraft", False), bool(target))
+
     def test_failed_job_exposes_only_confirmed_story_flag(self):
         key = str(uuid.uuid4())
         folder = self.owner/key
@@ -508,6 +523,48 @@ class Writer(unittest.TestCase):
             self.assertIn("与台词共用时间",prompt)
             self.assertIn("独立表演",prompt)
         self.assertEqual(self.send.call_count,5)
+
+    def test_chosen_duration_keeps_visual_beats_and_ending_on_recovery(self):
+        idea = "A small robot protects the last flower. The street blooms. No dialogue or narration."
+        self.body.update(idea=idea, targetSeconds=30)
+        result = dict(script="画面：A small robot watches the entire street bloom.", background="A gray street.")
+        self.send.side_effect = [Stream('{"script":', "stop", 0), Stream(json.dumps(result), "stop", 0)]
+        status, draft = self.request(str(uuid.uuid4()), "commerce/30/draft")
+        self.assertEqual((status, draft["draftPoints"], self.send.call_count), (200, 30, 2))
+        for call in self.send.call_args_list:
+            prompt = json.loads(call.args[0].data)["messages"][0]["content"]
+            self.assertIn(idea, prompt)
+            self.assertIn("27 至 30 秒", prompt)
+            self.assertIn("约 8 行", prompt)
+            self.assertIn("不添加旁白或对白", prompt)
+            self.assertIn("完整结局", prompt)
+            self.assertIn("空白画面", prompt)
+            self.assertNotIn("无需写满", prompt)
+
+    def test_chosen_duration_revision_keeps_brief_without_word_budget_for_silent_action(self):
+        body = dict(script="动作：机器人为花挡雨。", background="街道", roles=[], roleInstructions="",
+                    targetSeconds=31, fitToTarget=True, silent=True, idea="守护最后一朵花，结尾整条街道开满鲜花。")
+        for mode, estimate in (("shorten", 55), ("expand", 15)):
+            for recovery in (False, True):
+                with self.subTest(mode=mode, recovery=recovery):
+                    ask = unittest.mock.Mock(return_value=json.dumps(dict(script="画面：整条街开满鲜花。")))
+                    runner.draft(ask, dict(body, revision=mode, estimateSeconds=estimate),
+                                 limit=1000, inline=recovery, recovery=recovery)
+                    prompt = ask.call_args.args[1]
+                    self.assertIn(body["idea"], prompt)
+                    self.assertIn("28 至 31 秒", prompt)
+                    self.assertIn("本稿无对白、无旁白", prompt)
+                    self.assertNotIn("新稿 script 含标签", prompt)
+
+    def test_auto_and_legacy_shorten_keep_their_timing_instructions(self):
+        ask = unittest.mock.Mock(return_value=json.dumps(dict(script="动作：花开了。", background="")))
+        runner.draft(ask, dict(self.body, targetSeconds=None), limit=1000)
+        self.assertIn("按内容自然规划 10 至 180 秒", ask.call_args.args[1])
+        self.assertIn("无需写满", ask.call_args.args[1])
+        runner.draft(ask, dict(self.body, script="动作：花开了。", background="", revision="shorten",
+                               targetSeconds=180, estimateSeconds=220, silent=True), limit=1000)
+        self.assertIn("新稿 script 含标签", ask.call_args.args[1])
+        self.assertNotIn("162 至 180 秒", ask.call_args.args[1])
 
     def test_revisions_follow_current_script_and_bill_once(self):
         self.body.pop("idea")

@@ -2,7 +2,27 @@ import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
 import { createServer } from 'vite'
 import catalog from '../renderer/story/cast.json' with { type: 'json' }
-import { animationSeconds } from '../src/stickman/animation.ts'
+import { animationSeconds, scriptDuration } from '../src/stickman/animation.ts'
+
+// Silent shots have no words to say. Describing the same set in detail
+// should not turn eight actions into a two-minute movie.
+const robot = [
+  'Visual: A small robot discovers a sprout.',
+  'Action: The robot kneels beside it.',
+  'Action: It catches rain in a tin cup.',
+  'Action: It waters the sprout.',
+  'Visual: The wind bends the stem.',
+  'Action: The robot shields it with both hands.',
+  'Visual: Flowers bloom down the street.',
+  'Action: The robot smiles, then waves at a butterfly.',
+].join('\n')
+const detailed = robot.replace('a sprout', 'a sprout on a ' + 'quiet gray '.repeat(40) + 'street')
+const silentSeconds = text => scriptDuration(text, [], true).estimate
+assert.equal(silentSeconds(robot), 30)
+assert.equal(silentSeconds(detailed), 30)
+assert.ok(animationSeconds(detailed, []) > animationSeconds(robot, [])) // Auto
+assert.equal(silentSeconds(robot + '\n静默：3秒'), 33)
+assert.equal(silentSeconds(robot + '\n旁白：天亮了。'), animationSeconds(robot + '\n旁白：天亮了。', []))
 
 const server = await createServer({
   configFile: false, envDir: false, appType: 'custom',
@@ -70,7 +90,7 @@ try {
       revisions.push({ id, body })
       const output = rewriteByTarget ? rewriteByTarget(body) : rewriteOutput.shift()
       if (output === null) return route.fulfill({ status: 422, json: { failedDraft: { reason: 'format' } } })
-      assert.ok(output, 'unexpected extra rewrite')
+      assert.ok(output, `unexpected ${body.revision} from ${body.estimateSeconds} to ${body.targetSeconds} seconds for ${body.script.slice(-65)}`)
       return route.fulfill({ json: { draftId: id, draftPoints: 0, script: output, background: '', roles: [], uncertain: [] } })
     }
     drafts.push(body)
@@ -133,21 +153,18 @@ try {
   assert.doesNotMatch(await page.locator('body').innerText(), /exceeds the 180-second limit|kept the original|超过 180 秒上限|保留原稿/)
   assert.equal(tasks.balance, 6570)
 
-  // Real production returned 201 seconds repeatedly when asked for 180.
-  // A stalled target must become stricter instead of making the same request again.
+  // An invalid rewrite must never lower a user-selected target.
   const nearOverlong = timed(201)
   await editor.focus()
   await page.keyboard.press('Control+a')
   await page.keyboard.insertText(nearOverlong)
   await shorten.waitFor()
-  rewriteByTarget = body => body.targetSeconds > 150 ? nearOverlong : fitted
+  rewriteOutput = [nearOverlong, fitted]
   const beforeAdaptive = revisions.length
   await shorten.click()
   await fittedCost.waitFor()
   const adaptive = revisions.slice(beforeAdaptive)
-  assert.ok(adaptive.length >= 2)
-  assert.ok(adaptive[0].body.targetSeconds < 180)
-  assert.ok(adaptive.at(-1).body.targetSeconds < adaptive[0].body.targetSeconds)
+  assert.deepEqual(adaptive.map(r => r.body.targetSeconds), [180, 180])
   assert.doesNotMatch(await page.locator('body').innerText(), /exceeds the 180-second limit|kept the original|超过 180 秒上限|保留原稿|saved.*resume/i)
   console.log('Edge: new and existing overlong drafts are automatically fitted to 180 seconds OK')
 
@@ -248,7 +265,7 @@ try {
 
   // Even a small overrun cannot be absorbed when mandatory pauses fill the slot.
   const pause = '静默：60秒\n旁白：他终于回家了。\n动作：最后一盏灯熄灭。'
-  const resolved = pause.replace('60秒', '48秒')
+  const resolved = pause.replace('60秒', '50秒')
   await showDraft(original, 60, [resolved])
   await replaceText(pause)
   await shorten.waitFor()
@@ -279,9 +296,10 @@ try {
   await submit(60, edited)
   assert.deepEqual(submissions.at(-1).revisionIds, [revisions.at(-1).id])
 
-  // A generated draft well short of the requested duration gets at most one
-  // free expansion. Failed edits cannot replace or bill for the original.
+  // A failed expansion keeps the editable draft and permits a free retry,
+  // never silent submission of a 36s draft for a 120s request.
   const expanded = withEnding(21).replace('静默：4秒', '静默：5秒')
+    .replace('他从口袋里掏出一枚钥匙', '他在石阶下捡起一枚钥匙')
   const padded = brief + '\n动作：定格60秒'
   const muted = '动作：@小明 敲了敲窗户。\n'.repeat(20) + '静默：5秒\n动作：最后一盏灯熄灭。'
   assert.equal(animationSeconds(expanded, []), 116)
@@ -298,9 +316,60 @@ try {
     assert.equal(body.estimateSeconds, 36)
     assert.equal(body.targetSeconds, 120)
     assert.notEqual(id, paidDraftId)
-    const approved = output === expanded ? expanded : brief
-    await submit(animationSeconds(approved, []), approved)
-    assert.deepEqual(submissions.at(-1).revisionIds, approved === expanded ? [id] : [])
+    if (output !== expanded) {
+      assert.ok(await generate(36).isDisabled())
+      const draftCount = drafts.length
+      rewriteOutput = [expanded]
+      await page.getByRole('button', {name:'免费调整剧本'}).click()
+      await verify(116)
+      assert.equal(drafts.length, draftCount)
+    }
+    await submit(116, expanded)
+    assert.deepEqual(submissions.at(-1).revisionIds, [revisions.at(-1).id])
+  }
+  const tiny = robot.split('\n').filter((_, i) => [0, 2, 5, 7].includes(i)).join('\n')
+  const bloated = Array.from({ length: 25 }, (_, i) => 'Action: The robot tends flower ' + i + '.').join('\n')
+  const start = revisions.length
+  await showDraft(bloated, 30, [robot + '\nNarration: Storm clouds gather.', tiny, robot])
+  const corrected = revisions.slice(start)
+  assert.deepEqual(corrected.map(r => r.body.revision), ['shorten', 'shorten', 'expand'])
+  assert.equal(corrected[1].body.script, bloated)
+  assert.equal(corrected[2].body.script, tiny)
+  for (const {body} of corrected) {
+    assert.equal(body.targetSeconds, 30)
+    assert.ok(body.fitToTarget && body.silent)
+    assert.equal(body.idea, drafts.at(-1).idea)
+  }
+  await submit(30, robot)
+  assert.deepEqual(submissions.at(-1).revisionIds, corrected.slice(1).map(r => r.id))
+  await showDraft(tiny, 30, [robot.split('\n').slice(0, 6).join('\n'), robot])
+  await submit(30, robot)
+  // Changing punctuation on the last surviving line cannot hide a clipped
+  // ending. Copied actions and blank screens cannot fill the missing time.
+  const clipped = bloated.split('\n').slice(0, 8).join('\n').replace(/\.$/, '…')
+  const safeStart = revisions.length
+  const longPause = 'Action: The robot finds a flower.\n静默：25秒'
+  assert.equal(silentSeconds(longPause), 30)
+  await showDraft(bloated, 30, [clipped, longPause, robot])
+  assert.equal(revisions.length, safeStart + 3)
+  await submit(30, robot)
+  for (const filler of [tiny, 'Visual: Blank screen.\n画面：黑屏。\nVisual: Hold on black.\n画面：白屏。']) {
+    await showDraft(tiny, 30, [tiny + '\n' + filler])
+    assert.ok(await generate(silentSeconds(tiny)).isDisabled())
+    await page.getByRole('button', {name:'免费调整剧本'}).waitFor()
+  }
+  await showDraft(detailed)
+  await submit(animationSeconds(detailed, []), detailed)
+  for (const goal of [30, 60, 75, 90, 120]) {
+    const floor = Math.ceil(goal * .9)
+    await showDraft(timed(floor), goal)
+    await submit(floor, timed(floor))
+    // A second of actual content crosses the threshold, without padding.
+    const below = timed(floor - 1)
+    const longer = below + '\n动作：纸船漂出了窗外。'
+    await showDraft(below, goal, [longer])
+    assert.equal(revisions.at(-1).body.revision, 'expand')
+    await submit(animationSeconds(longer, []), longer)
   }
   console.log('Edge: Auto, fixed and custom caps, manual edits, pauses, full endings and free draft adjustments OK')
 } finally {

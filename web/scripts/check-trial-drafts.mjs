@@ -106,11 +106,15 @@ const advance = id => studio.advance(storage.get('active:' + id), storage.get('t
 const idea = { idea: 'A trip', targetSeconds: 30, roleInstructions: '' }
 async function draft(name, points, remaining, { trial = true, failure = false, revision } = {}) {
   const id = crypto.randomUUID()
-  const input = revision ? { revision, targetSeconds: 30, script: name, background: '' } : { ...idea, idea: name }
-  const submit = () => api('draft', input, id, trial)
+  const input = revision
+    ? { revision, estimateSeconds: revision === 'shorten' ? 55 : 15, targetSeconds: 30, script: name, background: '' }
+    : { ...idea, idea: name }
+  const submit = () => api('draft', input, id, trial && !revision)
   assert.equal((await submit()).status, 202)
   assert.equal((await submit()).status, 202)
-  if (!revision) assert.deepEqual({ ...task(id) }, { units: points, state: 'held' })
+  // Even a zero-unit reservation would count as a manual trial regeneration.
+  if (revision) assert.equal(task(id), undefined)
+  else assert.deepEqual({ ...task(id) }, { units: points, state: 'held' })
   if (trial && !revision && (points === 30 || remaining === 0)) {
     // A shorter idea would still fit in the unreserved balance.
     const extra = await api('draft', { ...idea, targetSeconds: 20 })
@@ -147,14 +151,53 @@ async function draft(name, points, remaining, { trial = true, failure = false, r
   }
   const jobs = await view()
   assert.equal(jobs.freeRegenerationsRemaining, remaining)
+  if (revision) assert.equal(task(id), undefined)
   if (!revision && !failure) assert.equal(jobs.latestDraftId, id)
   return id
+}
+
+async function fitDraft(draftId, trial, remaining) {
+  const { balance } = await view()
+  const shortened = await draft('Shorter', 0, remaining, { trial, revision: 'shorten' })
+  await draft('Expansion failed', 0, remaining, { trial, revision: 'expand', failure: true })
+  const expanded = await draft('Complete ending', 0, remaining, { trial, revision: 'expand' })
+  const jobs = await view()
+  assert.equal(jobs.latestDraftId, draftId)
+  assert.equal(jobs.balance, balance)
+  return [shortened, expanded]
+}
+
+async function renderFittedDraft(draftId, trial) {
+  const { balance, freeRegenerationsRemaining } = await view()
+  const revisionIds = await fitDraft(draftId, trial, freeRegenerationsRemaining)
+  const film = crypto.randomUUID()
+  const input = { draftId, revisionIds, seconds: 30, script: 'Complete ending', background: '' }
+  assert.equal((await api('film', input, film)).status, 202)
+  assert.ok((await api('film', input, film)).ok)
+  assert.deepEqual({ ...task(film) }, { units: 300, state: 'held' })
+  report = { phase: 'ready' }
+  await advance(film)
+  assert.deepEqual(transferred.splice(0).map(d => [d.draftId, d.draftPoints]),
+    [[draftId, 30], ...revisionIds.map(id => [id, 0])])
+  assert.equal(Boolean(begin.watermark), trial)
+  const asset = async name => ({ bytes: name.length, sha: await digest(name) })
+  report = {
+    phase: 'complete', movie: await asset('original'), watermarked: trial ? await asset('watermarked') : undefined,
+    row: { id: film, finished: true, movie: true, duration: 30 },
+  }
+  await advance(film)
+  assert.deepEqual({ ...task(film) }, { units: 300, state: 'spent' })
+  const jobs = await view()
+  assert.equal(jobs.balance, balance - 300)
+  assert.equal(jobs.freeRegenerationsRemaining, freeRegenerationsRemaining)
+  assert.equal((await api(draftId + '/draft')).ok, false)
 }
 
 assert.equal((await view()).freeRegenerationsRemaining, undefined)
 await draft('First failure', 30, undefined, { failure: true })
 assert.equal((await view()).balance, 330)
-await draft('First', 30, 2)
+const first = await draft('First', 30, 2)
+await fitDraft(first, true, 2)
 const firstFree = await draft('New idea', 0, 1)
 await draft('Failure', 0, 1, { failure: true })
 assert.equal((await view()).latestDraftId, firstFree)
@@ -164,34 +207,19 @@ for (const trial of [true, false]) {
   assert.equal(rejected.status, 409)
   assert.equal((await rejected.json()).error, 'trial_regeneration_limit')
 }
-const revision = await draft('Shorter', 0, 0, { revision: 'shorten' })
-assert.equal((await view()).latestDraftId, lastFree)
 assert.equal((await view()).balance, 300)
-const film = crypto.randomUUID()
-assert.equal((await api('film', {
-  draftId: lastFree, revisionIds: [revision], seconds: 30, script: 'Shorter', background: '',
-}, film)).status, 202)
-report = { phase: 'ready' }
-await advance(film)
-assert.deepEqual(transferred.map(d => [d.draftId, d.draftPoints]), [[lastFree, 30], [revision, 0]])
-assert.equal(begin.watermark, true)
-const asset = async name => ({ bytes: name.length, sha: await digest(name) })
-report = {
-  phase: 'complete', movie: await asset('original'), watermarked: await asset('watermarked'),
-  row: { id: film, finished: true, movie: true, duration: 30 },
-}
-await advance(film)
-assert.deepEqual({ ...task(film) }, { units: 300, state: 'spent' })
+await renderFittedDraft(lastFree, true)
 assert.equal((await view()).balance, 0)
 assert.equal((await view()).jobs[0].watermarked, true)
-assert.equal((await api(lastFree + '/draft')).ok, false)
 
 grant(false)
 assert.equal((await view()).freeRegenerationsRemaining, undefined)
 const outdated = await api('draft', idea)
 assert.equal(outdated.status, 409)
 assert.equal((await outdated.json()).error, 'trial_changed')
-await draft('Paid script', 30, undefined, { trial: false })
+const paid = await draft('Paid script', 30, undefined, { trial: false })
+await renderFittedDraft(paid, false)
+assert.equal((await view()).balance, pack.units - 330)
 await draft('Paid again', 30, undefined, { trial: false })
-assert.equal((await view()).balance, pack.units - 60)
-console.log('Trial scripts, free regeneration, failure, retry, restore, 30s rendering and paid billing OK')
+assert.equal((await view()).balance, pack.units - 360)
+console.log('Trial and paid drafts, free shorten/expand retries, regeneration quotas, restore and 30s rendering OK')

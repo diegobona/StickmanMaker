@@ -12,9 +12,10 @@ import {
   animationCast,
   affordableSeconds,
   animationRequest,
-  animationSeconds,
   animationStyles,
   animationTiming,
+  invalidDraftEdit,
+  minimumDraftSeconds,
   ratios,
   revisionCast,
   reviewLimit,
@@ -432,6 +433,7 @@ export function Animation({ ref, scope, active, works, setRunning, balance, setB
   const attempts = useRef(new Map<string, string>())
   const reviewed = useRef('')
   const draftId = useRef<string | undefined>(undefined)
+  const generatedText = useRef('')
   const hasLocalDraft = !!draftId.current || !!script
   const revisionIds = useRef<string[]>([])
   const [latestDraftId, setLatestDraftId] = useState<string>()
@@ -471,8 +473,13 @@ export function Animation({ ref, scope, active, works, setRunning, balance, setB
   const replacementShort = !retryReplacement && balance !== undefined && (exhausted || balance < draftPrice || (trial && !replacementSeconds))
   const selected = trialSeconds || (choice ?? requested ?? 'auto')
   const target = selected === 'custom' ? Number(customSeconds) : selected === 'auto' ? undefined : selected
-  const { estimate, pauseSeconds } = scriptDuration(writing ? '' : script, lib.active)
+  const fixedDraft = topic && validDuration(target)
+  const { estimate, pauseSeconds } = scriptDuration(writing ? '' : script, lib.active, fixedDraft)
   const { seconds, invalid, tooLong, shortenTo } = animationTiming(estimate, target, trial, pauseSeconds)
+  // A user's own edits can deliberately make a shorter movie. Never silently
+  // accept an underfilled *generated* draft, including one restored later.
+  const expandTo = fixedDraft && estimate && generatedText.current === script && estimate < minimumDraftSeconds(target)
+    ? target : undefined
   const filmPrice = points(seconds)
   // A lost response may have reserved the last points. Allow the same key to retrieve it.
   const canRetry = (endpoint: string) => Array.from(attempts.current.keys()).some(key => key.startsWith(endpoint))
@@ -655,6 +662,7 @@ export function Animation({ ref, scope, active, works, setRunning, balance, setB
   }))
   function reset() {
     pendingGeneration.current = undefined
+    generatedText.current = ''
     originalIdea.current = ''
     clearRevisions()
     setChoice(undefined)
@@ -693,6 +701,7 @@ export function Animation({ ref, scope, active, works, setRunning, balance, setB
   function review(draft: Draft, restoring = false, roles = draftRoles(draft, restoring)) {
     clearRevisions()
     draftId.current = draft.draftId
+    generatedText.current = draft.draftId ? draft.script : ''
     originalIdea.current = restoring ? '' : draftSource
     pick(undefined)
     if (trialSeconds) setChoice(trialSeconds)
@@ -701,15 +710,15 @@ export function Animation({ ref, scope, active, works, setRunning, balance, setB
     background(draft.background)
     show(pending.current !== 'background')
   }
-  function shorten(goal: number, changeDuration = false) {
+  function adjustScript(goal: number, changeDuration = false) {
     if (!enabled) return
-    void act('正在精简剧本…', async () => {
+    void act(expandTo ? '正在调整剧本…' : '正在精简剧本…', async () => {
       pick(undefined)
       setFailure(undefined)
       setNotice('')
       const starting: Draft = { script, background: bg, roles: [], uncertain: [] }
       const limit = tooLong || trial || changeDuration ? goal : reviewLimit(goal)
-      const fitted = await fitDraftWithin(starting, goal, limit, false, false, map)
+      const fitted = await fitDraftWithin(starting, goal, limit, { fitToTarget: fixedDraft, initialRoles: map })
       revisionIds.current.push(...fitted.revisions)
       setFailure(undefined)
       const result = fitted.draft
@@ -724,27 +733,34 @@ export function Animation({ ref, scope, active, works, setRunning, balance, setB
       setNotice(checkLooks ? '部分原句已改写，请核对这些位置的角色造型。' : '')
     })
   }
-  async function fitDraftWithin(draft: Draft, goal: number, limit: number,
-    restoring = false, trialMode = false, initialRoles?: StoryRoles) {
+  async function fitDraftWithin(draft: Draft, goal: number, limit: number, {
+    fitToTarget, restoring = false, trialMode = false, initialRoles,
+  }: { fitToTarget: boolean; restoring?: boolean; trialMode?: boolean; initialRoles?: StoryRoles }) {
     let current = draft
-    const initial = scriptDuration(current.script, lib.active)
+    const initial = scriptDuration(current.script, lib.active, fitToTarget)
     let { estimate, pauseSeconds } = initial
     let map = initialRoles ?? draftRoles(draft, restoring)
     const revisions: string[] = []
     const original = references(draft.script, lib.active)
     let stalled = 0
     let aim = goal
-    // Only a fresh draft with a requested length can get one expansion.
-    // Never fill out a restored draft or silently re-expand an editor's changes.
-    const expand = !initialRoles && !restoring && estimate > 0 && estimate < goal * .8
-    if (expand || estimate > limit || pauseSeconds >= goal) {
+    // Explicitly shortening a user edit should never trigger a re-expansion.
+    const generated = fitToTarget && (!initialRoles || generatedText.current === draft.script)
+    const floor = generated && !(restoring && estimate <= limit) ? minimumDraftSeconds(goal) : 0
+    let holds = initial.holds
+    const heldSeconds = (times: number[]) => times.reduce((sum, value) => sum + value, 0)
+    const needsFit = () => estimate < floor || estimate > limit || pauseSeconds >= goal
+    let passes = 0
+    if (needsFit()) {
       if (!initialRoles) pendingGeneration.current = { idea: draftSource, seconds: goal, draft }
-      if (!expand) wait('正在精简剧本…')
+      if (estimate >= floor) wait('正在精简剧本…')
     }
     // Continue from the best valid version. Only the editor's own estimate
     // can pass the gate. Keep the initial paid draft ID throughout.
-    while (expand || estimate > limit || pauseSeconds >= goal) {
-      if (!expand && !trialMode && limit === goal) {
+    while (needsFit()) {
+      const expand = estimate < floor
+      if (fitToTarget && passes++ >= 3) break
+      if (!fitToTarget && !trialMode && limit === goal) {
         const gap = estimate - goal
         if (gap > 0 && gap <= Math.max(12, Math.ceil(goal * .15))) {
           // The model consistently lands about 20 seconds above a 180-second ask.
@@ -755,17 +771,21 @@ export function Animation({ ref, scope, active, works, setRunning, balance, setB
       const result: Draft | undefined = await post('draft', {
         revision: expand ? 'expand' : 'shorten', script: current.script, background: draft.background,
         estimateSeconds: estimate, targetSeconds: aim, roleInstructions,
+        ...(generated && { fitToTarget, silent: !initial.hasSpeech,
+          idea: restoring ? '' : initialRoles ? originalIdea.current : draftSource }),
         roles: map.groups.map(g => g.name),
       }).catch(() => undefined)
       const text = result?.script ?? ''
-      const candidate = scriptDuration(text, lib.active)
+      const candidate = scriptDuration(text, lib.active, fitToTarget)
       const next = candidate.estimate
       const improved = expand
-        ? next > estimate && next <= goal && candidate.pauseSeconds === pauseSeconds &&
-          candidate.holds.length === initial.holds.length && initial.holds.every((seconds, i) => seconds === candidate.holds[i])
-        : next > 0 && next < estimate && !current.script.trim().startsWith(text.trim())
+        ? next > estimate && next - limit < floor - estimate && candidate.pauseSeconds === pauseSeconds &&
+          candidate.holds.length === holds.length && holds.every((seconds, i) => seconds === candidate.holds[i])
+        : next > 0 && next < estimate && !current.script.trim().startsWith(text.trim()) &&
+          (!generated || (candidate.holds.length <= holds.length && heldSeconds(candidate.holds) <= heldSeconds(holds)))
       const ids = new Set(references(text, lib.active).map(r => r.id))
       if (result && improved && candidate.hasSpeech === initial.hasSpeech && withinLimit(text, fastScriptLimit) &&
+          !(generated && invalidDraftEdit(current.script, text, expand)) &&
           !unknownMention(text, lib.active) && original.every(r => ids.has(r.id))) {
         if (result.draftId) revisions.push(result.draftId)
         const fresh = readAnimationRoles(text, result.roles, result.uncertain, lib.active)
@@ -773,38 +793,41 @@ export function Animation({ ref, scope, active, works, setRunning, balance, setB
         current = { ...result, background: draft.background }
         estimate = next
         pauseSeconds = candidate.pauseSeconds
+        holds = candidate.holds
         stalled = 0
-      } else if (!expand) {
+      } else {
+        if (expand) break
         stalled++
-        if (result && !trialMode) aim = Math.max(minSeconds, aim - Math.max(10, Math.ceil(goal * .08)))
-        if (stalled >= 3) {
-          // Keep the best version in the editor with submission blocked.
-          // Trial and replacement flows can also resume from the saved draft.
-          if (restoring || (!initialRoles && !trialMode && !confirm)) break
-          // Do not spin through provider failures or offer a second paid draft.
-          throw Error('请稍后继续精简，剧本已保存，无需再次扣分。')
-        }
+        if (result && !fitToTarget && !trialMode) aim = Math.max(minSeconds, aim - Math.max(10, Math.ceil(goal * .08)))
+        if (stalled >= 3) break
       }
-      if (expand) break
+    }
+    // Keep the saved full draft and its original reservation on a failed
+    // retry. A short draft stays editable with a free adjustment action.
+    if (needsFit() && !restoring) {
+      if (initialRoles && estimate < floor) throw Error('请稍后再试，已保留当前剧本，调整不扣积分。')
+      if (estimate >= floor && (initialRoles || trialMode || confirm)) {
+        throw Error('请稍后继续精简，剧本已保存，无需再次扣分。')
+      }
     }
     if (!initialRoles) pendingGeneration.current = undefined
     return { draft: current, roles: map, revisions }
   }
-  async function reviewBoundedDraft(draft: Draft, goal: number, limit: number,
+  async function reviewBoundedDraft(draft: Draft, goal: number, fitToTarget: boolean,
     restoring = false, trialMode = false) {
-    const fitted = await fitDraftWithin(draft, goal, limit, restoring, trialMode)
+    const fitted = await fitDraftWithin(draft, goal, reviewLimit(goal, trialMode), { fitToTarget, restoring, trialMode })
     review({ ...draft, script: fitted.draft.script }, restoring, fitted.roles)
     revisionIds.current = fitted.revisions
   }
   function reviewTrialDraft(draft: Draft, goal: number, restoring = false) {
     // Tolerance only affects acceptance. Every rewrite targets the original video length.
-    return reviewBoundedDraft(draft, goal, reviewLimit(goal, true), restoring, true)
+    return reviewBoundedDraft(draft, goal, true, restoring, true)
   }
   async function reviewGeneratedDraft(draft: Draft, restoring = false, requested?: number) {
     const fixed = validDuration(requested)
-    if ((!fixed || restoring) && animationSeconds(draft.script, lib.active) <= maxSeconds) return review(draft, restoring)
+    if ((!fixed || restoring) && scriptDuration(draft.script, lib.active, fixed).estimate <= maxSeconds) return review(draft, restoring)
     const goal = fixed ? requested : maxSeconds
-    await reviewBoundedDraft(draft, goal, reviewLimit(goal), restoring)
+    await reviewBoundedDraft(draft, goal, fixed, restoring)
   }
   function next() {
     if (!topic) {
@@ -841,7 +864,7 @@ export function Animation({ ref, scope, active, works, setRunning, balance, setB
     })
   }
   async function submit() {
-    if (!seconds || !estimate || shortenTo) return
+    if (!seconds || !estimate || shortenTo || expandTo) return
     const characters = animationCast(script, map)
     const ids = [
       ...new Set(
@@ -1211,8 +1234,17 @@ export function Animation({ ref, scope, active, works, setRunning, balance, setB
                 {!tooLong && <div role="status" className="an-shortfall">
                   {lang === 'en' ? `This script may be too long for ${shortenTo} seconds.` : `这份剧本可能无法在 ${shortenTo} 秒内讲完。`}
                 </div>}
-                <button type="button" disabled={!enabled} onClick={() => shorten(shortenTo)}>
+                <button type="button" disabled={!enabled} onClick={() => adjustScript(shortenTo)}>
                   {ui('精简剧本')}
+                </button>
+              </>}
+              {expandTo && !generatingDraft && <>
+                <div role="status" className="an-shortfall">
+                  {lang === 'en' ? `This script is short of your ${expandTo}-second target. Edit it or try a free adjustment.`
+                    : `剧本偏短，未达到 ${expandTo} 秒的目标。可直接编辑，或让系统免费调整。`}
+                </div>
+                <button type="button" disabled={!enabled} onClick={() => adjustScript(expandTo)}>
+                  {lang === 'en' ? 'Adjust script for free' : '免费调整剧本'}
                 </button>
               </>}
               {filmShort && <div role="alert" className="an-shortfall">
@@ -1220,7 +1252,7 @@ export function Animation({ ref, scope, active, works, setRunning, balance, setB
                   : `积分不足，制作 ${seconds} 秒动画还差 ${filmPrice - balance} 积分。`}
               </div>}
               {!!affordable && estimate > affordable && (
-                <button type="button" disabled={!enabled} onClick={() => shorten(affordable, true)}>
+                <button type="button" disabled={!enabled} onClick={() => adjustScript(affordable, true)}>
                   {ui('AI 精简至约')} {affordable} {ui('秒')}
                 </button>
               )}
@@ -1239,7 +1271,7 @@ export function Animation({ ref, scope, active, works, setRunning, balance, setB
               </div>}
               <button
                 type="button"
-                disabled={!enabled || balance === undefined || filmShort || !seconds || !estimate || !!shortenTo || unknownMention(script, lib.active)}
+                disabled={!enabled || balance === undefined || filmShort || !seconds || !estimate || !!shortenTo || !!expandTo || unknownMention(script, lib.active)}
                 onClick={() => void act('提交中…', submit)}
               >
                 <Icon name="make" />{ui('生成动画')}<span className="an-accessible">{!!seconds && !!estimate && !tooLong && ' · ' + filmPrice + ' ' + ui('积分')}</span>

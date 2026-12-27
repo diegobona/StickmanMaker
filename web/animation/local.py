@@ -504,11 +504,15 @@ class Handler(BaseHTTPRequestHandler):
             # Only trust a server-side draft that still matches the confirmed text.
             # A manual rewrite can intentionally change the language.
             body.pop("_confirmedLanguage",None)
+            # Only the original receipt records the selected duration. A free
+            # revision may match the script but must not change this setting.
+            body.pop("_timedDraft",None)
             for draft_id in reversed(draft_ids):
                 source=json.loads((owner/draft_id/"draft.json").read_text(encoding="utf8"))
-                if source.get("script") == body["script"]:
+                if draft_id == body.get("draftId") and source.get("targetSeconds") is not None:
+                    body["_timedDraft"]=True
+                if "_confirmedLanguage" not in body and source.get("script") == body["script"]:
                     body["_confirmedLanguage"]=film_language.tag(source.get("language"))
-                    break
             # Persist the confirmed inputs before acknowledging a queued job.
             batch.provision(folder,body,pipeline=7)
             status["budget"]=workshop.sdk_budget(body["seconds"])
