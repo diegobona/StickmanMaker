@@ -24,7 +24,7 @@ import { maxSeconds, minSeconds, validDuration } from './duration.ts'
 import { PortraitImage, useLibrary } from './RoleLibrary.tsx'
 import { CastLookPicker, RoleScript } from './RoleScript.tsx'
 import { profileFor, references, registry, unknownMention } from './identities.ts'
-import { readAnimationRoles, referencedRoles, animationRoleInstructions as roleInstructions, type StoryRoles } from './storyRoles.ts'
+import { fillAnimationNames, readAnimationRoles, referencedRoles, animationRoleInstructions as roleInstructions, type StoryRoles } from './storyRoles.ts'
 import { backgroundLimit, ideaLimit, fastScriptLimit, characterCount, withinLimit, draftFailure, type DraftFailure } from './draftLimits.ts'
 
 function failureMessage(failure: DraftFailure, lang: string) {
@@ -908,7 +908,9 @@ export function Animation({ ref, scope, active, works, setRunning, balance, setB
     setIdea('')
     write(story.script)
     background(story.background || '')
-    cast({groups, hits: hits.sort((a,b) => a.start - b.start)})
+    const roles = {groups, hits: hits.sort((a,b) => a.start - b.start)}
+    fillAnimationNames(story.script, roles)
+    cast(roles)
     if (story.seconds) setChoice(story.seconds)
     if (ratios.includes(story.ratio)) aspect(story.ratio)
     if (animationStyles.includes(story.style)) choose(story.style)

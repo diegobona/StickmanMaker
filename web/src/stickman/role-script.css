@@ -148,6 +148,54 @@
 .sm .sr-dialog input {
   width: 100%;
 }
+.sm .sr-dialog .sr-section-title {
+  font-size: 14px;
+  margin: 16px 0 8px;
+  color: var(--a7s-ink-muted);
+}
+.sm .sr-current-cast {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 8px;
+  max-height: 26dvh;
+  overflow-y: auto;
+}
+.sm .sr-current-cast button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: start;
+  padding: 9px 12px;
+  border: 1px solid var(--a7s-hairline-strong);
+  border-radius: 10px;
+  background: var(--a7s-wash);
+  color: var(--a7s-ink);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.sm .sr-current-cast button:is(:hover, :focus-visible, [aria-current="true"]) {
+  border-color: var(--a7s-seal);
+  background: var(--a7s-seal-soft);
+}
+.sm .sr-current-cast :is(img, span[aria-hidden]) {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center top;
+  background: var(--a7s-seal-soft);
+  color: var(--a7s-seal-text);
+  font-size: 18px;
+  font-weight: bold;
+}
+.sm .sr-current-cast small {
+  display: block;
+  color: var(--a7s-ink-muted);
+  font-size: 12px;
+}
 .sm .sr-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(84px, 100%), 1fr));

@@ -74,6 +74,14 @@ export const films: Film[] = [
       zh:'亚历克斯把咖啡洒在白衬衫上，觉得整个食堂的人都在看他。镜头一转，看看同学们心里到底在想什么。'},
     prompt:{en:'Explain the spotlight effect through a funny cafeteria mishap. Alex spills coffee on his white shirt and imagines a spotlight on him as everyone judges him. Cut to what the other students are actually thinking about, from a chemistry exam to pizza toppings. End with Alex smiling as the spotlight switches off. Use expressive stick figures and warm English narration.',
       zh:'用食堂里的一次小尴尬讲清楚聚光灯效应。亚历克斯把咖啡洒在白衬衫上，想象一束聚光灯打在自己身上，所有人都在笑话他。镜头转向其他同学，原来有人担心化学考试，有人在争论披萨该放什么配料。最后聚光灯熄灭，亚历克斯笑了。用夸张的火柴人表情和温暖的中文旁白来讲述。'} },
+  { id:'rome', slug:'why-the-roman-empire-fell', zh:'罗马帝国为何灭亡', en:'Why the Roman Empire Fell',
+    seconds:153, ratio:'16:9', uploadDate:'2026-12-27',
+    cover:{ width:960, height:540 }, genre:{ zh:'历史', en:'History' },
+    linkLabel:{ zh:'历史知识解说', en:'History explainer' },
+    summary:{en:'Rome had an empire to defend and an empty treasury. Follow the struggle for power, the pressure on the frontiers and the fall of the last western emperor. Why did the eastern empire survive?',
+      zh:'国库空了，漫长的边境还得守。跟着地图看罗马的皇位争夺与边境危机，直到西罗马最后一位皇帝被废黜。东罗马又为何能延续下去？'},
+    prompt:{en:'Why did the mighty Roman Empire fall? Create an engaging historical explainer using expressive stick figures, animated maps, and cinematic transitions. Open with Rome at the height of its power, then explore political instability, economic decline, military overextension, and barbarian invasions. Show how these problems gradually weakened the Western Roman Empire, leading to its collapse in 476 AD. Briefly explain why the Eastern Roman Empire survived. Use historically accurate details, engaging English narration, and a powerful ending about why even the greatest empires can fall.',
+      zh:'强大的罗马帝国为何走向灭亡？用表情丰富的火柴人、动态地图和电影感的转场做一段历史解说。从罗马的鼎盛时期讲起，展现政局动荡、经济衰退、战线过长和外族入侵如何一步步削弱西罗马帝国，直到它在公元 476 年灭亡。简要解释东罗马帝国为何得以延续。注重史实，用生动的中文旁白讲述，结尾点出强盛的帝国也会衰落的原因。'} },
 ]
 
 // Keep previously published watch links and their prompt actions working off the homepage.

@@ -10,8 +10,40 @@ for (const [balance, expected] of [[300,30],[270,27],[479,47],[99,0],[100,10],[2
 import { chromium } from '@playwright/test'
 import catalog from '../renderer/story/cast.json' with { type: 'json' }
 import { animationRequest, animationSeconds, animationTiming, estimateAnimationCost, revisionCast, scriptDuration } from '../src/stickman/animation.ts'
-// The animation editor keeps the original words. Only a clear continuation of
-// a single actor's movement can supply a missing character reference.
+// Recover unambiguous names in stage directions only. Preserve the source
+// text, explicit assignments and the existing portrait on subsequent edits.
+{
+  const text = [
+    'Bob: Hi.', 'Visual: Bob’s cat sits near Bob.',
+    'Action: Bobby, McBob, Bob2, O’Bob, @Bob and Bob-Joe walk by.',
+    'Narration: Bob went home.', 'Amy: Where is Bob?', '【画面】小明拿起小明的书。',
+  ].join('\n')
+  const roles = readAnimationRoles(text,[
+    {name:'Bob, a student',mentions:[[1,'Bob']]}, {name:'Amy',mentions:[[5,'Amy']]},
+    {name:'小明',mentions:[[6,'小明']]}, {name:'Bob',mentions:[]},
+  ],[])
+  assert.deepEqual(roles.hits.map(h=>[text.slice(h.start,h.end),h.group]),
+    [['Bob',0],['Bob',0],['Bob',0],['Amy',1],['小明',2],['小明',2]])
+  roles.groups[0].pick='classic'
+  Object.assign(roles.hits[2],{group:1,added:true})
+  const next=text+'\nAction: Bob'
+  const edited=editRoles(roles,text,next,[],true)
+  assert.equal(edited.hits[2].group,1)
+  assert.equal(animationCast(next,edited)[0].mentions.at(-1).portrait,'classic')
+  assert.equal(edited.hits.at(-1).start,next.lastIndexOf('Bob'))
+  const longer=editRoles(edited,next,next+'by',[],true)
+  assert.equal(longer.hits.length,roles.hits.length)
+  assert.equal(editRoles(longer,next+'by',next,[],true).hits.at(-1).start,next.lastIndexOf('Bob'))
+  assert.equal(editRoles(roles,text,next,[]).hits.length,roles.hits.length)
+}
+{
+  const text='Sam: Hi.\nSam: Hello.\nVisual: Sam smiles.'
+  const roles=readAnimationRoles(text,[{name:'Sam',mentions:[[1,'Sam']]},{name:'Sam',mentions:[[2,'Sam']]}],[])
+  assert.deepEqual(roles.hits.map(h=>h.group),[0,1])
+  assert.deepEqual(castNames(text,roles,'Character').map(c=>[c.name,c.mention]),[['Sam 1','Sam'],['Sam 2','Sam']])
+  assert.equal(editRoles(roles,text,text+'\nAction: Sam waves.',[],true).hits.length,2)
+}
+// Only a clear continuation of a single actor's movement can supply a missing pronoun.
 for (const [script, name, pronoun] of [
   ["Action: Alex's shoulders hunch as he looks around frantically.", "Alex's", 'he'],
   ['Visual: Alex stumbles as he backs away.', 'Alex', 'he'],
@@ -1407,10 +1439,53 @@ try {
     assert.equal(drafts.length,freeCount)
     assert.equal(tasks.balance,300)
 
-    // Carry only the surviving actors through repeated shortening, undo and production.
     tasks.trial=false
     delete tasks.freeRegenerationsRemaining
     tasks.balance=6600
+    await page.reload()
+    // A script-local AI actor can be selected by name or inserted with @,
+    // without creating a library character or changing the default look.
+    draftOutput=[
+      'Visual: Bob returns to the bedroom.',
+      'Bob: Finally! The video plays perfectly.',
+      "Visual: Bob's cat jumps onto the bed.",
+      'Action: Bob waves to Bobby.',
+      'Narration: Bob',
+    ].join('\n')
+    draftCast={roles:[{name:'Bob',mentions:[[1,'Bob'],[2,'Bob']]}],uncertain:[]}
+    await page.locator('#animation-input').fill('Explain Wi-Fi with Bob and his cat.')
+    await timing('Auto').click()
+    await page.locator('.an-go').click()
+    await editor.waitFor()
+    assert.deepEqual(await editor.locator('.sr-tag').allTextContents(),['Bob','Bob','Bob','Bob'])
+    const currentBob=inline.locator('.sr-current-cast button').filter({hasText:'Bob'})
+    await editor.press('Control+End')
+    for(let i=0;i<3;i++) await page.keyboard.press('Shift+ArrowLeft')
+    await button('Replace with character').click()
+    await currentBob.click()
+    assert.equal(await tag('Bob').count(),5)
+    await editor.press('Control+End')
+    await editor.press('Enter')
+    await page.keyboard.insertText('Visual: ')
+    await page.keyboard.press('Shift+Digit2')
+    await currentBob.click()
+    assert.deepEqual(await castCards.locator('strong').allTextContents(),['Bob'])
+    assert.match(await castCards.locator('.an-ai-tag').innerText(),/AI design/)
+    assert.equal(await tag('Bob').count(),6)
+    // Capture the final payload without creating a job for the next scenario.
+    const filmRoute='**/api/stickman/animation/film'
+    await page.route(filmRoute,r=>r.fulfill({status:422,json:{}}),{times:1})
+    const [bobResult]=await Promise.all([
+      page.waitForResponse(filmRoute), button(/^Generate animation ·/).click(),
+    ])
+    const bobFilm=bobResult.request().postDataJSON()
+    assert.equal(bobFilm.script,draftOutput+'\nVisual: Bob')
+    assert.deepEqual(bobFilm.images,[])
+    assert.deepEqual(bobFilm.characters.map(c=>c.name),['Bob'])
+    assert.deepEqual(bobFilm.characters[0].mentions.map(m=>[m.line,m.word]),
+      [1,2,3,4,5,6].map(line=>[line,'Bob']))
+
+    // Carry only the surviving actors through repeated shortening, undo and production.
     await page.reload()
     const cafe='画面：Alice pays Bob.\nBob: Thanks!'
     const alice={name:'Alice',mentions:[[1,'Alice']]}

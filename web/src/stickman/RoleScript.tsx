@@ -1,7 +1,7 @@
 import type { CastLabel } from './castNames.ts'
 import { useStudioLocale } from './studioLocale'
 import { useEffect, useRef, useState } from 'react'
-import { registry, type Profile } from './identities.ts'
+import { profileFor, registry, type Profile } from './identities.ts'
 import { PortraitImage, useLibrary } from './RoleLibrary.tsx'
 import { InlineStory } from './InlineStory.tsx'
 import { fastScriptLimit, withinLimit } from './draftLimits.ts'
@@ -138,6 +138,42 @@ export function CastLookPicker({map, group, label, close, onChange}: {
   )
 }
 
+function CurrentCast({ labels, map, inserting, selected, assign }: {
+  labels: readonly CastLabel[]
+  map: StoryRoles
+  inserting: boolean
+  selected?: number
+  assign: (group: number) => void
+}) {
+  const { lang, roleName, ui } = useStudioLocale()
+  const { active } = useLibrary()
+  return (
+    <>
+      <h3 className="sr-section-title">{lang === 'en' ? 'Current cast' : '本片角色'}</h3>
+      <div className="sr-current-cast">
+        {labels.map(({ name, detail }, group) => {
+          const pick = map.groups[group].pick
+          const look = pick && profileFor(pick, active)
+          const action = inserting ? (lang === 'en' ? 'Insert' : '插入') : ui('指向')
+          const description = [name, detail, look ? roleName(look) : ui('AI 设计')].filter(Boolean)
+          return (
+            <button key={group} type="button" aria-current={group === selected || undefined}
+              aria-label={action + ' ' + description.join(' · ')}
+              onClick={() => assign(group)}>
+              {look ? <PortraitImage role={look} /> : <span aria-hidden="true">{Array.from(name)[0]}</span>}
+              <span><strong dir="auto">{name}</strong>
+                {detail && <small dir="auto">{detail}</small>}
+                <small>{look ? roleName(look) : ui('AI 设计')}</small>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <h3 className="sr-section-title">{lang === 'en' ? 'Character library' : '角色库'}</h3>
+    </>
+  )
+}
+
 function Picker({
   castLabels,
   text,
@@ -146,7 +182,7 @@ function Picker({
   close,
   onChange,
   insert,
-}: Props & { hit: RoleHit; close: () => void; insert: (p: Profile) => void }) {
+}: Props & { hit: RoleHit; close: () => void; insert: (choice: Profile | number) => void }) {
   const { ui, lang, roleName } = useStudioLocale()
   const dialog = useRef<HTMLDialogElement>(null)
   const [whole, all] = useState(false)
@@ -205,8 +241,8 @@ function Picker({
         <h2 id="sr-title">
           {!word
             ? ui('在光标处添加角色')
-            : current
-              ? ui('为「') + (castLabels?.[hit.group]?.name ?? current.name) + ui('」选形象')
+            : current && !castLabels
+              ? ui('为「') + current.name + ui('」选形象')
               : adding
                 ? ui('标记「') + word + (lang === 'en' ? '”' : '」')
                 : (lang === 'en' ? 'Who does “' : '「') + word + ui('」指的是谁？')}
@@ -215,7 +251,15 @@ function Picker({
           {ui('关闭')}
         </button>
       </div>
-      {current && (
+      {!!castLabels?.length && (
+        <CurrentCast labels={castLabels} map={map} inserting={!word} selected={adding ? undefined : hit.group}
+          assign={group => {
+            if (!word) return insert(group)
+            if (!adding && hit.group === group) return close()
+            move(group)
+          }} />
+      )}
+      {current && !(adding && castLabels) && (
         <div className="sr-bar">
           <span>{single && canDesign && current.pick && count > 1
             ? (lang === 'en' ? 'Library looks apply here. AI design applies throughout.' : '选库中形象只改这处，选 AI 设计则同步全文。')
@@ -227,7 +271,7 @@ function Picker({
           )}
         </div>
       )}
-      {word && linkOne && !!others.length && (
+      {!castLabels && word && linkOne && !!others.length && (
         <div className="sr-existing">
           <span>{ui('更改人物指向')}</span>
           {others.map((g) => (
@@ -287,18 +331,32 @@ export function RoleScript(props: Props) {
     )
     open({ start: from, end: to, group: matches.length === 1 ? matches[0] : -1, added: true })
   }
-  function insert(p: Profile) {
+  function insert(choice: Profile | number) {
     if (!hit) return
     const before = text.slice(0, hit.start)
     const after = text.slice(hit.end)
     const gap = /[a-z0-9._%+-]$/i.test(before) ? ' ' : ''
-    const token = '@' + (lang === 'en' && !('origin' in p) ? p.id : p.name)
+    const label = typeof choice === 'number' ? props.castLabels?.[choice] : undefined
+    const token = typeof choice === 'number' ? label?.mention ?? label?.name
+      : '@' + (lang === 'en' && !('origin' in choice) ? choice.id : choice.name)
+    if (!token) return
     const addition = gap + token + (/^[a-z0-9_]/i.test(after) ? ' ' : '')
     const next = before + addition + after
     open(undefined)
     if (!withinLimit(next, fastScriptLimit)) return warn('剧本已达到字数上限，请先缩短正文。')
     const start = before.length + gap.length,
       end = start + token.length
+    if (typeof choice === 'number') {
+      // A cast reference needs no @library token. Preserve the selected
+      // group even when two actors share a display name or a portrait.
+      const hits = map.hits.map(h => h.start < hit.start ? h :
+        { ...h, start: h.start + addition.length, end: h.end + addition.length })
+      hits.push({ start, end, group: choice, added: true })
+      onEdit(next, { ...map, changed: true, hits: hits.sort((a, b) => a.start - b.start) })
+      place(before.length + addition.length)
+      return
+    }
+    const p = choice
     const result = editRoles(map, text, next, active)
     let inserted = result.hits.find((h) => h.start === start && h.end === end)
     if (!inserted && kind(next, start, end) === 'spoken') {
@@ -326,7 +384,7 @@ export function RoleScript(props: Props) {
         onPick={pick}
         onEdit={(next) => {
           warn('')
-          onEdit(next, editRoles(map, text, next, active))
+          onEdit(next, editRoles(map, text, next, active, !!props.castLabels))
         }}
       />
       {error && <p role="alert">{ui(error)}</p>}

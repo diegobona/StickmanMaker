@@ -204,6 +204,7 @@ export function readAnimationRoles(
   // An uncertain span must never displace a confirmed or explicit mention.
   const map = readStoryRoles(text, raw, [], custom)
   map.hits = map.hits.filter(h => h.group >= 0)
+  fillAnimationNames(text, map)
   if (map.groups.length !== 1 || !Array.isArray(uncertain) || !uncertain.length) return map
   const lines = lineList(text)
   for (const item of uncertain.slice(0, maxHits)) {
@@ -231,6 +232,7 @@ export function readAnimationRoles(
 // Avoid partial names such as "he" in "teacher" when resolving a speaker
 // or displaying a short cast label. Some scripts don't use word separators.
 const wordChar = /[\p{L}\p{M}\p{N}]/u
+export const rolePronoun = /^(?:he|she|his|her|hers|him|they|them|theirs?|it|its|i|me|my|mine|we|our|us|you|your|himself|herself|themselves|我|你|您|他|她|它|牠|祂|咱|俺|自己)(?:们|們)?(?:的)?$/iu
 const unspaced = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u
 export function inDescription(description: string, name: string) {
   if (!name) return false
@@ -239,6 +241,62 @@ export function inDescription(description: string, name: string) {
     if (!wordChar.test(description[i - 1] ?? '') && !wordChar.test(description[i + name.length] ?? '')) return true
   }
   return false
+}
+
+// Only infer names in stage directions. Keep the original text, including
+// possessive endings, and never infer an identity from a library portrait.
+function nameBoundary(text: string, start: number, end: number) {
+  const before = text[start - 1] ?? ''
+  const after = text[end] ?? ''
+  const joined = (c: string) => !unspaced.test(c) && /[\p{L}\p{M}\p{N}_-]/u.test(c)
+  return !/[@＠]/.test(before + after) &&
+    !(/['’]/.test(before) && joined(text[start - 2] ?? '')) &&
+    (unspaced.test(text[start]) || !joined(before)) &&
+    (unspaced.test(text[end - 1]) || !joined(after))
+}
+
+export function fillAnimationNames(text: string, map: StoryRoles, edit?: [number, number]) {
+  if (!map.hits.length || map.hits.length >= maxHits) return
+  const names = new Map<string, number>()
+  const active = new Set(map.hits.map(h => h.group))
+  function register(raw: string, group: number) {
+    const name = raw.replace(/['’]s$/i, '').trim()
+    if (rolePronoun.test(name) || speakerName(name)?.name !== name) return
+    const old = names.get(name)
+    names.set(name, old === undefined || old === group ? group : -1)
+  }
+  for (const [i, g] of map.groups.entries()) if (active.has(i)) register(g.name, i)
+  for (const h of map.hits) {
+    const g = map.groups[h.group]
+    if (!g || h.manual) continue
+    const word = text.slice(h.start, h.end).replace(/['’]s$/i, '')
+    if (kind(text, h.start, h.end) === 'speaker' || inDescription(g.name, word)) register(word, h.group)
+  }
+  // Check longer names first. A short name shared by two actors is ambiguous
+  // even if only one of them has used the short form as a speaker label.
+  const candidates = [...names].filter(([name, group]) => group >= 0 &&
+    !map.groups.some((g, i) => active.has(i) && i !== group && inDescription(g.name.toLowerCase(), name.toLowerCase())))
+    .sort(([a], [b]) => b.length - a.length)
+  for (const row of lineList(text)) {
+    const line = row.index!
+    if (edit && (line > edit[1] || line + row[0].length < edit[0])) continue
+    const label = readLabel(row[0].trimStart())
+    if (!label?.value || !/^(visual|action|画面|动作|同步动作|独立动作)$/.test(label.name)) continue
+    const offset = line + row[0].lastIndexOf(label.value)
+    for (const [name, group] of candidates) {
+      for (let i = label.value.indexOf(name); i >= 0; i = label.value.indexOf(name, i + name.length)) {
+        const start = offset + i, end = start + name.length
+        // Don't restore a deliberately ignored name when a space or
+        // punctuation is typed next to it. Deletion can expose a whole name.
+        if (edit && (edit[0] === edit[1] ? start > edit[1] || end < edit[0]
+          : start >= edit[1] || end <= edit[0])) continue
+        if (!nameBoundary(text, start, end) || map.hits.some(h => start < h.end && end > h.start)) continue
+        if (map.hits.length >= maxHits) break
+        map.hits.push({ start, end, group })
+      }
+    }
+  }
+  map.hits.sort((a, b) => a.start - b.start)
 }
 
 function fillSpeakerLabels(
@@ -304,8 +362,9 @@ function fillSpeakerLabels(
   }
 }
 
-// Preserve exact positions before/after a local edit. Never guess inside the replacement.
-export function editRoles(map: StoryRoles, previous: string, next: string, custom: Catalog): StoryRoles {
+// Preserve exact positions before/after a local edit. Only the animation
+// editor also recovers unambiguous names in newly written stage directions.
+export function editRoles(map: StoryRoles, previous: string, next: string, custom: Catalog, animation = false): StoryRoles {
   let a = 0,
     b = previous.length,
     c = next.length
@@ -328,9 +387,13 @@ export function editRoles(map: StoryRoles, previous: string, next: string, custo
       continue
     }
     if (kind(next, start, end) !== kind(previous, h.start, h.end) || /^[@＠]/.test(next.slice(end))) continue
+    // A typed "Bob" can still become "Bobby" on the following keystrokes.
+    if (animation && !h.added && (end === a || start === c) &&
+        nameBoundary(previous, h.start, h.end) && !nameBoundary(next, start, end)) continue
     include(result, { ...h, start, end })
   }
   if (next !== previous) fillSpeakerLabels(result, next, lineList(next), custom, [a, c])
+  if (animation && next !== previous) fillAnimationNames(next, result, [a, c])
   for (const h of result.hits)
     if (h.start < c && h.end > a) bindInlineLook(result, next, h, result.groups[h.group]?.pick)
   result.hits.sort((x, y) => x.start - y.start)

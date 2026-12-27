@@ -1,10 +1,9 @@
-import { inDescription, kind, type StoryRoles } from './storyRoles.ts'
+import { inDescription, kind, rolePronoun as pronoun, type StoryRoles } from './storyRoles.ts'
 
 const key = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim()
 const word = /[\p{L}\p{M}\p{N}]/u
-const pronoun = /^(?:he|she|his|her|hers|him|they|them|theirs?|it|its|i|me|my|mine|we|our|us|you|your|himself|herself|themselves|我|你|您|他|她|它|牠|祂|咱|俺|自己)(?:们|們)?(?:的)?$/iu
 
-export type CastLabel = { name: string; detail?: string }
+export type CastLabel = { name: string; detail?: string; mention?: string }
 
 // Only use confirmed mentions of this actor. Keep the writer's description
 // and the original group indices intact for editing, revisions and production.
@@ -48,6 +47,7 @@ export function castNames(script: string, roles: StoryRoles, fallback: string): 
       !roles.groups.some((g, j) => i !== j && keys[i] === keys[j] && key(g.name) === key(description))
     if (distinct) return { name, detail: description }
     const number = keys.slice(0, i + 1).filter(k => k === keys[i]).length
-    return { name: name + ' ' + number }
+    // The number disambiguates the picker only. Never add it to the script.
+    return { name: name + ' ' + number, mention: name }
   })
 }

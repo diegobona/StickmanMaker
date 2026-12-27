@@ -4,6 +4,10 @@ import { films, watchFilms } from '../src/stickman/films.ts'
 
 const expected = [
   {
+    id: 'rome', slug: 'why-the-roman-empire-fell', seconds: 153, ratio: '16:9', cover: [960, 540],
+    prompt: 'Why did the mighty Roman Empire fall? Create an engaging historical explainer using expressive stick figures, animated maps, and cinematic transitions. Open with Rome at the height of its power, then explore political instability, economic decline, military overextension, and barbarian invasions. Show how these problems gradually weakened the Western Roman Empire, leading to its collapse in 476 AD. Briefly explain why the Eastern Roman Empire survived. Use historically accurate details, engaging English narration, and a powerful ending about why even the greatest empires can fall.',
+  },
+  {
     id: 'spotlight', slug: 'the-spotlight-effect', seconds: 58, ratio: '9:16', cover: [720, 1280],
     prompt: 'Explain the spotlight effect through a funny cafeteria mishap. Alex spills coffee on his white shirt and imagines a spotlight on him as everyone judges him. Cut to what the other students are actually thinking about, from a chemistry exam to pizza toppings. End with Alex smiling as the spotlight switches off. Use expressive stick figures and warm English narration.',
   },
@@ -32,10 +36,10 @@ const expected = [
     prompt: 'Tell a first-person mystery story. Every night, I receive texts from my future self. At first, they remind me to bring an umbrella or avoid traffic. Then they start warning me against meeting certain people. One night, I receive a chilling message: “Whatever happens, do not text your past self tonight.” Build suspense through narration, dialogue, and inner thoughts, ending with a surprising yet logical twist.',
   },
 ]
-assert.equal(films.length, 11)
+assert.equal(films.length, 12)
 assert.equal(new Set(films.map(film => film.id)).size, films.length)
 assert.equal(new Set(films.map(film => film.slug)).size, films.length)
-assert.deepEqual(films.filter(f => f.cover.width > f.cover.height).map(f => f.id), ['truce', 'twogirl', 'futuretexts', 'carrier'])
+assert.deepEqual(films.filter(f => f.cover.width > f.cover.height).map(f => f.id), ['truce', 'twogirl', 'futuretexts', 'carrier', 'rome'])
 assert.deepEqual(films.find(f => f.id === 'carrier').genre, { zh: '军事解说', en: 'Military explainer' })
 assert.deepEqual(films.filter(f => f.cover.width < f.cover.height).map(f => f.id), ['yunshi', 'facebook', 'btc', 'futurecafe', 'gym-vertical', 'runaway-hat', 'spotlight'])
 assert.equal(films.find(f => f.id === 'runaway-hat').noDialogue, true)
