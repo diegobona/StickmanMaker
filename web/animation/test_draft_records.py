@@ -231,6 +231,57 @@ class Writer(unittest.TestCase):
             self.assertEqual(data["script"],f"画面：🌍 {word}\n\n{word}：OK")
             self.assertEqual(data["roles"][0]["mentions"],[[1,word,1],[2,word,1]])
 
+    def test_completed_writer_repairs_format_without_a_second_call(self):
+        key = str(uuid.uuid4())
+        text = '{"script":"旁白：He said \\"wait, }!\\"\n动作：Alex waves.","roles":[], "background":"A café",}'
+        self.send.side_effect = [Stream(text, "stop", 0)]
+        status, result = self.request(key, "commerce/30/draft")
+        self.assertEqual(status, 200)
+        self.assertEqual(result["script"], '旁白：He said "wait, }!"\n动作：Alex waves.')
+        self.assertEqual(self.send.call_count, 1)
+
+    def test_format_recovery_reuses_the_same_paid_draft(self):
+        self.body.update(idea="An awkward moment in a cafeteria.", targetSeconds=60)
+        route = "commerce/30/draft"
+        key = str(uuid.uuid4())
+        def upstream(req, **kw):
+            if self.send.call_count == 1:
+                return Stream('{"script":"partial"', "stop", 0)
+            self.assertEqual(self.request(key, route), (409, {"error":"draft_pending"}))
+            return Stream(json.dumps(dict(script="动作：[[1|Alex]] smiles.", roles=[dict(name="Alex")],
+                                          background="Cafeteria")), "stop", 0)
+        self.send.side_effect = upstream
+        status, result = self.request(key, route)
+        self.assertEqual(status, 200)
+        self.assertEqual((result["draftId"], result["draftPoints"], result["targetSeconds"]), (key, 30, 60))
+        self.assertEqual(result["script"], "动作：Alex smiles.")
+        self.assertEqual(self.request(key, route), (status, result))
+        self.assertEqual(self.request("-", "commerce/jobs")[1]["outcomes"], {key:"spent"})
+        self.assert_official([draft_records.PRO]*2)
+        self.assertTrue((self.owner/key/"calls/r1-writer.json").is_file())
+        self.assertFalse((self.owner/key/"draft-failure.json").exists())
+
+    def test_format_recovery_only_once_and_only_after_complete_response(self):
+        route = "commerce/30/draft"
+        self.body["targetSeconds"] = 120
+        raw = Stream('{"script":"partial"}', "stop", 0).getvalue()
+        broken = io.BytesIO(raw.replace(b"data: [DONE]", b"data: {broken"))
+        broken.headers = Stream.headers
+        for first, second, reason in [
+            (Stream('{"script":"missing background"}', "stop"), Stream("bad", "stop"), "format"),
+            (Stream('{"script":"ok","background":"","roles":[null]}', "stop"), Stream("", "content_filter"), "filtered"),
+            (Stream("bad", "stop"), Stream('{"script":"'+("a"*8001)+'","background":""}', "stop"), "script_too_long"),
+            (broken, None, "format"),
+        ]:
+            key = str(uuid.uuid4())
+            self.send.reset_mock()
+            self.send.side_effect = [first, second] if second else [first]
+            status, result = self.request(key, route)
+            self.assertEqual((status, result["failedDraft"]["reason"]), (422, reason))
+            self.assertEqual(self.request(key, route), (status, result))
+            self.assertEqual(self.request("-", "commerce/jobs")[1]["outcomes"][key], "released")
+            self.assertEqual(self.send.call_count, 2 if second else 1)
+
     def test_recovery_retains_final_failure_and_never_replays_uncertain_requests(self):
         for initial, expected, calls in [(Stream(),"filtered",2),(Stream("part"),"length",1),
                 (Stream("", "content_filter"),"filtered",1),(URLError(TimeoutError()),"timeout",1),

@@ -30,6 +30,7 @@ export const roleInstructions = [
 // Writing guidance only. Role analysis of an existing script must preserve its text.
 export const animationRoleInstructions = [
   roleInstructions,
+  'Resolve clear pronouns from the surrounding action and confirmed references. Never infer identity from gender alone.',
   'In every language, give each actor a consistent short name or role in the script language. In visual and action lines, prefer that name to pronouns or omitted subjects, especially at a new beat or a change of actor. Use the same short name as the speaker label and include it in the character description.',
   'When several characters are present, explicitly name who does what to whom and clarify ownership where ambiguous. Respect local grammar and inflection. Keep narration and dialogue natural, using pronouns where clear. Preserve explicit @tokens.',
 ].join(' ')
@@ -188,6 +189,43 @@ export function readStoryRoles(
   fillSpeakerLabels(map, text, lines, custom)
   for (const h of map.hits) bindInlineLook(map, text, h, map.groups[h.group]?.pick)
   return { ...map, hits: map.hits.sort((a, b) => a.start - b.start) }
+}
+
+// The writer already links clear references. For the animation cast, only
+// recover a missed subject when the same actor's movement continues within
+// one sentence. Never assign every pronoun to the sole listed character:
+// other people in a scene can be absent from the cast.
+export function readAnimationRoles(
+  text: string,
+  raw: unknown,
+  uncertain: unknown,
+  custom: Catalog = [],
+): StoryRoles {
+  // An uncertain span must never displace a confirmed or explicit mention.
+  const map = readStoryRoles(text, raw, [], custom)
+  map.hits = map.hits.filter(h => h.group >= 0)
+  if (map.groups.length !== 1 || !Array.isArray(uncertain) || !uncertain.length) return map
+  const lines = lineList(text)
+  for (const item of uncertain.slice(0, maxHits)) {
+    const pos = locate(lines, item)
+    if (!pos || kind(text, pos.start, pos.end) !== 'action') continue
+    const word = text.slice(pos.start, pos.end)
+    const line = text.slice(text.lastIndexOf('\n', pos.start - 1) + 1, pos.start).trimStart()
+    const subject = readLabel(line)?.value
+    if (!subject) continue
+    const start = pos.start - line.length + line.lastIndexOf(subject)
+    const actor = map.hits.find(h => h.start === start)
+    if (!actor || actor.end >= pos.start) continue
+    const name = text.slice(start, actor.end).replace(/['’]s$/i, '')
+    const motion = subject.slice(name.length)
+    const continues = /^(?:he|she)$/i.test(word)
+      ? /^(?:['’]s (?:shoulders?|hands?|eyes?|knees?|lips?|head|face) [a-z]+| (?:stumbles|freezes|flinches|smiles|shivers|trembles|shrugs|pauses|nods|blinks|turns)) (?:as|while)$/.test(motion)
+      : /^[他她]$/.test(word) && !/^[们們的]/.test(text.slice(pos.end)) &&
+        /^(?:的?(?:双手|肩膀|手|双腿|嘴唇|眼睛))?(?:颤抖|发抖|耸起|停下|转身|微笑|愣住|低头)(?:了|起来)?[，,]$/.test(motion)
+    if (continues) include(map, { ...pos, group: actor.group })
+  }
+  map.hits.sort((a, b) => a.start - b.start)
+  return map
 }
 
 // Avoid partial names such as "he" in "teacher" when resolving a speaker

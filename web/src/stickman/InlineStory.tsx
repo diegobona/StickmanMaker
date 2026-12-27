@@ -282,7 +282,7 @@ export function InlineStory(props: Props) {
         {props.castLabels
           ? !selected && (
               <ul className="sr-edit-tips">
-                <li>{ui('可直接改稿')}</li>
+                <li>{ui('可直接编辑剧本，视频时长和所需积分会自动更新。')}</li>
                 <li>{ui('输入 @ 添加角色，或选中人名、代词替换为角色')}</li>
               </ul>
             )

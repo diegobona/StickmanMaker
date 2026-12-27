@@ -132,11 +132,13 @@ def match_voice(np, mix, voice, row):
     pos = left + int(np.correlate(segment, anchor, "valid").argmax()) - offset
     if pos < -RATE // 100 or pos + len(voice) > len(mix) + RATE // 100:
         raise IncompleteStory(f"第 {row['id']} 句超出实际音轨。")
-    # Check consecutive voiced windows, plus the final active syllable even
-    # when the rest of a long line survived. Background sound is allowed.
+    # Keep the long windows for quiet speech under background sounds. Also
+    # check strong 40 ms blocks and the voiced edges individually: an intact
+    # neighbouring word can otherwise mask a missing syllable in a long window.
     intervals = [(i, i + 6) for i in range(0, len(rms), 6) if rms[i:i+6].max() >= rms[peak] * .12]
-    for block in (active[0], active[-1]):
-        intervals.append((max(0, block - 1), block + 2))
+    for block in active:
+        if block in (active[0], active[-1]) or rms[block] >= rms[peak] * .2:
+            intervals.append((block, block + 1))
     for a, b in intervals:
         lo, hi = max(a * step, -pos), min(b * step, len(voice), len(mix) - pos)
         x, y = voice[lo:hi], mix[pos+lo:pos+hi]
@@ -148,15 +150,17 @@ def match_voice(np, mix, voice, row):
 
 def verify(path, work, story, report, frames):
     rows = timeline(work, story, report)
-    # The last visual cue may be followed by deliberate silence or a fade.
-    # A black pad in place of the entire closing shot is not a valid ending.
-    closing = next((r for r in reversed(rows) if r["kind"] == "visual"), None)
-    if closing and closing["end"] - closing["start"] >= 1:
-        first = math.ceil(closing["start"] * visual_guard.FPS)
-        last = math.floor(closing["end"] * visual_guard.FPS)
-        if max(frames[first*visual_guard.FRAME:last*visual_guard.FRAME], default=0) < 15 and not re.search(
-                r"黑场|黑屏|全黑|黑幕|黑暗|black|darkness", closing["text"], re.I):
-            raise IncompleteStory("结尾画面全黑，请检查最后一个动作是否完整渲染。")
+    # A black pad cannot stand in for a whole shot, even if another shot
+    # follows. Allow intentional fades and black screens in the script.
+    samples = memoryview(frames)
+    for row in rows:
+        if row["kind"] != "visual" or row["end"] - row["start"] < 1:
+            continue
+        first = math.ceil(row["start"] * visual_guard.FPS)
+        last = math.floor(row["end"] * visual_guard.FPS)
+        if not any(pixel >= 15 for pixel in samples[first*visual_guard.FRAME:last*visual_guard.FRAME]) and not re.search(
+                r"黑场|黑屏|全黑|黑幕|黑暗|black|darkness", row["text"], re.I):
+            raise IncompleteStory(f"第 {row['id']} 项画面全黑，请检查动作是否完整渲染。")
     speech = [r for r in rows if r["kind"] == "speech"]
     if speech:
         # The offline renderer already ships NumPy in its separate environment.

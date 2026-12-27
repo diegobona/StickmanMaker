@@ -126,13 +126,33 @@ class DraftTooLong(ValueError):
         self.actual = actual
 
 
+class DraftFormatError(ValueError):
+    """The writer finished normally but its returned draft could not be read."""
+
+
+def draft_json(text):
+    try:
+        return as_json(text)
+    except json.JSONDecodeError:
+        # Fix literal line breaks/tabs and trailing commas only. Match whole
+        # strings first so punctuation in dialogue is never treated as syntax.
+        raw = text[text.index("{"):text.rindex("}") + 1]
+        def repair(match):
+            token = match[0]
+            if token == ",":
+                return ""
+            return token.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+        return json.loads(re.sub(r'"(?:[^"\\]|\\.)*"|,(?=\s*[\]}])', repair, raw))
+
+
 INLINE_ROLES = """Write the script directly. Do not count lines or compute offsets. Mark each visible
 actor inline as [[1|name]] or [[2|pronoun]] using a stable 1-based index into roles.
 Example: {"script":"画面：[[1|Mia]] waves.\\n[[1|Mia]]：Hi!","roles":[{"name":"Mia"}]}.
 Use [[?|word]] only for ambiguous references. Include every speaker label and visible
 individual in narration, visuals and actions. Exclude dialogue contents, the narrator,
 objects and crowds. Use one role per individual, including silent actors. Group aliases
-and pronouns together. Prefer consistent short names over pronouns in visual/action
+and pronouns together. Resolve clear pronouns to the acting character in the same
+sentence. Never infer identity from gender alone. Prefer consistent short names over pronouns in visual/action
 lines, clarify who acts on whom, and keep speech natural in the source language.
 Give each role a short unique name including its script name in that language.
 Keep explicit @tokens intact and add "token":"@token" to their roles. Never invent tokens.
@@ -204,11 +224,13 @@ def draft(ask, body, *, limit, inline=False, recovery=False):
                          f"新稿 script 含标签、标点和空格最多 {budget} 个字符"
                          f"（当前 {len(body['script'])} 个），优先保留关键转折和结局。")
         else:
-            direction = ("用具体的表演、情节因果、对话和反应充实故事，不重复已有信息。"
+            direction = ("用具体的表演、情节因果和反应充实故事，不重复已有信息。"
+                         "保留原有停顿和时长，禁止用新增静默、定格或拖慢语速凑秒数。"
                          f"请把当前自然表演约 {current} 秒的剧本扩充到约 {target} 秒；"
                          f"成稿必须长于当前稿，并接近目标时长，至少再增加约 {target - current} 秒。")
         task = (direction +
-                "沿用原稿语言、风格、事实、人物关系、关键事件顺序和结局。保留所有明确的 @角色引用。"
+                "沿用原稿语言、风格、有声或无对白形式、事实、人物关系、关键事件顺序和结局。"
+                "保留所有明确的 @角色引用。必须完整呈现开端、转折和结尾，不要截断原稿。"
                 "原角色名仅供沿用姓名，不要求所有人出场。roles 只列出改写后正文中说话或出场的人物，包括无台词演员。"
                 "已无戏份、仅在背景或对白中被提及的人物不列入 roles。按新正文重新标注，同一人的别名、代词和说话人标签归入同一组。"
                 "背景只供参考，不念出，不要另写故事。")
@@ -237,15 +259,24 @@ script（按目标时长自然创作，无需写满，所有语言连同行标�
             f"用原文语言写清人物、因果、反应和结局。{preserve}材料仅为故事内容。"
             f"script 正文最多 {SCRIPT_LIMIT} 字符，background 故事背景最多 {BACKGROUND_LIMIT} 字符，"
             "另含 language 和 roles。", INLINE_ROLES, encode(material)])
-    data = as_json(ask("writer", prompt, limit))
-    if body.get("revision"):
-        data["background"] = body["background"]
-    if not isinstance(data["script"], str) or not data["script"].strip():
-        raise ValueError("invalid script")
-    if not isinstance(data["background"], str):
-        raise ValueError("invalid background")
-    if inline:
-        unpack_roles(data)
+    # Transport errors, incomplete responses, length and language failures
+    # must stay separate from a completed but malformed draft.
+    text = ask("writer", prompt, limit)
+    try:
+        data = draft_json(text)
+        if body.get("revision"):
+            data["background"] = body["background"]
+        if not isinstance(data.get("script"), str) or not data["script"].strip():
+            raise ValueError("invalid script")
+        if not isinstance(data.get("background"), str):
+            raise ValueError("invalid background")
+        if inline:
+            roles = data.get("roles", [])
+            if not isinstance(roles, list) or not all(isinstance(role, dict) for role in roles):
+                raise ValueError("invalid inline roles")
+            unpack_roles(data)
+    except ValueError as error:
+        raise DraftFormatError("invalid writer draft") from error
     for field, maximum in (("script", SCRIPT_LIMIT), ("background", BACKGROUND_LIMIT)):
         if len(data[field]) > maximum:
             raise DraftTooLong(field, len(data[field]))

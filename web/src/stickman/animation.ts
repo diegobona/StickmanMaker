@@ -38,18 +38,27 @@ function voiceSeconds(text: string) {
     (text.match(/[,，;；:：、]/g)?.length ?? 0) * .11 + (text.match(/…+/g)?.length ?? 0) * .45
 }
 
-function actionSeconds(text: string, pause: boolean) {
+function actionSeconds(text: string, pause: boolean, holds: number[]) {
   const duration = text.match(/(?:停顿|停留|静默|沉默|定格|持续|等待|保持|pause|hold|wait|^)\s*(\d{1,4}(?:\.\d+)?)\s*(?:秒|s(?:ec(?:onds?)?)?\b)/i)
-  if (duration) return Number(duration[1])
-  if (pause) return requestedSeconds(text) ?? 1
+  if (duration || pause) {
+    const seconds = duration ? Number(duration[1]) : requestedSeconds(text) ?? 1
+    holds.push(seconds)
+    return seconds
+  }
   return Math.max(2, otherLetters(text) / 16 + hanCount(text) / 8 + (text.match(/[a-z]+/gi)?.length ?? 0) / 4)
 }
 
 // A visual may share the previous or next spoken beat, never both. Silence
 // and sequential actions keep their own time. Background and actor tags are metadata.
 export function animationSeconds(text: string, custom: Catalog) {
-  if (!text.trim()) return 0
-  let total = 0, speech = 0, visual = 0, speaker = ''
+  return scriptDuration(text, custom).estimate
+}
+
+export function scriptDuration(text: string, custom: Catalog) {
+  const holds: number[] = []
+  let hasSpeech = false
+  if (!text.trim()) return { estimate: 0, pauseSeconds: 0, holds, hasSpeech }
+  let total = 0, speech = 0, visual = 0, speaker = '', pauseSeconds = 0
   function finish() {
     total += Math.max(speech, visual)
     speech = visual = 0
@@ -68,7 +77,8 @@ export function animationSeconds(text: string, custom: Catalog) {
     const labeled = tag && (action || tag.role || /^[@＠]/.test(label) || speakerName(tag.literal))
     const body = replaceReferences(labeled ? tag.value : line, () => '', custom).trim()
     if (action || (!body && /^[@＠]/.test(line))) {
-      const duration = actionSeconds(body, pause)
+      const duration = actionSeconds(body, pause, holds)
+      if (pause) pauseSeconds += duration
       const simultaneous = /^(?:画面|同步动作|visual)$/.test(label) ||
         /^(?:同时|同步|说话时|旁白时|meanwhile\b|while\b)/i.test(body)
       if (pause || !simultaneous) {
@@ -79,6 +89,7 @@ export function animationSeconds(text: string, custom: Catalog) {
         visual += duration
       }
     } else if (body) {
+      hasSpeech = true
       if (speech) finish()
       const who = labeled && tag.role !== 'narrator' ? label : 'narrator'
       if (speaker && speaker !== who) total += .28
@@ -87,40 +98,28 @@ export function animationSeconds(text: string, custom: Catalog) {
     }
   }
   finish()
-  // Keep the raw overrun visible instead of silently billing a clipped script.
-  return Math.max(minSeconds, Math.ceil(total + .55))
+  return { estimate: Math.max(minSeconds, Math.ceil(total + .55)), pauseSeconds, holds, hasSpeech }
 }
 
-export function animationTiming(estimate: number, target?: number) {
+// This tolerance is for reviewing a draft only. It never extends the film,
+// changes its cost or overrides the final voice and timeline checks.
+export function reviewLimit(target: number, trial = false) {
+  return Math.min(maxSeconds, target + (trial ? 10 : Math.floor(target / 5)))
+}
+
+export function animationTiming(estimate: number, target?: number, trial = false, pauseSeconds = 0) {
   const invalid = target !== undefined && !validDuration(target)
   const tooLong = estimate > maxSeconds
-  const seconds = invalid || tooLong ? 0 : (target ?? estimate)
-  return { invalid, tooLong, seconds, overrun: target && !invalid ? Math.max(0, estimate - target) : 0 }
+  const goal = target ?? maxSeconds
+  // Before writing, quote the cap. Once there is a script, never bill for padding.
+  const seconds = invalid || tooLong ? 0 : estimate ? Math.min(estimate, goal) : target ?? 0
+  const shortenTo = !invalid && (estimate > reviewLimit(goal, trial) || pauseSeconds >= goal) ? goal : undefined
+  return { invalid, tooLong, seconds, shortenTo, overrun: target && !invalid ? Math.max(0, estimate - target) : 0 }
 }
 
 export function affordableSeconds(balance: number) {
   const seconds = Math.floor(balance / pointsPerSecond)
   return seconds >= minSeconds ? Math.min(seconds, maxSeconds) : 0
-}
-
-export function revisionGoals(estimate: number, target?: number) {
-  if (!estimate || !validDuration(target)) return {}
-  // A small pacing difference doesn't need a rewrite to match the selection.
-  if (estimate <= maxSeconds && Math.abs(estimate - target) <= target * .05) return {}
-  return estimate > target ? { shorten: target } : { expand: target }
-}
-
-// Optional edits change the script, not the selected video length. In Auto or
-// when editing away from the selected length, ask for a modest relative change.
-export function scriptEditGoals(estimate: number, target?: number) {
-  if (!estimate || (target !== undefined && !validDuration(target))) return {}
-  const suggested = revisionGoals(estimate, target)
-  if (estimate > maxSeconds) return { shorten: suggested.shorten ?? maxSeconds }
-  const step = Math.round(estimate * .2)
-  return {
-    shorten: estimate > minSeconds ? suggested.shorten ?? Math.max(minSeconds, estimate - step) : undefined,
-    expand: estimate < maxSeconds ? suggested.expand ?? Math.min(maxSeconds, estimate + step) : undefined,
-  }
 }
 
 // A rewrite changes offsets. Carry global selections by identity, and local

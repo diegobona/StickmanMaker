@@ -201,17 +201,13 @@ main.sm {
 .sm .an-picks button:hover {border-color:var(--accent)}
 
 .sm .an-config .st-settings {display:grid;border:0;padding:0;margin:0;gap:14px}
-.sm .an-config .st-settings label,.sm .an-config .an-length .an-duration-select {display:flex;align-items:center;gap:18px;color:var(--muted)}
-.sm .an-config .st-settings select,.sm .an-config .an-duration-select select {min-width:0;flex:1;height:44px;padding-inline:12px}
+.sm .an-config .st-settings label {display:flex;align-items:center;gap:18px;color:var(--muted)}
+.sm .an-config .st-settings select {min-width:0;flex:1;height:44px;padding-inline:12px}
 .sm .an-config .an-length {margin:18px 0}
 .sm .an-final-duration {display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:14px;font-size:15px;color:var(--ink)}
 .sm .an-final-duration strong {color:var(--accent);font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sm .an-config .an-summary {padding:0;border:0;margin-top:12px}
-.sm .an-script-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
-.sm .an-script-heading h2 {margin:0}
-.sm .an-script-heading small:not(:empty) {display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:15px;font-weight:500;font-variant-numeric:tabular-nums}
-.sm .an-script-heading small strong {color:var(--accent);font-size:18px;font-weight:700;white-space:nowrap}
-.sm .an-script-heading svg {width:18px;height:18px;color:var(--accent)}
+.sm .an-text .an-script-heading {margin:0}
 .sm .an-script-actions {display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:flex-end;gap:8px;margin-top:12px}
 .sm .an-draft-progress {display:inline-flex;align-items:center;gap:7px;min-height:40px;color:var(--accent);font-size:14px;font-weight:600}
 @media(prefers-reduced-motion:no-preference){.sm .an-draft-progress svg {animation:sm-google-spin 1.5s linear infinite}}
@@ -383,7 +379,6 @@ main.sm {
   .sm .an-role-heading button {font-size:14px}
   .sm .an-role-heading small {font-size:12px}
 }
-.sm .an-config .an-duration-select select {padding:0 12px;border-radius:8px;background:var(--control)}
 .an-cost {margin-left:auto;margin-right:18px;gap:20px;color:var(--muted);font-size:15px}
 .an-cost span+span {border-left:1px solid var(--edge);padding-left:20px}
 .an-accessible {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
@@ -410,8 +405,6 @@ main.sm {
   .sm .an-form>small {margin-bottom:12px}
 }
 @media(max-width:400px){
-  .sm .an-script-heading small:not(:empty) {font-size:13px;gap:4px}
-  .sm .an-script-heading small strong {font-size:16px}
   .sm .sm-top .sm-credits {padding:3px 5px;font-size:12px;gap:2px}
   .sm .sm-top .sm-credits svg {width:15px}
   .sm .sm-top .sm-profile summary {width:32px;height:32px}
@@ -432,7 +425,7 @@ main.sm {
 .sm .inspire h2 {font-size:24px;margin:0 0 20px}
 .sm .inspire .film-origin {color:var(--muted);font-size:13px;line-height:1.5;margin:-10px 0 18px}
 .sm .film-row {display:grid;gap:14px}
-.sm .film-row-wide {grid-template-columns:repeat(3,minmax(0,1fr))}
+.sm .film-row-wide {grid-template-columns:repeat(4,minmax(0,1fr))}
 .sm .film-row-tall {grid-template-columns:repeat(5,minmax(0,1fr));margin-top:14px}
 .sm .film-row article {min-width:0;display:flex;flex-direction:column;align-items:start}
 .sm .inspire button {padding:0;background:none;border:0;color:inherit;cursor:pointer}
@@ -460,6 +453,7 @@ main.sm {
 .sm .inspire dialog .film-use {background:var(--accent);color:var(--deep);font-weight:700;padding:10px 16px;border-radius:10px}
 @media(max-width:820px){
   .sm .film-row {gap:10px}
+  .sm .film-row-wide {grid-template-columns:repeat(2,minmax(0,1fr))}
   .sm .film-row-tall {grid-template-columns:repeat(3,minmax(0,1fr))}
   .sm .film-cover span {font-size:11px;left:4px;top:5px;padding:1px 4px}
   .sm .inspire .film-use {font-size:12px}

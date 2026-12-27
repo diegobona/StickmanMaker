@@ -58,6 +58,22 @@ export const films: Film[] = [
       zh:'一阵风把火柴人的红帽子吹跑了。他翻过长椅，躲开树枝，眼看就要抓住帽檐，纵身一扑……风又跟他开了个玩笑。'},
     prompt:{en:'A gust of wind blows a red cap off a stick figure’s head. He desperately chases it through a park, vaults over a bench, ducks under a tree branch, and makes a dramatic slow-motion dive. He misses and lands face down in the grass. A moment later, the cap gently floats back onto his head. Still lying face down, he gives a thumbs-up.\n\nExaggerated physical comedy, expressive reactions, and a funny ending. No dialogue, no narration, no subtitles.',
       zh:'一阵风吹走了火柴人头上的红帽子。他在公园里拼命追赶，翻过长椅，低头躲过树枝，最后用一个夸张的慢动作飞扑去抓帽子。他扑了个空，脸朝下摔在草地上。片刻后，帽子轻轻飘回他头上。他趴在地上，默默竖起了大拇指。\n\n用夸张的肢体动作和丰富的表情制造笑点。无对白、无旁白、无字幕。'} },
+  { id:'carrier', slug:'why-aircraft-carriers-rarely-sail-alone', zh:'航母为什么很少单独出海？', en:'Why Aircraft Carriers Rarely Sail Alone',
+    seconds:90, ratio:'16:9', uploadDate:'2026-12-27',
+    cover:{ width:960, height:540 }, genre:{ zh:'军事解说', en:'Military explainer' },
+    linkLabel:{ zh:'航母打击群', en:'Carrier strike group' },
+    summary:{en:'Captain Jack scans the horizon. Where did all the other ships go? Meet the destroyers, submarine and supply ship that sail with his aircraft carrier.',
+      zh:'杰克舰长望向海面，怎么只剩自己的航母了？从海面上的驱逐舰到水下的潜艇，再到捎来家书的补给舰，看看航母打击群里的伙伴各自负责什么。'},
+    prompt:{en:'Why do aircraft carriers rarely sail alone? Open with a puzzled stick figure captain scanning an empty ocean. Introduce the destroyers, submarine and supply ship one by one. Use simple diagrams and a little humor to explain each role. End with the whole group sailing into the sunset.',
+      zh:'航母为什么很少单独出海？开头让一位火柴人舰长困惑地环顾空荡荡的海面。让驱逐舰、潜艇和补给舰依次登场，配上简单图示和幽默旁白，讲清楚各自的分工。最后用整个编队迎着落日航行的画面收尾。'} },
+  { id:'spotlight', slug:'the-spotlight-effect', zh:'聚光灯效应', en:'The Spotlight Effect',
+    seconds:58, ratio:'9:16', uploadDate:'2026-12-27',
+    cover:{ width:720, height:1280 }, genre:{ zh:'心理学', en:'Psychology' },
+    linkLabel:{ zh:'心理学科普动画', en:'Psychology explainer' },
+    summary:{en:'Alex spills coffee on his white shirt and feels every eye in the cafeteria turn his way. What are his classmates really thinking about?',
+      zh:'亚历克斯把咖啡洒在白衬衫上，觉得整个食堂的人都在看他。镜头一转，看看同学们心里到底在想什么。'},
+    prompt:{en:'Explain the spotlight effect through a funny cafeteria mishap. Alex spills coffee on his white shirt and imagines a spotlight on him as everyone judges him. Cut to what the other students are actually thinking about, from a chemistry exam to pizza toppings. End with Alex smiling as the spotlight switches off. Use expressive stick figures and warm English narration.',
+      zh:'用食堂里的一次小尴尬讲清楚聚光灯效应。亚历克斯把咖啡洒在白衬衫上，想象一束聚光灯打在自己身上，所有人都在笑话他。镜头转向其他同学，原来有人担心化学考试，有人在争论披萨该放什么配料。最后聚光灯熄灭，亚历克斯笑了。用夸张的火柴人表情和温暖的中文旁白来讲述。'} },
 ]
 
 // Keep previously published watch links and their prompt actions working off the homepage.

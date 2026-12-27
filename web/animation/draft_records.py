@@ -2,7 +2,7 @@
 from urllib.error import URLError
 
 from ledger import HELIUM, HELIUM_OUTPUT, read, receipt_ready
-from runner import DraftTooLong, Opus, draft, save
+from runner import DraftFormatError, DraftTooLong, Opus, draft, save
 
 
 PRO = "deepseek-v4-pro"
@@ -112,10 +112,14 @@ def generate(folder, key, model, body):
                     raise
                 call = read(path)
                 why = reason(call, error)
-                # JSON mode can finish with only whitespace. Never replay an uncertain delivery.
+                # Use the same two-attempt budget and reservation for a malformed
+                # full draft. Shortening already has its own bounded retry loop.
+                malformed = (model == PRO and isinstance(error, DraftFormatError)
+                             and why == "format" and call.get("finish") == "stop")
                 empty_json = official and why == "empty" and call.get("finish") == "stop"
                 exhausted = (official or model == HELIUM) and why == "reasoning"
-                if not attempt and call.get("issue") == "empty_content" and (empty_json or exhausted):
+                empty = call.get("issue") == "empty_content" and (empty_json or exhausted)
+                if not attempt and (malformed or empty):
                     continue
                 detail = {"reason": why}
                 if isinstance(error, DraftTooLong):

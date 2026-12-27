@@ -4,6 +4,14 @@ import { films, watchFilms } from '../src/stickman/films.ts'
 
 const expected = [
   {
+    id: 'spotlight', slug: 'the-spotlight-effect', seconds: 58, ratio: '9:16', cover: [720, 1280],
+    prompt: 'Explain the spotlight effect through a funny cafeteria mishap. Alex spills coffee on his white shirt and imagines a spotlight on him as everyone judges him. Cut to what the other students are actually thinking about, from a chemistry exam to pizza toppings. End with Alex smiling as the spotlight switches off. Use expressive stick figures and warm English narration.',
+  },
+  {
+    id: 'carrier', slug: 'why-aircraft-carriers-rarely-sail-alone', seconds: 90, ratio: '16:9', cover: [960, 540],
+    prompt: 'Why do aircraft carriers rarely sail alone? Open with a puzzled stick figure captain scanning an empty ocean. Introduce the destroyers, submarine and supply ship one by one. Use simple diagrams and a little humor to explain each role. End with the whole group sailing into the sunset.',
+  },
+  {
     id: 'runaway-hat', slug: 'the-runaway-hat', seconds: 30, ratio: '9:16', cover: [720, 1280],
     prompt: 'A gust of wind blows a red cap off a stick figure’s head. He desperately chases it through a park, vaults over a bench, ducks under a tree branch, and makes a dramatic slow-motion dive. He misses and lands face down in the grass. A moment later, the cap gently floats back onto his head. Still lying face down, he gives a thumbs-up.\n\nExaggerated physical comedy, expressive reactions, and a funny ending. No dialogue, no narration, no subtitles.',
   },
@@ -24,11 +32,12 @@ const expected = [
     prompt: 'Tell a first-person mystery story. Every night, I receive texts from my future self. At first, they remind me to bring an umbrella or avoid traffic. Then they start warning me against meeting certain people. One night, I receive a chilling message: “Whatever happens, do not text your past self tonight.” Build suspense through narration, dialogue, and inner thoughts, ending with a surprising yet logical twist.',
   },
 ]
-assert.equal(films.length, 9)
+assert.equal(films.length, 11)
 assert.equal(new Set(films.map(film => film.id)).size, films.length)
 assert.equal(new Set(films.map(film => film.slug)).size, films.length)
-assert.deepEqual(films.filter(f => f.cover.width > f.cover.height).map(f => f.id), ['truce', 'twogirl', 'futuretexts'])
-assert.deepEqual(films.filter(f => f.cover.width < f.cover.height).map(f => f.id), ['yunshi', 'facebook', 'btc', 'futurecafe', 'gym-vertical', 'runaway-hat'])
+assert.deepEqual(films.filter(f => f.cover.width > f.cover.height).map(f => f.id), ['truce', 'twogirl', 'futuretexts', 'carrier'])
+assert.deepEqual(films.find(f => f.id === 'carrier').genre, { zh: '军事解说', en: 'Military explainer' })
+assert.deepEqual(films.filter(f => f.cover.width < f.cover.height).map(f => f.id), ['yunshi', 'facebook', 'btc', 'futurecafe', 'gym-vertical', 'runaway-hat', 'spotlight'])
 assert.equal(films.find(f => f.id === 'runaway-hat').noDialogue, true)
 assert.ok(watchFilms.some(f => f.slug === 'your-cat-interrogates-you' && f.id === 'cat'))
 for (const wanted of expected) {

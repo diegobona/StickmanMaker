@@ -47,6 +47,7 @@ let draftOutput = overlong
 let rewriteOutput = [shorter, fitted]
 let rewriteByTarget
 const drafts = [], revisions = [], submissions = []
+let paidDraftId
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 try {
@@ -68,10 +69,12 @@ try {
     if (body.revision) {
       revisions.push({ id, body })
       const output = rewriteByTarget ? rewriteByTarget(body) : rewriteOutput.shift()
+      if (output === null) return route.fulfill({ status: 422, json: { failedDraft: { reason: 'format' } } })
       assert.ok(output, 'unexpected extra rewrite')
-      return route.fulfill({ json: { draftId: id, script: output, background: '', roles: [], uncertain: [] } })
+      return route.fulfill({ json: { draftId: id, draftPoints: 0, script: output, background: '', roles: [], uncertain: [] } })
     }
     drafts.push(body)
+    paidDraftId = id
     tasks.balance -= tasks.draftPrice
     return route.fulfill({ json: {
       draftId: id, draftPoints: tasks.draftPrice, script: draftOutput,
@@ -80,17 +83,25 @@ try {
   })
   await page.goto(origin, { waitUntil: 'domcontentloaded' })
   const length = page.locator('.an-length')
+  const auto = length.getByRole('button', { name: '自动', exact: true })
+  assert.equal(await auto.getAttribute('aria-pressed'), 'true')
   await length.getByRole('button', { name: '自定义', exact: true }).click()
   await length.getByRole('spinbutton').fill('180')
   await page.locator('#animation-input').fill('露西连续三周收到未来自己的短信')
   await page.getByRole('button', { name: '生成剧本', exact: true }).click()
-  const scriptTime = page.locator('.an-text .an-script-heading small')
   const actions = page.locator('.an-text .an-script-actions')
-  const shorten = actions.getByRole('button', { name: '精简', exact: true })
-  const duration = page.locator('.an-config .an-length .an-final-duration')
-  const selection = page.locator('.an-duration-select select')
-  await scriptTime.waitFor()
-
+  const shorten = page.locator('.an-config .an-rewrite').getByRole('button', { name: '精简剧本', exact: true })
+  const cost = page.locator('.an-cost span').first()
+  const fittedCost = cost.filter({ hasText: '180 秒视频' })
+  const duration = page.locator('.an-config .an-final-duration strong')
+  const noLengthPicker = async () => {
+    assert.equal(await page.locator('.an-config .an-duration-select, .an-config .an-length-options, .an-config .an-length input').count(), 0)
+    assert.equal(await page.getByRole('combobox', { name: '视频时长' }).count(), 0)
+  }
+  await fittedCost.waitFor()
+  assert.equal(await page.locator('.an-script-heading small').count(), 0)
+  await noLengthPicker()
+  assert.equal(await duration.textContent(), '180 秒')
   assert.equal(drafts.at(-1).targetSeconds, 180)
   assert.equal(revisions.length, 2)
   assert.equal(revisions[0].body.script, overlong)
@@ -99,7 +110,6 @@ try {
   assert.equal(revisions[1].body.script, shorter)
   assert.equal(revisions[1].body.estimateSeconds, 300)
   assert.equal(revisions[1].body.targetSeconds, 180)
-  assert.equal(await scriptTime.textContent(), '当前剧本预计时长约 180 秒')
   assert.doesNotMatch(await page.locator('body').innerText(), /exceeds the 180-second limit|kept the original|超过 180 秒上限|保留原稿/)
   assert.equal(tasks.balance, 6570)
   assert.equal(drafts.length, 1)
@@ -111,16 +121,15 @@ try {
   await page.keyboard.press('Enter')
   await page.keyboard.insertText('静默：242秒')
   const editedOverlong = fitted + '\n静默：242秒'
-  await page.waitForFunction(()=>document.querySelector('.an-text .an-script-heading small')?.textContent?.includes('422 秒'))
+  await shorten.waitFor()
   rewriteOutput = [shorter, fitted]
   const beforeManual = revisions.length
-  assert.equal(await duration.count(), 0)
+  assert.ok(await page.getByRole('button', { name: /^生成动画/ }).isDisabled())
   await shorten.click()
-  await scriptTime.filter({ hasText: '180 秒' }).waitFor()
+  await fittedCost.waitFor()
   assert.equal(revisions.length, beforeManual + 2)
   assert.equal(revisions[beforeManual].body.script, editedOverlong)
   assert.equal(revisions[beforeManual + 1].body.script, shorter)
-  assert.equal(await scriptTime.textContent(), '当前剧本预计时长约 180 秒')
   assert.doesNotMatch(await page.locator('body').innerText(), /exceeds the 180-second limit|kept the original|超过 180 秒上限|保留原稿/)
   assert.equal(tasks.balance, 6570)
 
@@ -130,42 +139,57 @@ try {
   await editor.focus()
   await page.keyboard.press('Control+a')
   await page.keyboard.insertText(nearOverlong)
-  await page.waitForFunction(()=>document.querySelector('.an-text .an-script-heading small')?.textContent?.includes('201 秒'))
+  await shorten.waitFor()
   rewriteByTarget = body => body.targetSeconds > 150 ? nearOverlong : fitted
   const beforeAdaptive = revisions.length
   await shorten.click()
-  await scriptTime.filter({ hasText: '180 秒' }).waitFor()
+  await fittedCost.waitFor()
   const adaptive = revisions.slice(beforeAdaptive)
   assert.ok(adaptive.length >= 2)
   assert.ok(adaptive[0].body.targetSeconds < 180)
   assert.ok(adaptive.at(-1).body.targetSeconds < adaptive[0].body.targetSeconds)
-  assert.equal(await scriptTime.textContent(), '当前剧本预计时长约 180 秒')
   assert.doesNotMatch(await page.locator('body').innerText(), /exceeds the 180-second limit|kept the original|超过 180 秒上限|保留原稿|saved.*resume/i)
   console.log('Edge: new and existing overlong drafts are automatically fitted to 180 seconds OK')
 
-  // Choosing a film duration never implicitly edits the approved text or drops its ending.
+  // Only the first step accepts a target. Use real narration, character
+  // references and a recognizable final action for the editing tests.
   const withEnding = n => story + '\n' + '旁白：他从口袋里掏出一枚钥匙，小心地打开了窗户。\n'.repeat(n)
     + '静默：4秒\n旁白：门开了，他终于回家了。\n动作：最后一盏灯熄灭。'
   const original = withEnding(11), edited = withEnding(10)
   assert.equal(animationSeconds(original, []), 68)
   assert.equal(animationSeconds(edited, []), 63)
-  const showDraft = async () => {
-    draftOutput = original
+  const showDraft = async (script, target, rewrites = [], blocked = false) => {
+    draftOutput = script
     rewriteByTarget = undefined
-    rewriteOutput = [edited]
+    rewriteOutput = rewrites
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.locator('#animation-input').fill('深夜归家的故事')
-    await length.getByRole('button', { name: '自动', exact: true }).click()
+    assert.equal(await auto.getAttribute('aria-pressed'), 'true')
+    if (target === 75) {
+      await length.getByRole('button', { name: '自定义', exact: true }).click()
+      await length.getByRole('spinbutton').fill('75')
+    } else if (target) {
+      await length.getByRole('button', { name: `${target} 秒`, exact: true }).click()
+    }
+    const balance = tasks.balance, count = drafts.length
     await page.getByRole('button', { name: '生成剧本', exact: true }).click()
-    await scriptTime.filter({ hasText: '68 秒' }).waitFor()
-    assert.equal(await selection.inputValue(), 'auto')
-    await shorten.waitFor()
-    await actions.getByRole('button', { name: '扩写', exact: true }).waitFor()
+    await duration.waitFor()
+    await noLengthPicker()
+    assert.equal(drafts.length, count + 1)
+    assert.equal(drafts.at(-1).targetSeconds, target ?? null)
+    assert.equal(tasks.balance, balance - 30)
+    assert.equal(await shorten.count(), blocked ? 1 : 0)
+    assert.equal(await actions.getByRole('button', { name: /精简|扩写/ }).count(), 0)
+  }
+  const replaceText = async text => {
+    await editor.focus()
+    await page.keyboard.press('Control+a')
+    await page.keyboard.insertText(text)
   }
   const generate = seconds => page.getByRole('button', { name: `生成动画 · ${seconds * 10} 积分`, exact: true })
   const verify = async seconds => {
-    assert.equal(await duration.textContent(), `成片时长 ${seconds} 秒`)
-    assert.equal(await page.locator('.an-cost span').first().textContent(), `${seconds} 秒视频 · 动画消耗 ${seconds * 10} 积分`)
+    await duration.filter({ hasText: new RegExp('^' + seconds + ' 秒$') }).waitFor()
+    assert.equal(await cost.textContent(), `${seconds} 秒视频 · 动画消耗 ${seconds * 10} 积分`)
     assert.ok(await generate(seconds).isEnabled())
   }
   const submit = async (seconds, script) => {
@@ -175,37 +199,110 @@ try {
     assert.equal(submissions.length, count + 1)
     assert.equal(submissions.at(-1).seconds, seconds)
     assert.equal(submissions.at(-1).script, script)
+    assert.equal(submissions.at(-1).draftId, paidDraftId)
   }
   const beforeOptional = revisions.length
-  await showDraft()
-  await verify(68)
-  await selection.selectOption('60')
-  assert.equal(await scriptTime.textContent(), '当前剧本预计时长约 68 秒')
+  const close = original.replace('静默：4秒', '静默：25秒')
+  assert.equal(animationSeconds(close, []), 89)
+  await showDraft(close, 90)
+  await submit(89, close)
+  await showDraft(original, 60)
   await submit(60, original)
+  await showDraft(original, 75)
+  await submit(68, original)
   assert.equal(revisions.length, beforeOptional)
 
-  // One voluntary pass may leave a 63s estimate. The 60s submission remains immediately available.
-  await showDraft()
-  await selection.selectOption('60')
-  await shorten.click()
-  await scriptTime.filter({ hasText: '63 秒' }).waitFor()
-  assert.equal(revisions.length, beforeOptional + 1)
-  assert.equal(revisions.at(-1).body.targetSeconds, 60)
-  assert.equal(revisions.at(-1).body.script, original)
-  await submit(60, edited)
-  assert.equal(revisions.length, beforeOptional + 1)
+  // Auto follows edits. With a cap, removing content must not create padding,
+  // trigger an expansion, or bill for the unused seconds.
+  const long = withEnding(27).replace('静默：4秒', '静默：11秒')
+  const brief = withEnding(4).replace('静默：4秒', '静默：5秒')
+  assert.equal(animationSeconds(long, []), 150)
+  assert.equal(animationSeconds(brief, []), 36)
+  await showDraft(brief)
+  await verify(36)
+  await replaceText(long)
+  await submit(150, long)
+  await showDraft(original, 60)
+  await replaceText(brief)
+  await submit(36, brief)
+  assert.equal(revisions.length, beforeOptional)
 
-  await showDraft()
-  await selection.selectOption('custom')
-  await length.getByRole('spinbutton').fill('75')
-  await submit(75, original)
-  await showDraft()
+  // An overlong generated draft can be fitted once before review. A user edit
+  // must stay intact until the user explicitly requests shortening.
+  await showDraft(long, 60, [edited])
+  assert.equal(revisions.length, beforeOptional + 1)
+  assert.equal(revisions.at(-1).body.revision, 'shorten')
+  assert.equal(revisions.at(-1).body.script, long)
+  await submit(60, edited)
+  await showDraft(original, 60, [edited])
+  await replaceText(long)
+  await shorten.waitFor()
+  assert.ok(await page.getByRole('button', { name: /^生成动画/ }).isDisabled())
+  assert.equal(revisions.length, beforeOptional + 1)
   await shorten.click()
-  await scriptTime.filter({ hasText: '63 秒' }).waitFor()
-  assert.equal(await selection.inputValue(), 'auto')
-  await submit(63, edited)
+  await actions.getByRole('button', {name: '撤销改写'}).waitFor()
   assert.equal(revisions.length, beforeOptional + 2)
-  console.log('Edge: Auto, custom and 68s script to 60s film preserve the approved ending, exact costs and single-pass edits OK')
+  assert.equal(revisions.at(-1).body.targetSeconds, 60)
+  assert.equal(revisions.at(-1).body.script, long)
+  await submit(60, edited)
+
+  // Even a small overrun cannot be absorbed when mandatory pauses fill the slot.
+  const pause = '静默：60秒\n旁白：他终于回家了。\n动作：最后一盏灯熄灭。'
+  const resolved = pause.replace('60秒', '48秒')
+  await showDraft(original, 60, [resolved])
+  await replaceText(pause)
+  await shorten.waitFor()
+  assert.ok(await page.getByRole('button', { name: /^生成动画/ }).isDisabled())
+  await shorten.click()
+  await actions.getByRole('button', {name: '撤销改写'}).waitFor()
+  await submit(animationSeconds(resolved, []), resolved)
+  assert.equal(revisions.length, beforeOptional + 3)
+
+  // A literal prefix fits the time budget but loses the ending. Even if the
+  // next two attempts fail, keep the editable original for a free manual retry.
+  const cutoff = long.split('\n').slice(0, 9).join('\n')
+  assert.ok(animationSeconds(cutoff, []) < 60)
+  const balanceBefore = tasks.balance, draftsBefore = drafts.length, retryStart = revisions.length
+  await showDraft(long, 60, [cutoff, null, null, edited], true)
+  assert.equal(revisions.length, retryStart + 3)
+  assert.ok(await editor.isEditable())
+  assert.ok(await page.getByRole('button', { name: /^生成动画/ }).isDisabled())
+  await shorten.click()
+  await actions.getByRole('button', { name: '撤销改写' }).waitFor()
+  assert.equal(revisions.length, retryStart + 4)
+  for (const { body } of revisions.slice(retryStart)) {
+    assert.equal(body.revision, 'shorten')
+    assert.equal(body.script, long)
+  }
+  assert.equal(drafts.length, draftsBefore + 1)
+  assert.equal(tasks.balance, balanceBefore - 30)
+  await submit(60, edited)
+  assert.deepEqual(submissions.at(-1).revisionIds, [revisions.at(-1).id])
+
+  // A generated draft well short of the requested duration gets at most one
+  // free expansion. Failed edits cannot replace or bill for the original.
+  const expanded = withEnding(21).replace('静默：4秒', '静默：5秒')
+  const padded = brief + '\n动作：定格60秒'
+  const muted = '动作：@小明 敲了敲窗户。\n'.repeat(20) + '静默：5秒\n动作：最后一盏灯熄灭。'
+  assert.equal(animationSeconds(expanded, []), 116)
+  for (const script of [padded, muted]) {
+    assert.ok(animationSeconds(script, []) > 36 && animationSeconds(script, []) <= 120)
+  }
+  for (const output of [expanded, null, expanded.replaceAll('@小明', '小李'), withEnding(21), padded, muted]) {
+    const requestCount = revisions.length
+    await showDraft(brief, 120, [output])
+    assert.equal(revisions.length, requestCount + 1)
+    const { id, body } = revisions.at(-1)
+    assert.equal(body.revision, 'expand')
+    assert.equal(body.script, brief)
+    assert.equal(body.estimateSeconds, 36)
+    assert.equal(body.targetSeconds, 120)
+    assert.notEqual(id, paidDraftId)
+    const approved = output === expanded ? expanded : brief
+    await submit(animationSeconds(approved, []), approved)
+    assert.deepEqual(submissions.at(-1).revisionIds, approved === expanded ? [id] : [])
+  }
+  console.log('Edge: Auto, fixed and custom caps, manual edits, pauses, full endings and free draft adjustments OK')
 } finally {
   await browser.close()
   await server.close()

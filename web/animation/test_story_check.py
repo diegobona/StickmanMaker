@@ -79,6 +79,21 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(IncompleteStory, "全黑"):
             story_check.verify(None, self.work, self.story, self.report, bytes(len(frames)))
 
+    def test_missing_middle_shot_cannot_hide_behind_a_valid_ending(self):
+        self.story["script"] = "Action: She arrives.\nVisual: The door opens.\nAction: She waves."
+        story_check.prepare_cues(self.work, self.story)
+        rows = ledger.read(self.work/"story-cues.json")
+        for row, (start, end) in zip(rows, [(0, 55), (55, 58), (58, 60)], strict=True):
+            row.update(start=start, end=end)
+        self.check(rows)
+        stride = visual_guard.FRAME * visual_guard.FPS
+        frames = b"\x90" * (stride * 55) + bytes(stride * 3) + b"\x80" * (stride * 2)
+        with self.assertRaisesRegex(IncompleteStory, "第 2 项"):
+            story_check.verify(None, self.work, self.story, self.report, frames)
+        self.story["script"] = self.story["script"].replace("The door opens.", "Fade to black.")
+        self.check([rows[0], dict(rows[1], text="Fade to black."), rows[2]])
+        story_check.verify(None, self.work, self.story, self.report, frames)
+
     @unittest.skipUnless(os.getenv("ANIMATION_TEST_SANDBOX"), "requires offline Linux studio")
     def test_real_aac_rejects_cut_speech_despite_full_length_and_sound_underneath(self):
         home = Path.home()/".local/share/stickman-local-5194"
@@ -106,6 +121,18 @@ for idx, pos, voice in [(0, 1, 'am_michael'), (2, 54, 'af_heart')]:
         cut = mix.copy()
         cut[pos*sr:pos*sr+len(x)//2] += x[:len(x)//2]
         sf.write('cut.wav', cut, sr)
+        # Keep the full track and background sound, drop only a short part of
+        # the line. Adjacent intact words must not mask it.
+        step = sr//25
+        rms = np.sqrt(np.mean(np.pad(x, (0, -len(x)%step)).reshape(-1, step)**2, axis=1))
+        last = np.flatnonzero(rms >= rms.max()*.045)[-1]
+        middle = np.flatnonzero(rms >= rms.max()*.2)
+        for label, start in [('tail', last), ('middle', middle[len(middle)//2])]:
+            damaged = x.copy()
+            damaged[start*step:(start+1)*step] = 0
+            partial = mix.copy()
+            partial[pos*sr:pos*sr+len(x)] += damaged
+            sf.write(label+'.wav', partial, sr)
     mix[pos*sr:pos*sr+len(x)] += x
 rows[1].update(start=5, end=6)
 rows[3].update(start=58, end=60)
@@ -138,8 +165,10 @@ Path('story-timing.json').write_text(json.dumps(rows))
         self.assertIn("相邻帧", feedback)
         self.assertEqual(ledger.read(self.folder/"sdk-report.json")["story"]["voices"], 2)
         good = (self.folder/"movie.mp4").read_bytes()
-        encode("cut")
-        self.assertIn("第 3 句", gate.capture(None))
+        for name in ("cut", "tail", "middle"):
+            with self.subTest(name=name):
+                encode(name)
+                self.assertIn("第 3 句", gate.capture(None))
         self.assertEqual(len(notified), 1)
         self.assertEqual((self.folder/"movie.mp4").read_bytes(), good)
         self.assertFalse((self.folder/"previous.mp4").exists())

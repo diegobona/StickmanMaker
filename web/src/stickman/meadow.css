@@ -179,6 +179,63 @@ body:has(main.sm) { container-type: inline-size }
 .sm .sm-meadow-hero .an-length-info small:first-of-type { margin-left: 11px; padding-left: 11px }
 .sm .sm-meadow-hero .an-length .an-go { font-size: 17px; min-height: 52px; min-width: 190px }
 .sm .sm-create .an-panel .an-summary .an-go:disabled { opacity: .74 }
+.sm .an-summary .an-writing {
+  display: grid;
+  align-content: center;
+  flex: none;
+  min-width: 190px;
+  min-height: 52px;
+  gap: 7px;
+  color: var(--accent);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.an-writing > span { display: flex; align-items: center; justify-content: center; gap: 9px }
+.an-writing-pencil { flex: none }
+.an-writing-pencil .an-nib { transform: translate(12px, -1px) }
+@media (max-width: 660px) {
+  .sm .an-summary .an-writing { min-height: 48px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .an-writing-track {
+    height: 3px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: color-mix(in srgb, currentColor 20%, transparent);
+  }
+  .an-writing-track::before {
+    content: "";
+    display: block;
+    width: 45%;
+    height: 100%;
+    border-radius: inherit;
+    background: currentColor;
+    animation: an-writing-sweep 1.6s ease-in-out infinite;
+  }
+  .an-writing-pencil .an-nib { animation: an-write 1.6s linear infinite }
+  .an-writing-pencil .an-ink { stroke-dasharray: 1; animation: an-stroke 1.6s linear infinite }
+}
+@keyframes an-writing-sweep {
+  from { transform: translateX(-100%) }
+  to { transform: translateX(225%) }
+}
+/* Follow the ink path, then lift the pencil before starting the next stroke. */
+@keyframes an-write {
+  0%, 100% { transform: translate(0, 0) }
+  16% { transform: translate(3px, -3px) }
+  29% { transform: translate(5px, 0) }
+  45% { transform: translate(8px, -3px) }
+  58% { transform: translate(10px, 0) }
+  66%, 73% { transform: translate(12px, -1px) }
+  84% { transform: translate(10px, -4px) }
+  94% { transform: translate(1px, -3px) }
+}
+@keyframes an-stroke {
+  0% { stroke-dashoffset: 1; opacity: 1 }
+  66%, 76% { stroke-dashoffset: 0; opacity: 1 }
+  97%, 100% { stroke-dashoffset: 0; opacity: 0 }
+}
 
 .sm .sm-create .inspire { max-width: 1112px; margin-top: 44px }
 .sm .inspire > h2 { font-size: clamp(23px, 2.2vw, 30px); letter-spacing: -.035em }
