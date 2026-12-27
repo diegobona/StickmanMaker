@@ -7,19 +7,51 @@ const page = String.raw`<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>动画制作监控 · Stickman Animation Maker</title>
 <style nonce="__NONCE__">
-*{box-sizing:border-box}body{color-scheme:dark;margin:0;background:#0f171b;color:#e1ebec;font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
-header{background:#121b20;color:white}header div,main{max-width:1480px;margin:auto;padding:22px 4%}
-header div,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header span{margin-left:auto;color:#bce5d7}
-h1,h2,p{margin:0}h1{font-size:22px}h2{font-size:18px}section,article{background:#19252b;border:1px solid #2b3a41;border-radius:12px;padding:18px;min-width:0}
-.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}small,th{color:#9fb0b7;font-weight:500}
-article b{display:block;font-size:26px}button,input,select{font:inherit;border:1px solid #3a4a51;padding:7px 12px;border-radius:7px;background:#202f36;color:inherit;max-width:100%}
-button{cursor:pointer}button:hover,button.active{background:#1d3c3b;color:#69dcc3;border-color:#69dcc3}nav{margin-bottom:16px}input{flex:1;min-width:160px}
+:root {
+  color-scheme: dark;
+  --a7s-paper: #0c1f28;
+  --a7s-vellum: #102630;
+  --a7s-surface: #142b35;
+  --a7s-ink: #edfaf7;
+  --a7s-ink-muted: #adc4c8;
+  --a7s-hairline: #2c4852;
+  --a7s-hairline-strong: #48636e;
+  --a7s-wash: #203b46;
+  --a7s-seal: #66e1c3;
+  --a7s-seal-text: #67e1c5;
+  --a7s-seal-soft: #1c4444;
+  --a7s-warning: #ffd185;
+  --a7s-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --a7s-paper: #fcfefb;
+  --a7s-vellum: #f4f9f7;
+  --a7s-surface: #fff;
+  --a7s-ink: #102f37;
+  --a7s-ink-muted: #506970;
+  --a7s-hairline: #cddeda;
+  --a7s-hairline-strong: #a2bdb9;
+  --a7s-wash: #eaf4f1;
+  --a7s-seal: #08796b;
+  --a7s-seal-text: #057367;
+  --a7s-seal-soft: #d9f5ed;
+  --a7s-warning: #884e08;
+}
+*{box-sizing:border-box}body{margin:0;background:var(--a7s-paper);color:var(--a7s-ink);font:15px/1.6 var(--a7s-sans);font-variant-numeric:tabular-nums}
+header{background:var(--a7s-vellum);color:var(--a7s-ink)}header div,main{max-width:1480px;margin:auto;padding:22px 4%}
+header div,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header span{margin-left:auto;color:var(--a7s-seal-text)}
+h1,h2,p{margin:0}h1{font-size:22px}h2{font-size:18px}section,article{background:var(--a7s-surface);border:1px solid var(--a7s-hairline);border-radius:12px;padding:18px;min-width:0}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}small,th{color:var(--a7s-ink-muted);font-weight:500}
+article b{display:block;font-size:26px}button,input,select{font:inherit;border:1px solid var(--a7s-hairline-strong);padding:7px 12px;border-radius:7px;background:var(--a7s-wash);color:inherit;max-width:100%}
+::placeholder{color:var(--a7s-ink-muted);opacity:1}:focus-visible{outline:2px solid var(--a7s-seal);outline-offset:2px}
+button{cursor:pointer}button:hover,button.active{background:var(--a7s-seal-soft);color:var(--a7s-seal-text);border-color:var(--a7s-seal)}nav{margin-bottom:16px}input{flex:1;min-width:160px}
 .split{display:grid;grid-template-columns:minmax(260px,31%) minmax(0,1fr);gap:18px}
 #jobs{max-height:76vh;overflow:auto;padding-right:6px}#jobs button{width:100%;margin-bottom:8px;text-align:left;padding:14px}
-#jobs b,#jobs span{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}#jobs span{opacity:.77;font-size:13px}
+#jobs b,#jobs span{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}#jobs span{color:var(--a7s-ink-muted);font-size:13px}
 .line{margin:14px 0}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:13px}
-th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #2b3a41}th{background:#202f36}
-.warn{color:#f3c367;background:#342b1d;padding:8px;border-radius:6px;margin-top:10px}h2,p{overflow-wrap:anywhere}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--a7s-hairline)}th{background:var(--a7s-wash)}
+.warn{color:var(--a7s-warning);background:color-mix(in srgb,var(--a7s-warning) 10%,var(--a7s-surface));padding:8px;border-radius:6px;margin-top:10px}h2,p{overflow-wrap:anywhere}
 video{max-height:54vh;width:100%;background:#14221f;border-radius:10px}#info p{margin:6px 0}#info h2{margin:14px 0 8px}
 @media(max-width:830px){.metrics{grid-template-columns:1fr 1fr}.split{display:block}#jobs{max-height:31vh}section{margin-top:12px}article b{font-size:21px}}
 </style>
@@ -30,6 +62,9 @@ video{max-height:54vh;width:100%;background:#14221f;border-radius:10px}#info p{m
   <div class="split"><aside id="jobs"></aside><section><div id="info"></div><div id="player"></div><div id="detail"></div></section></div>
 </main>
 <script nonce="__NONCE__">
+try {
+  if (localStorage.getItem('stickman.theme') === 'light') document.documentElement.dataset.theme = 'light'
+} catch {}
 const $ = id => document.getElementById(id)
 if(location.hash)history.replaceState(null,'',location.pathname)
 const main = document.querySelector('main')

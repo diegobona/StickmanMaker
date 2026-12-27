@@ -1,19 +1,50 @@
-/* Shared dark palette, including the account center and standalone creator. */
+/* Meadow. The document starts in night mode unless the visitor chose daylight. */
 :root {
   color-scheme: dark;
-  --a7s-paper: #0f171b;
-  --a7s-vellum: #111a1f;
-  --a7s-surface: #19252b;
-  --a7s-ink: #e1ebec;
-  --a7s-ink-muted: #9fb0b7;
-  --a7s-hairline: #2b3a41;
-  --a7s-hairline-strong: #3a4a51;
-  --a7s-wash: #202f36;
-  --a7s-seal: #69dcc3;
-  --a7s-seal-text: #69dcc3;
-  --a7s-seal-soft: #1d3c3b;
-  --a7s-on-ink: #0d302c;
+  --a7s-paper: #0c1f28;
+  --a7s-vellum: #102630;
+  --a7s-surface: #142b35;
+  --a7s-ink: #edfaf7;
+  --a7s-ink-muted: #adc4c8;
+  --a7s-hairline: #2c4852;
+  --a7s-hairline-strong: #48636e;
+  --a7s-wash: #203b46;
+  --a7s-seal: #66e1c3;
+  --a7s-seal-text: #67e1c5;
+  --a7s-seal-soft: #1c4444;
+  --a7s-on-ink: #092c31;
   --a7s-ink-hover: #b0f2df;
-  --a7s-shadow: 0 14px 46px #0002;
-  --a7s-shadow-sm: 0 4px 16px #0002;
+  --a7s-shadow: 0 17px 42px #03162245;
+  --a7s-shadow-sm: 0 4px 16px #02161f33;
+  --a7s-scrim: rgb(3 14 21 / .72);
+  --a7s-danger: #ffb4a8;
+  --a7s-warning: #ffd185;
+  --a7s-success: #72dfc0;
+  --a7s-info: #a6d1ff;
+  --a7s-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --a7s-serif: var(--a7s-sans);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --a7s-paper: #fcfefb;
+  --a7s-vellum: #f4f9f7;
+  --a7s-surface: #fff;
+  --a7s-ink: #102f37;
+  --a7s-ink-muted: #506970;
+  --a7s-hairline: #cddeda;
+  --a7s-hairline-strong: #a2bdb9;
+  --a7s-wash: #eaf4f1;
+  --a7s-seal: #08796b;
+  --a7s-seal-text: #057367;
+  --a7s-seal-soft: #d9f5ed;
+  --a7s-on-ink: #fff;
+  --a7s-ink-hover: #075d54;
+  --a7s-shadow: 0 17px 48px #103b3b16, 0 5px 12px #1639360a;
+  --a7s-shadow-sm: 0 4px 16px #12393710;
+  --a7s-scrim: rgb(9 39 47 / .4);
+  --a7s-danger: #ad3526;
+  --a7s-warning: #884e08;
+  --a7s-success: #096b54;
+  --a7s-info: #235c9b;
 }

@@ -1,79 +1,55 @@
-/* Stickman Animation Maker analytics */
+/* Standalone admin documents use inline styles. Keep these colors in sync with studio-theme.css. */
 :root {
+  color-scheme: dark;
+  --a7s-paper: #0c1f28;
+  --a7s-vellum: #102630;
+  --a7s-surface: #142b35;
+  --a7s-ink: #edfaf7;
+  --a7s-ink-muted: #adc4c8;
+  --a7s-hairline: #2c4852;
+  --a7s-hairline-strong: #48636e;
+  --a7s-wash: #203b46;
+  --a7s-seal: #66e1c3;
+  --a7s-seal-text: #67e1c5;
+  --a7s-seal-soft: #1c4444;
+  --a7s-on-ink: #092c31;
+  --a7s-ink-hover: #b0f2df;
+  --a7s-shadow: 0 17px 42px #03162245;
+  --a7s-scrim: rgb(3 14 21 / .72);
+  --a7s-danger: #ffb4a8;
+  --a7s-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --a7s-serif: var(--a7s-sans);
+}
+:root[data-theme="light"] {
   color-scheme: light;
-  --a7s-paper: #FAF8F3;
-  --a7s-vellum: #F2EFE7;
-  --a7s-surface: #FFFDF9;
-  --a7s-ink: #1D1C1A;
-  --a7s-ink-muted: #5C5852;
-  --a7s-hairline: rgba(29, 28, 26, 0.11);
-  --a7s-hairline-strong: rgba(29, 28, 26, 0.24);
-  --a7s-wash: rgba(29, 28, 26, 0.05);
-  --a7s-seal: #8F2429;
-  --a7s-seal-text: #8F2429;
-  --a7s-seal-soft: rgba(143, 36, 41, 0.07);
-  --a7s-on-ink: #FAF8F3;
+  --a7s-paper: #fcfefb;
+  --a7s-vellum: #f4f9f7;
+  --a7s-surface: #fff;
+  --a7s-ink: #102f37;
+  --a7s-ink-muted: #506970;
+  --a7s-hairline: #cddeda;
+  --a7s-hairline-strong: #a2bdb9;
+  --a7s-wash: #eaf4f1;
+  --a7s-seal: #08796b;
+  --a7s-seal-text: #057367;
+  --a7s-seal-soft: #d9f5ed;
+  --a7s-on-ink: #fff;
+  --a7s-ink-hover: #075d54;
+  --a7s-shadow: 0 17px 48px #103b3b16, 0 5px 12px #1639360a;
+  --a7s-scrim: rgb(9 39 47 / .4);
+  --a7s-danger: #ad3526;
+}
+
+:root {
   --a7s-corner: 14px;
   --a7s-tray: 224px;
   --a7s-bar: 58px;
-  --a7s-serif: Newsreader, "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
-  --a7s-sans: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", sans-serif;
   --a7s-mono: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, monospace;
   font: 14px/1.55 var(--a7s-sans);
   background: var(--a7s-paper);
   color: var(--a7s-ink);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --a7s-paper: #141311;
-    --a7s-vellum: #1D1B18;
-    --a7s-surface: #23211D;
-    --a7s-ink: #F2EFE9;
-    --a7s-ink-muted: #A9A298;
-    --a7s-hairline: rgba(242, 239, 233, 0.12);
-    --a7s-hairline-strong: rgba(242, 239, 233, 0.28);
-    --a7s-wash: rgba(242, 239, 233, 0.07);
-    --a7s-seal: #C94A4E;
-    --a7s-seal-text: #E3787B;
-    --a7s-seal-soft: rgba(201, 74, 78, 0.15);
-    --a7s-on-ink: #141311;
-  }
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --a7s-paper: #141311;
-  --a7s-vellum: #1D1B18;
-  --a7s-surface: #23211D;
-  --a7s-ink: #F2EFE9;
-  --a7s-ink-muted: #A9A298;
-  --a7s-hairline: rgba(242, 239, 233, 0.12);
-  --a7s-hairline-strong: rgba(242, 239, 233, 0.28);
-  --a7s-wash: rgba(242, 239, 233, 0.07);
-  --a7s-seal: #C94A4E;
-  --a7s-seal-text: #E3787B;
-  --a7s-seal-soft: rgba(201, 74, 78, 0.15);
-  --a7s-on-ink: #141311;
-}
-:root[data-theme="light"] { color-scheme: light; }
-
-:root:not([data-theme="light"]) {
-  color-scheme: dark;
-  --a7s-paper: #0f171b;
-  --a7s-vellum: #111a1f;
-  --a7s-surface: #19252b;
-  --a7s-ink: #e1ebec;
-  --a7s-ink-muted: #9fb0b7;
-  --a7s-hairline: #2b3a41;
-  --a7s-hairline-strong: #3a4a51;
-  --a7s-wash: #202f36;
-  --a7s-seal: #69dcc3;
-  --a7s-seal-text: #69dcc3;
-  --a7s-seal-soft: #1d3c3b;
-  --a7s-on-ink: #0d302c;
-  --a7s-ink-hover: #b0f2df;
 }
 
 * { box-sizing: border-box; scroll-margin-top: 78px; }
@@ -88,6 +64,7 @@ button, a, select {
   transition: opacity .15s ease;
   text-align: left;
 }
+::placeholder { color: var(--a7s-ink-muted); opacity: 1; }
 button:hover, a:hover, select:hover { background: var(--a7s-wash); }
 :focus-visible, .graph:focus-within { outline: 2px solid var(--a7s-seal); outline-offset: 2px; }
 /* biome-ignore lint/complexity/noImportantStyles: HTML hidden attribute must override layout display rules */
@@ -95,7 +72,7 @@ button:hover, a:hover, select:hover { background: var(--a7s-wash); }
 .soft { background: var(--a7s-surface); border: 1px solid var(--a7s-hairline); }
 .soft:hover { border-color: var(--a7s-hairline-strong); background: var(--a7s-surface); }
 .primary { background: var(--a7s-ink); color: var(--a7s-on-ink); padding: 9px 18px; border-radius: 999px; font-weight: 550; }
-.primary:hover { background: var(--a7s-ink); opacity: .88; }
+.primary:hover { background: var(--a7s-ink-hover); }
 svg { display: block; flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 .row, .headline, .tools, header, .period, .tabs, .minor { display: flex; align-items: center; gap: 8px; }
@@ -114,7 +91,7 @@ header strong { font: 600 23px/1 var(--a7s-serif); letter-spacing: -.04em; }
 .trail { color: var(--a7s-hairline-strong); font-size: 18px; margin: 0 6px; }
 #identity { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; color: var(--a7s-ink-muted); }
 
-/* Editorial Vellum Rail with Crimson Bookmark Indicator */
+/* Navigation */
 nav {
   position: fixed; top: var(--a7s-bar); bottom: 0;
   background: var(--a7s-vellum); width: var(--a7s-tray);
@@ -171,7 +148,7 @@ main:has(aside:empty) { grid-template-columns: minmax(0, 1fr); }
   margin-top: 20px; color: var(--a7s-ink);
 }
 
-/* Editorial KPI Strip: Left 2px Crimson Guide + Large Serif Numerals */
+/* Key metrics */
 .metrics {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 20px; margin: 32px 0 28px;
@@ -228,7 +205,7 @@ progress::-webkit-progress-bar { background: var(--a7s-hairline); border-radius:
 progress::-webkit-progress-value { background: var(--a7s-ink); border-radius: 4px; opacity: .7; }
 progress::-moz-progress-bar { background: var(--a7s-ink); opacity: .7; }
 
-/* Conclusion-First Warm Vellum Narrative Insight Panel */
+/* Insights */
 aside { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 aside:empty { display: none; }
 article {
@@ -252,7 +229,7 @@ article [data-do=connect] {
 .evidence { padding: 12px 0; border-bottom: 1px solid var(--a7s-hairline); }
 .evidence b { font-weight: 560; }
 .evidence strong { font-family: var(--a7s-serif); font-size: 22px; letter-spacing: -.025em; font-weight: 600; color: var(--a7s-seal-text); }
-textarea { width: 100%; height: 120px; background: var(--a7s-paper); border: 1px solid var(--a7s-hairline); border-radius: 10px; padding: 10px; font-family: var(--a7s-mono); font-size: 12.5px; }
+textarea { color: var(--a7s-ink); width: 100%; height: 120px; background: var(--a7s-paper); border: 1px solid var(--a7s-hairline); border-radius: 10px; padding: 10px; font-family: var(--a7s-mono); font-size: 12.5px; }
 
 .intro { max-width: 650px; margin: 12vh auto; padding: 20px; text-align: center; }
 .intro h2 { justify-content: center; font-size: 26px; }
@@ -262,9 +239,16 @@ textarea { width: 100%; height: 120px; background: var(--a7s-paper); border: 1px
 dialog {
   border: 1px solid var(--a7s-hairline); width: min(530px, calc(100vw - 32px));
   padding: 26px; border-radius: 18px; background: var(--a7s-surface); color: var(--a7s-ink);
-  box-shadow: 0 20px 52px rgba(20, 19, 17, 0.22);
+  box-shadow: var(--a7s-shadow);
 }
-dialog::backdrop { background: rgba(20, 19, 17, 0.45); backdrop-filter: blur(3px); }
+dialog::backdrop { background: var(--a7s-scrim); backdrop-filter: blur(3px); }
+/* The directory shares this stylesheet and has a separate destructive action color. */
+:is(.dir-danger, .dir-confirm-danger, .dir-modal-warn) {
+  --a7s-seal: var(--a7s-danger);
+  --a7s-seal-text: var(--a7s-danger);
+  --a7s-seal-soft: color-mix(in srgb, var(--a7s-danger) 10%, var(--a7s-surface));
+}
+.dir-modal button.dir-confirm-danger { color: var(--a7s-on-ink); }
 dialog ol { padding-left: 20px; line-height: 1.65; }
 dialog code {
   display: block; margin: 10px 0 16px; padding: 11px 13px;
@@ -292,7 +276,7 @@ dialog .tools { margin-top: 16px; }
 }
 @media (max-width: 900px) {
   .open main { margin: 0; }
-  .open .scrim { display: block; position: fixed; inset: var(--a7s-bar) 0 0; background: rgba(20, 19, 17, 0.35); z-index: 2; width: 100%; border-radius: 0; }
+  .open .scrim { display: block; position: fixed; inset: var(--a7s-bar) 0 0; background: var(--a7s-scrim); z-index: 2; width: 100%; border-radius: 0; }
   nav { width: 248px; }
 }
 @media (max-width: 650px) {

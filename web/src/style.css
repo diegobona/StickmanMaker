@@ -2,10 +2,6 @@
 :root {
   --a7s-corner: 12px;
   --a7s-corner-lg: 18px;
-  --a7s-shadow: 0 10px 30px rgba(29, 28, 26, 0.05), 0 1px 3px rgba(29, 28, 26, 0.04);
-  --a7s-shadow-sm: 0 2px 10px rgba(29, 28, 26, 0.04), 0 1px 2px rgba(29, 28, 26, 0.03);
-  --a7s-serif: Newsreader, "Songti SC", "STSong", "Noto Serif SC", "Hiragino Mincho ProN", Georgia, serif;
-  --a7s-sans: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Microsoft YaHei", sans-serif;
   --a7s-mono: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, monospace;
   color: var(--a7s-ink);
   background: var(--a7s-paper);
@@ -17,7 +13,7 @@
 }
 
 dialog { background: var(--a7s-surface); color: var(--a7s-ink); }
-dialog::backdrop { background: rgba(4, 10, 14, .72); }
+dialog::backdrop { background: var(--a7s-scrim); }
 :is(textarea, input)::placeholder { color: var(--a7s-ink-muted); opacity: 1; }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -30,6 +26,30 @@ button:disabled { cursor: default; opacity: .48; }
 a { color: inherit; text-underline-offset: 3px; }
 ::selection { background: var(--a7s-seal-soft); color: var(--a7s-ink); }
 :focus-visible { outline: 2px solid var(--a7s-seal); outline-offset: 3px; }
+:root button.sm-theme-toggle {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--a7s-hairline);
+  background: transparent;
+  color: var(--a7s-ink);
+  padding: 0;
+}
+:root button.sm-theme-toggle:is(:hover, :focus-visible) {
+  background: var(--a7s-seal-soft);
+  color: var(--a7s-seal-text);
+  border-color: var(--a7s-seal);
+}
+:root:not([data-theme="light"]) .sm-theme-toggle .sm-moon,
+:root[data-theme="light"] .sm-theme-toggle .sm-sun { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :root, body, .sm-top::before, .sm-theme-toggle, .sm .an-panel, .sm .an-prompt textarea {
+    transition: background-color .35s ease, color .25s ease, border-color .25s ease;
+  }
+}
 svg { flex: none; }
 h2 { font-family: var(--a7s-serif); font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
 small, .count, .file-types { font-size: 13px; font-weight: 400; color: var(--a7s-ink-muted); font-variant-numeric: tabular-nums; }

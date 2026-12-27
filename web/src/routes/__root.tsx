@@ -1,4 +1,5 @@
 import { CommerceNavigation } from '../commerce/navigation.tsx'
+import { restoreTheme, ThemeToggle } from '../components/ThemeToggle'
 import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { initialLocale } from '../studio/locale'
@@ -22,7 +23,8 @@ export const Route = createRootRoute({
   }),
   shellComponent: Document,
   notFoundComponent: () => (
-    <main>
+    <main className="main-content">
+      <ThemeToggle lang={initialLocale()} />
       <h1>Page not found</h1>
       <a href="/">{defaultTitle}</a>
     </main>
@@ -31,8 +33,9 @@ export const Route = createRootRoute({
 
 function Document({ children }: { children: ReactNode }) {
   return (
-    <html lang={initialLocale()}>
+    <html lang={initialLocale()} suppressHydrationWarning>
       <head>
+        <script>{restoreTheme}</script>
         <HeadContent />
         <script
           defer

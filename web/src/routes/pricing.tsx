@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { ThemeToggle } from '../components/ThemeToggle'
 import { useMarketingLocale } from '../marketing/MarketingLayout'
 import { derivePricingView, publicPricingConfig } from '../marketing/pricing-config'
 import { routeHead } from '../route-head'
@@ -45,6 +46,7 @@ function PricingPage() {
     <main className="sm-pricing" lang={locale}>
       <nav>
         <a href={home}><Wordmark /></a>
+        <ThemeToggle lang={locale} />
       </nav>
       <section>
         <h1>{zh ? '定价' : 'Pricing'}</h1>

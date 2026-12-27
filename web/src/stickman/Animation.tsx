@@ -4,7 +4,8 @@ import { watchFilms, type Film } from './films'
 import { drawExamples, type Example } from './examples.ts'
 import { useStudioLocale } from './studioLocale'
 import { defaultSeconds, pointsPerSecond, newScriptPoints, welcomePoints, pack, packPrice } from './creditPack.ts'
-import { Icon, PaperPlane } from './StudioArt.tsx'
+import { Icon } from './StudioArt.tsx'
+import { Meadow } from './Meadow.tsx'
 import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState } from 'react'
 
 import {
@@ -932,11 +933,11 @@ export function Animation({ ref, scope, active, works, setRunning, balance, setB
     jobs.filter(j => j.id === current)
   return (
     <div className={works ? 'an-grid an-gallery' : 'an-grid'}>
-      <div hidden={works || !!current} className={confirm ? 'an-edit' : 'an-create'}>
-        {!confirm && <div className="an-intro">
+      <div hidden={works || !!current} className={confirm ? 'an-edit' : 'an-create sm-meadow-hero'}>
+        {!confirm && active && !works && !current && <Meadow lang={lang} />}
+        {!confirm && <div className="an-intro" data-meadow-title={lang === 'en' && topic ? true : undefined}>
           <h1>{lang === 'en' && topic ? 'AI Stickman Animation Maker' : ui('今天想讲什么故事？')}</h1>
           <p>{topic ? ui('写下你的想法，AI 帮你写成动画剧本。') : ui('粘贴原稿，保留原话。')}</p>
-          <PaperPlane />
         </div>}
         {!confirm && <ul className="an-features" aria-label={lang === 'en' ? 'Why Stickman Animation Maker' : '网站特点'}>
           {(lang === 'en' ? [

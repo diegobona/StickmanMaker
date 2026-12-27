@@ -9,6 +9,7 @@ import { buildHeadMeta } from '../seo'
 import { labels } from '../studio/liveWords'
 import { officialDemo, siteSeo, testProtection } from '../studio/site'
 import { Brand, Language } from '../studio/ui'
+import { ThemeToggle } from '../components/ThemeToggle'
 
 export const Route = createFileRoute('/media')({
   head: () => buildHeadMeta({
@@ -62,6 +63,7 @@ function LiveMedia() {
   return <>
     <header className="homebar">
       <Brand official={officialDemo} />
+      <ThemeToggle lang={locale} />
       <Language locale={locale} change={value => {
         setLocale(value)
         try { localStorage.setItem('starter.language', value) } catch { /* Optional. */ }

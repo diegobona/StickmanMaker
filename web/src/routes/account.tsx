@@ -13,6 +13,7 @@ import type { Preferences, Settings } from '../commerce/settings.ts'
 import type { Charge, OrderSummary } from '../commerce/order-history.ts'
 import { formatMoney, OrderCard } from '../commerce/order-card.tsx'
 import { AccountBalance, AccountIdentity, type GoogleProfile, overviewCopy } from '../commerce/account-overview.tsx'
+import { ThemeToggle } from '../components/ThemeToggle'
 import { TurnstileWidget } from '../components/TurnstileWidget.tsx'
 import '../commerce/account.css'
 import '../commerce/account-overview.css'
@@ -432,7 +433,7 @@ function Account() {
         <circle cx="190" cy="110" r="54" stroke="currentColor" strokeOpacity="0.16" strokeWidth="1" strokeDasharray="3 5" />
         <path d="M56 176 Q190 28 356 154" stroke="currentColor" strokeOpacity="0.34" strokeWidth="1.2" />
         <rect x="334" y="28" width="22" height="22" rx="2" className="commerce-seal-mark" />
-        <path d="M341 35h8M345 35v8M340 43h10" stroke="#FAF8F3" strokeWidth="1.4" strokeLinecap="round" />
+        <path d="M341 35h8M345 35v8M340 43h10" stroke="var(--a7s-on-ink)" strokeWidth="1.4" strokeLinecap="round" />
       </svg>
     </div>
     <div className="commerce-folio-body">
@@ -457,6 +458,7 @@ function Account() {
       <select aria-label={copy.language} value={language} onChange={event => changeLanguage(event.target.value)}>
         {locales.map(key => <option key={key} value={key}>{new Intl.DisplayNames([key], { type: 'language' }).of(key)}</option>)}
       </select>
+      <ThemeToggle lang={language} />
     </header>
     {checking ? <p className="commerce-loading" role="status">{copy.checking}</p> : <>
       {banner && <p className="commerce-note" role="status">{words[banner]}</p>}

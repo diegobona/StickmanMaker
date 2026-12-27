@@ -1,4 +1,5 @@
 import { createFileRoute, notFound } from '@tanstack/react-router'
+import { ThemeToggle } from '../components/ThemeToggle'
 import { watchFilms } from '../stickman/films'
 import { initialLocale } from '../studio/locale'
 import { publicHref } from '../locale-paths'
@@ -41,8 +42,11 @@ function Watch() {
   const zh = lang === 'zh'
   const home = publicHref('/', lang)
   return <main className="sm-watch">
-    <nav><a href={home}><Wordmark /></a>
-      <a href={publicHref('/examples/'+film.slug, zh ? 'en' : 'zh')}>{zh ? 'English' : '中文'}</a></nav>
+    <nav>
+      <a href={home}><Wordmark /></a>
+      <a href={publicHref('/examples/'+film.slug, zh ? 'en' : 'zh')}>{zh ? 'English' : '中文'}</a>
+      <ThemeToggle lang={lang} />
+    </nav>
     <article>
       <video controls playsInline preload="metadata" aria-label={film[lang]} src={'/inspiration/'+film.id+'.mp4'} poster={'/inspiration/'+film.id+'.webp'} />
       <div>

@@ -44,6 +44,10 @@
   gap: 22px;
   align-items: start;
 }
+.sm .rl-tabs button:hover,
+.sm .rl-list button:hover {
+  border-color: var(--a7s-seal);
+}
 .sm .rl-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 126px), 1fr));
@@ -88,6 +92,9 @@
   color: var(--a7s-ink-muted);
   font-size: 14px;
 }
+.sm .rl-page input[type="checkbox"] {
+  accent-color: var(--a7s-seal);
+}
 .sm .rl-dialog {
   background: var(--a7s-surface);
   color: var(--a7s-ink);
@@ -97,9 +104,6 @@
   border: 1px solid var(--a7s-hairline);
   border-radius: 14px;
   max-height: 90dvh;
-}
-.sm .rl-dialog::backdrop {
-  background: color-mix(in srgb, var(--a7s-ink) 48%, transparent);
 }
 .sm .rl-dialog h2 {
   color: var(--a7s-ink);
@@ -152,7 +156,7 @@
   flex: none;
   padding: 6px 10px;
   color: var(--a7s-ink);
-  background: var(--a7s-surface-strong, var(--a7s-surface));
+  background: var(--a7s-wash);
   border: 1px solid var(--a7s-hairline-strong);
   border-radius: 6px;
   font: inherit;
@@ -187,8 +191,9 @@
   font-size: 13px;
   margin: 6px 0;
 }
+.sm .rl-detail p[role="alert"],
 .sm .rl-dialog p[role="alert"] {
-  color: var(--a7s-seal-text);
+  color: var(--a7s-danger);
 }
 .sm .rl-sample {
   max-width: 100%;

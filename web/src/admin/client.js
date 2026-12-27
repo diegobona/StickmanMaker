@@ -1,5 +1,9 @@
 // Served only by the standalone, nonce-protected analytics page.
 const { copy: t, languages, lang, mode } = options
+const themeKey = 'stickman.theme'
+try {
+  if (localStorage.getItem(themeKey) === 'light') document.documentElement.dataset.theme = 'light'
+} catch {}
 const previewOnly = mode === 'preview'
 const app = document.getElementById('app')
 const $ = id => document.getElementById(id)
@@ -387,7 +391,8 @@ app.addEventListener('click', async e => {
     case 'menu': setMenu(!app.classList.contains('open')); break
     case 'theme': {
       const root = document.documentElement
-      root.dataset.theme = getComputedStyle(root).colorScheme === 'dark' ? 'light' : 'dark'
+      root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light'
+      try { localStorage.setItem(themeKey, root.dataset.theme) } catch {}
       break
     }
     case 'connect': setup(); break

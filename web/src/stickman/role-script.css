@@ -3,16 +3,16 @@
   margin-inline: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  border: 1px solid #cbd4e2;
+  border: 1px solid var(--a7s-hairline-strong);
   border-radius: 10px;
   padding: 12px;
   margin-top: 8px;
   line-height: 2.15;
-  background: #fcfdff;
+  background: var(--a7s-vellum);
 }
 .sm .sr-story:focus-within {
-  border-color: #477ab3;
-  box-shadow: 0 0 0 2px #e2ecfa;
+  border-color: var(--a7s-seal);
+  box-shadow: 0 0 0 2px var(--a7s-seal-soft);
 }
 .sm .sr-story .cm-editor {
   font: inherit;
@@ -31,7 +31,7 @@
   white-space: pre-wrap;
   padding: 0;
   min-height: 140px;
-  caret-color: #233958;
+  caret-color: var(--a7s-ink);
 }
 .sm .sr-story .cm-line {
   padding: 0;
@@ -64,17 +64,15 @@
   color: inherit;
 }
 .sm .sr-story .sr-variant {
-  background: #cdf4e7;
-  border-color: #299878;
-  border-bottom: 2px solid #168467;
+  background: var(--a7s-seal-soft);
+  border-color: var(--a7s-seal);
+  border-bottom: 2px solid var(--a7s-seal);
 }
 .sm .sr-actions span {
-  color: #4b5871;
+  color: var(--a7s-ink-muted);
   font-size: 13px;
 }
 .sm .sr-actions button {
-  background: #e6f0ff;
-  color: #184c8c;
   font-weight: 600;
 }
 .sm .sr-bar,
@@ -96,14 +94,10 @@
 }
 .sm .sr-bar button,
 .sm .sr-existing button {
-  background: #f0f4f9;
-  color: #284875;
+  background: var(--a7s-seal-soft);
+  color: var(--a7s-seal-text);
   padding: 6px 10px;
   font-size: 14px;
-}
-.sm .sr-existing button {
-  background: #eee8ff;
-  color: #5a379a;
 }
 .sm .sr-tag {
   display: inline;
@@ -133,14 +127,14 @@
   margin-right: 4px;
 }
 .sm .sr-unsure {
-  background: #fff1d9;
-  border-color: #e69938;
-  color: #8c4300;
+  background: color-mix(in srgb, var(--a7s-warning) 10%, var(--a7s-surface));
+  border-color: color-mix(in srgb, var(--a7s-warning) 55%, var(--a7s-surface));
+  color: var(--a7s-warning);
 }
 .sm .sr-picked {
-  background: #dff6ee;
-  color: #095f49;
-  border-color: #90ceba;
+  background: var(--a7s-seal-soft);
+  color: var(--a7s-seal-text);
+  border-color: color-mix(in srgb, var(--a7s-seal) 55%, var(--a7s-surface));
 }
 .sm .sr-tag:is(:hover, :focus-visible) {
   outline: 2px solid currentColor;
@@ -167,14 +161,15 @@
   font-size: 14px;
   padding: 6px 2px;
   overflow-wrap: anywhere;
-  background: white;
+  background: var(--a7s-wash);
   color: var(--a7s-ink);
   border: 1px solid var(--a7s-hairline-strong);
 }
 .sm .sr-grid button:is(:hover, :focus-visible, [aria-pressed="true"]) {
-  border-color: #168467;
-  box-shadow: inset 0 0 0 1px #168467;
-  background: #edfdf6;
+  color: var(--a7s-seal-text);
+  border-color: var(--a7s-seal);
+  box-shadow: inset 0 0 0 1px var(--a7s-seal);
+  background: var(--a7s-seal-soft);
 }
 .sm .sr-grid img,
 .sm .sr-grid small {

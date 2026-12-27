@@ -7,7 +7,7 @@
   list-style: none;
   margin: 0 0 12px;
   font-size: 13px;
-  color: #697387;
+  color: var(--a7s-ink-muted);
 }
 .guide-steps li {
   display: flex;
@@ -15,19 +15,19 @@
   gap: 5px;
 }
 .guide-steps li[aria-current] {
-  color: #8f2429;
+  color: var(--a7s-seal);
   font-weight: bold;
 }
 .guide-steps span {
   text-align: center;
   line-height: 22px;
   width: 22px;
-  background: #f3f4f6;
+  background: var(--a7s-wash);
   border-radius: 50%;
 }
 .guide-steps li[aria-current] span {
-  color: white;
-  background: #8f2429;
+  color: var(--a7s-on-ink);
+  background: var(--a7s-seal);
 }
 .guide .guide-stage {
   aspect-ratio: 9 / 16;
@@ -95,22 +95,22 @@
   gap: 8px;
   flex-wrap: wrap;
   font-size: 13px;
-  color: #526379;
+  color: var(--a7s-ink-muted);
 }
 .guide .shot-label {
   justify-content: space-between;
   margin: 8px 0;
 }
 .guide .shot-label b {
-  color: #13274b;
+  color: var(--a7s-ink);
 }
 .guide .shot-options input {
   width: 100%;
   margin-bottom: 8px;
-  background: white;
-  color: #172032;
+  background: var(--a7s-vellum);
+  color: var(--a7s-ink);
   padding: 7px;
-  border: 1px solid #c5cedc;
+  border: 1px solid var(--a7s-hairline-strong);
   border-radius: 7px;
 }
 .guide .shot-faces {
@@ -147,18 +147,18 @@
   min-width: 0;
 }
 .guide .shot-cast b {
-  color: #172b46;
+  color: var(--a7s-ink);
   max-width: 100%;
 }
 .guide .shot-action {
-  color: #96242c;
+  color: var(--a7s-seal-text);
   font-size: 12px;
   margin-top: auto;
 }
 .sm .guide .shot-cast .shot-add {
   border-style: dashed;
-  background: #f9fafc;
-  color: #485b74;
+  background: var(--a7s-wash);
+  color: var(--a7s-ink-muted);
 }
 .guide .shot-add span {
   font-size: 22px;
@@ -168,13 +168,13 @@
   margin-left: 4px;
   font-weight: 500;
   font-size: 11px;
-  color: #8c420c;
-  background: #fff0d7;
+  color: var(--a7s-warning);
+  background: color-mix(in srgb, var(--a7s-warning) 10%, var(--a7s-surface));
   padding: 1px 4px;
   border-radius: 4px;
 }
 .sm .guide .shot-options .shot-remove {
-  color: #96242c;
+  color: var(--a7s-danger);
   margin: 8px 0 0;
 }
 .guide .shot-options .shot-label button {
@@ -188,15 +188,15 @@
   margin-bottom: 12px;
 }
 .guide .shot-faces small {
-  color: #146b55;
+  color: var(--a7s-success);
 }
 .sm .guide .shot-faces button:is([aria-expanded="true"], [aria-pressed="true"]) {
-  border-color: #117659;
-  background: #edfff7;
+  border-color: var(--a7s-seal);
+  background: var(--a7s-seal-soft);
 }
 .guide .shot-options {
   padding: 4px 8px 9px;
-  background: #f4f6fa;
+  background: var(--a7s-wash);
   border-radius: 8px;
   margin-top: 6px;
 }
@@ -212,8 +212,8 @@
 }
 .sm .guide-strip button {
   position: relative;
-  background: #eef1f6;
-  color: #45536a;
+  background: var(--a7s-wash);
+  color: var(--a7s-ink-muted);
   border: 2px solid transparent;
   padding: 0;
   border-radius: 7px;
@@ -222,8 +222,8 @@
   font-size: 12px;
 }
 .sm .guide-strip button[aria-pressed="true"] {
-  border-color: #b6363c;
-  box-shadow: 0 0 0 1px #b6363c;
+  border-color: var(--a7s-seal);
+  box-shadow: 0 0 0 1px var(--a7s-seal);
 }
 .guide-strip img {
   width: 100%;
@@ -240,10 +240,11 @@
   padding: 1px 5px;
 }
 .guide-strip [aria-pressed="true"] b {
-  background: #8f2429;
+  color: var(--a7s-on-ink);
+  background: var(--a7s-seal);
 }
 .guide .guide-edit {
-  border: 1px solid #d8dfe8;
+  border: 1px solid var(--a7s-hairline-strong);
   border-radius: 10px;
   padding: 5px 12px 12px;
   margin: 0;
@@ -251,38 +252,38 @@
   font-size: 14px;
 }
 .guide .guide-edit .shot-section {
-  border-top: 1px solid #e6e9ee;
+  border-top: 1px solid var(--a7s-hairline);
   margin: 0;
 }
 .guide .shot-section summary {
   padding: 10px 0;
   font-weight: 550;
-  color: #344660;
+  color: var(--a7s-ink);
 }
 .guide .shot-section[open] {
   padding-bottom: 10px;
 }
 .guide .shot-section[open] summary {
-  color: #93252e;
+  color: var(--a7s-seal);
 }
 .guide .shot-lines {
-  border-left: 3px solid #d8dfe8;
+  border-left: 3px solid var(--a7s-hairline-strong);
   padding: 2px 10px;
   overflow-wrap: anywhere;
 }
 .sm .guide .shot-lines p {
-  color: #70798a;
+  color: var(--a7s-ink-muted);
   line-height: 1.65;
   margin: 0 0 10px;
 }
 .guide .shot-lines b {
   display: block;
-  color: #86232a;
+  color: var(--a7s-seal);
   font-size: 13px;
 }
 .guide .shot-lines mark {
-  color: #152640;
-  background: #fff1cd;
+  color: var(--a7s-ink);
+  background: color-mix(in srgb, var(--a7s-warning) 20%, var(--a7s-surface));
   border-radius: 3px;
   font-weight: 600;
 }
@@ -295,19 +296,19 @@
 }
 .guide .shot-section small {
   font-size: 12px;
-  color: #586980;
+  color: var(--a7s-ink-muted);
   font-weight: 400;
 }
 .guide .shot-section label:first-of-type small {
-  color: #975310;
+  color: var(--a7s-warning);
 }
 .guide .shot-change {
   justify-content: space-between;
   padding: 8px;
   margin: 6px 0;
   border-radius: 8px;
-  color: #834105;
-  background: #fff6e7;
+  color: var(--a7s-warning);
+  background: color-mix(in srgb, var(--a7s-warning) 10%, var(--a7s-surface));
 }
 .sm .guide .shot-change button {
   border: 0;
@@ -318,13 +319,13 @@
   text-underline-offset: 3px;
 }
 .sm .guide .shot-note {
-  color: #12634f;
+  color: var(--a7s-success);
   font-size: 13px;
 }
 .guide .shot-tools {
   padding-top: 12px;
   margin-top: 4px;
-  border-top: 1px solid #e6e9ee;
+  border-top: 1px solid var(--a7s-hairline);
 }
 .sm .guide .shot-tools button {
   border-radius: 8px;
@@ -332,16 +333,16 @@
 }
 .sm .guide .shot-tools .shot-draw {
   flex: 1;
-  background: #91242d;
-  border-color: #91242d;
-  color: white;
+  background: var(--a7s-seal);
+  border-color: var(--a7s-seal);
+  color: var(--a7s-on-ink);
   font-weight: 600;
 }
 .sm .guide .shot-tools .shot-draw:hover:not(:disabled) {
-  background: #761d25;
+  background: color-mix(in srgb, var(--a7s-seal) 85%, var(--a7s-ink));
 }
 .sm .guide .shot-faces button:hover:not(:disabled) {
-  border-color: #567489;
+  border-color: var(--a7s-seal);
 }
 .sm .guide .shot-faces button:focus-visible {
   outline-offset: 0;
@@ -355,7 +356,7 @@
 }
 .guide summary {
   cursor: pointer;
-  color: #8f2429;
+  color: var(--a7s-seal);
 }
 .sm .guide label {
   display: block;
@@ -369,9 +370,9 @@
 }
 .sm .guide fieldset button,
 .sm .guide-head button {
-  border: 1px solid #d9dee7;
-  background: white;
-  color: #304259;
+  border: 1px solid var(--a7s-hairline);
+  background: var(--a7s-surface);
+  color: var(--a7s-ink);
   padding: 7px 10px;
   font-size: 14px;
 }

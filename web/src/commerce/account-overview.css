@@ -1,18 +1,13 @@
-/* Personal Google accounts share the creator's dark theme and credit accent. */
+/* Personal Google accounts */
 .starter-account.account-overview {
-  --a7s-credit: #f3c367;
-  --a7s-danger: #ffa995;
-  --a7s-serif: "Segoe UI", "Microsoft YaHei", sans-serif;
-  font-family: var(--a7s-serif);
   max-width: 800px;
   padding-block: 12px 48px;
   font-variant-numeric: tabular-nums;
 }
 .account-overview header .commerce-return { color: var(--a7s-ink-muted); font-size: 15px; }
 .account-overview header .commerce-return:hover { color: var(--a7s-seal); }
-.account-overview header select { max-width: 45%; }
 .account-overview h1 {
-  font: 700 clamp(28px, 4vw, 36px)/1.2 var(--a7s-serif);
+  font: 750 clamp(28px, 4vw, 36px)/1.2 var(--a7s-sans);
   letter-spacing: -.035em;
   margin: 26px 0 20px;
 }
@@ -69,7 +64,7 @@
   display: flex;
   align-items: center;
   gap: 11px;
-  color: var(--a7s-credit);
+  color: var(--a7s-warning);
   margin-block: 4px 6px;
   font-size: clamp(34px, 5vw, 44px);
   font-weight: 700;
@@ -78,7 +73,7 @@
 }
 .account-balance strong svg { width: .78em; height: .78em; flex: none; }
 .account-overview .account-balance p { display: flex; align-items: center; gap: 6px; margin: 0; }
-.account-overview .account-unlocked { color: var(--a7s-seal); font-weight: 500; }
+.account-overview .account-unlocked { color: var(--a7s-success); font-weight: 500; }
 .account-overview .account-offers { margin-top: 20px; }
 .account-overview .account-offers .commerce-product {
   display: grid;
@@ -102,7 +97,7 @@
   color: var(--a7s-on-ink);
   background: var(--a7s-seal);
   border: 0;
-  border-radius: 11px;
+  border-radius: 14px;
   font-size: 17px;
   font-weight: 650;
   min-height: 48px;
@@ -142,7 +137,7 @@
 }
 .account-order strong { font-weight: 600; }
 .account-order [data-status] { justify-self: end; color: var(--a7s-ink-muted); font-size: 14px; }
-.account-order [data-status="paid"] { color: var(--a7s-seal); }
+.account-order [data-status="paid"] { color: var(--a7s-success); }
 .account-order [data-status="failed"] { color: var(--a7s-danger); }
 .account-overview .account-settings {
   margin-top: 24px;

@@ -1,6 +1,10 @@
 // This document is served only after owner authorization. Only static, local
 // translations enter the template. All records are rendered with textContent.
 const { t, lang, languages, confirmToken, maxReasonLength = 200 } = options
+const themeKey = 'stickman.theme'
+try {
+  if (localStorage.getItem(themeKey) === 'light') document.documentElement.dataset.theme = 'light'
+} catch {}
 const byId = id => document.getElementById(id)
 const tabs = ['users', 'orders', 'tasks', 'reviews', 'audit']
 const fmt = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' })
@@ -347,7 +351,8 @@ byId('next').onclick = () => { page++; load() }
 byId('locale').onchange = event => { location.href = '/owner/directory?lang=' + event.target.value }
 byId('theme').onclick = () => {
   const root = document.documentElement
-  root.dataset.theme = getComputedStyle(root).colorScheme === 'dark' ? 'light' : 'dark'
+  root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light'
+  try { localStorage.setItem(themeKey, root.dataset.theme) } catch {}
 }
 window.addEventListener('pagehide', invalidate)
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload() })

@@ -70,7 +70,10 @@
   margin-top: 10px;
   line-height: 1.6;
 }
-.sm .an-length-info strong, .sm .an-length-info [role=alert] {
+.sm .an-length-info [role=alert] {
+  color: var(--a7s-danger);
+}
+.sm .an-length-info strong {
   color: var(--a7s-seal);
 }
 .sm .an-length-info small {
@@ -151,13 +154,13 @@
   min-width: 20px;
   margin-left: 5px;
   text-align: center;
-  color: white;
-  background: #204b99;
+  color: var(--a7s-on-ink);
+  background: var(--a7s-seal);
   border-radius: 1em;
 }
 .an-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px }
-.sm .an-filters button { background: #f2f5fa; color: #455570; padding: 7px 12px; font-size: 14px }
-.sm .an-filters button[aria-pressed=true] { background: #204b99; color: white }
+.sm .an-filters button { background: var(--a7s-wash); color: var(--a7s-ink); padding: 7px 12px; font-size: 14px }
+.sm .an-filters button[aria-pressed=true] { background: var(--a7s-seal); color: var(--a7s-on-ink) }
 .an-gallery .an-results {
   display: grid;
   gap: 16px;
@@ -180,7 +183,7 @@
 .an-cover span { position: relative; border-radius: 50%; background: #091027aa; padding: 10px 16px }
 .sm .an-quote .st-tools:not(:empty) { margin-block: 12px }
 .sm .an-quote button:not(.an-cover) { font-size: 14px; padding: 7px 11px; margin-right: 4px }
-.sm .an-quote a { color: #204b99; font-weight: 600 }
+.sm .an-quote a { color: var(--a7s-seal); font-weight: 600 }
 
 .an-steps {
   display: flex;
@@ -189,7 +192,7 @@
   padding: 0;
   max-width: 480px;
   margin: 0 auto 22px;
-  color: #64748b;
+  color: var(--a7s-ink-muted);
   font-size: clamp(15px, 2vw, 18px);
   font-weight: 650;
 }
@@ -199,7 +202,7 @@
   content: '';
   flex: 1;
   height: 2px;
-  background: #dae2ef;
+  background: var(--a7s-hairline-strong);
   margin: 0 6px 0 14px;
 }
 .an-steps span {
@@ -209,8 +212,8 @@
   height: 30px;
   font-size: 15px;
   border-radius: 50%;
-  background: #eef2f7;
+  background: var(--a7s-wash);
 }
-.an-steps [aria-current] { color: #204b99 }
-.an-steps [aria-current] span { background: #204b99; color: white }
-.an-steps .done span { background: #ddf5ec; color: #14664c }
+.an-steps [aria-current] { color: var(--a7s-seal) }
+.an-steps [aria-current] span { background: var(--a7s-seal); color: var(--a7s-on-ink) }
+.an-steps .done span { background: var(--a7s-seal-soft); color: var(--a7s-success) }

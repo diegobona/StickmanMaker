@@ -28,7 +28,6 @@ export function Inspiration({lang, apply}: {lang:'en'|'zh'; apply:(film:Film)=>v
     <button type="button" className="film-use" onClick={()=>apply(film)}>{useLabel} ↗</button>
   </article>
   return <section className="inspire" aria-labelledby="inspire-title">
-    {lang === 'en' && <p className="guide-intro">{introduction}</p>}
     <h2 id="inspire-title">{lang === 'en' ? 'Stickman animation examples' : '灵感广场'}</h2>
     <p className="film-origin">{lang === 'en' ? '100% generated in one go on this website' : '100%由本网站一次性生成'}</p>
     <div className="film-row film-row-wide">{wide.map(card)}</div>
@@ -43,6 +42,7 @@ export function Inspiration({lang, apply}: {lang:'en'|'zh'; apply:(film:Film)=>v
         <button type="button" className="film-use" onClick={()=>{ dialog.current?.close(); apply(selected) }}>{useLabel} ↗</button>
       </>}
     </dialog>
+    {lang === 'en' && <p className="guide-intro">{introduction}</p>}
     <Guide lang={lang} />
   </section>
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { recordDownload, recordSample, startAnalytics } from '../analytics'
+import { ThemeToggle } from '../components/ThemeToggle'
 import { assets, modes, type Asset, type StudioConfig, type StudioMode, type StudioResult } from '../catalog'
 import { installed } from '../features'
 import { translations, type Locale, type Messages } from '../i18n'
@@ -271,7 +272,7 @@ export function StudioApp() {
     try { window.localStorage.setItem('starter.language', next) } catch { /* Optional preference. */ }
   }
 
-  const language = <Language locale={locale} change={chooseLocale} />
+  const language = <><ThemeToggle lang={locale} /><Language locale={locale} change={chooseLocale} /></>
   const ownerEntry = !officialDemo && installed('a7s') && (config?.canAdmin === true || config?.adminSignIn === true)
     ? <a className="side-link" href={`/admin?lang=${locale}`}><Icon name="admin" />
         {config.canAdmin === true ? ui.admin : ownerLogin[locale]}

@@ -1,0 +1,278 @@
+/* Night meadow. Measure the available page width without including the scrollbar. */
+body:has(main.sm) { container-type: inline-size }
+.sm .sm-top { z-index: 3; min-height: 78px }
+.sm .sm-top::before { inset-inline: calc(50% - 50cqw); box-shadow: none }
+.sm .sm-top nav a { color: var(--ink); font-weight: 600 }
+.sm .sm-top .sm-sign-in {
+  color: var(--a7s-paper);
+  background: var(--ink);
+  padding: 8px 23px;
+}
+.sm .sm-top .sm-language {
+  display: flex;
+  width: auto;
+  justify-content: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  border: 0;
+}
+.sm .sm-top .sm-account { gap: 16px }
+.sm .sm-top .sm-theme-toggle { border-color: var(--line) }
+
+.sm .sm-meadow-hero {
+  --sky: #0a202d;
+  --landscape: min(100cqw, 1920px);
+  position: relative;
+  isolation: isolate;
+  width: 100cqw;
+  margin-inline: calc(50% - 50cqw);
+  min-height: calc(var(--landscape) * 660 / 1440);
+  padding: clamp(30px, 2.5vw, 56px) 0 clamp(26px, 2.4vw, 48px);
+  background-color: var(--sky);
+}
+:root[data-theme="light"] .sm-meadow-hero { --sky: #ddf7f3 }
+.sm-meadow {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: var(--landscape);
+  height: auto;
+  aspect-ratio: 1440 / 660;
+  mask-image: linear-gradient(transparent, black 9%);
+  pointer-events: none;
+  z-index: -1;
+}
+@media (min-width: 1921px) {
+  .sm-meadow { mask-image: linear-gradient(to right, transparent, black 5% 95%, transparent) }
+}
+.sm .sm-motion-toggle {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--muted);
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  background: color-mix(in srgb, var(--sky) 74%, transparent);
+}
+.sm .sm-motion-toggle:is(:hover, :focus-visible) {
+  background: var(--panel);
+  color: var(--accent);
+  border-color: currentColor;
+}
+.sm .an-intro {
+  text-align: center;
+  margin: auto;
+  width: 72%;
+  text-wrap: balance;
+}
+.sm .an-intro h1 {
+  width: fit-content;
+  margin: 0 auto;
+  font: 800 clamp(42px, 4.1vw, 72px) / 1.12 var(--a7s-sans);
+  letter-spacing: -.045em;
+}
+/* Keep the accessible heading a single, uninterrupted line of text. */
+@supports (background-clip: text) {
+  @media (min-width: 1001px) and (forced-colors: none) {
+    .sm .an-intro[data-meadow-title] h1 {
+      background: linear-gradient(90deg, var(--ink) 40%, var(--accent) 40%) text;
+      color: transparent;
+    }
+  }
+}
+.sm .an-intro p {
+  font-size: clamp(16px, 1.24vw, 20px);
+  line-height: 1.45;
+  margin: 12px auto 0;
+  color: color-mix(in srgb, var(--ink) 85%, var(--accent));
+}
+.sm .an-features {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px 16px;
+  width: min(56%, 1080px);
+  margin: 15px auto 24px;
+  padding: 0;
+}
+.sm .an-feature {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: color-mix(in srgb, var(--ink) 82%, var(--sky));
+}
+.sm .an-feature::before {
+  content: "";
+  width: 9px;
+  height: 5px;
+  border: solid var(--accent);
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+.sm .sm-meadow-hero .an-panel {
+  width: min(56%, 864px);
+  margin-inline: auto;
+  border-color: color-mix(in srgb, var(--edge) 68%, var(--panel));
+  padding: 0 clamp(22px, 2.15vw, 36px) 24px;
+  box-shadow: var(--a7s-shadow);
+}
+.sm .sm-meadow-hero .an-steps { height: 74px; gap: 16px; font-size: 16px }
+.sm .sm-meadow-hero .an-steps::before { width: 110px }
+.sm .sm-meadow-hero .an-steps li { gap: 9px }
+.sm .sm-meadow-hero .an-steps span { background-color: transparent }
+.sm .sm-meadow-hero .an-steps [aria-current] span { background-color: var(--accent) }
+.sm .sm-meadow-hero .an-prompt-label { margin-bottom: 9px; font-size: 17px; font-weight: 650 }
+.sm .sm-meadow-hero .an-prompt textarea {
+  min-height: 118px;
+  height: clamp(124px, 9vw, 156px);
+  padding: 16px 19px 34px;
+  border-radius: 14px;
+  line-height: 1.65;
+  font-size: 17px;
+  letter-spacing: normal;
+}
+.sm .sm-meadow-hero .an-prompt textarea[rows="10"] { height: 280px }
+.sm .sm-meadow-hero .an-prompt span { bottom: 10px; right: 16px; font-size: 13px }
+.sm .sm-meadow-hero .an-examples { margin-top: 12px }
+.sm .sm-meadow-hero .an-examples :is(.an-refresh, .an-example) {
+  background-color: transparent;
+  padding: 5px 12px;
+  min-height: 34px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.sm .sm-meadow-hero .an-examples button.an-refresh { width: 34px; padding: 0; display: grid; place-items: center }
+.sm .sm-meadow-hero .an-panel > .an-trial-offer { margin-top: 18px }
+.sm .sm-meadow-hero .an-trial-title svg { color: var(--accent) }
+.sm .sm-meadow-hero .an-trial-offer + button {
+  border: none;
+  padding: 6px 0;
+  color: var(--accent);
+  font-weight: 600;
+}
+.sm .sm-meadow-hero .an-length { margin-top: 18px }
+.sm .sm-meadow-hero .an-length legend { margin-right: 14px; min-height: 40px; font-size: 15px; gap: 7px }
+.sm .sm-meadow-hero .an-length-options { gap: 6px }
+.sm .sm-meadow-hero .an-length-options button {
+  height: 40px;
+  font-size: 14px;
+  border-radius: 10px;
+  gap: 3px;
+  padding: 4px 2px;
+  white-space: nowrap;
+}
+.sm .sm-meadow-hero .an-summary { margin-top: 20px; padding-top: 19px; gap: 14px }
+.sm .sm-meadow-hero .an-length-info { font-size: 13px }
+.sm .sm-meadow-hero .an-length-info :is(strong, small) { font-size: 14px; gap: 6px }
+.sm .sm-meadow-hero .an-length-info strong { color: var(--ink); font-weight: 650 }
+.sm .sm-meadow-hero .an-length-info small:first-of-type { margin-left: 11px; padding-left: 11px }
+.sm .sm-meadow-hero .an-length .an-go { font-size: 17px; min-height: 52px; min-width: 190px }
+.sm .sm-create .an-panel .an-summary .an-go:disabled { opacity: .74 }
+
+.sm .sm-create .inspire { max-width: 1112px; margin-top: 44px }
+.sm .inspire > h2 { font-size: clamp(23px, 2.2vw, 30px); letter-spacing: -.035em }
+.sm .inspire .film-origin { font-size: 14px; margin-bottom: 22px }
+.sm .inspire .guide-intro { margin: 42px auto 0; text-align: center; text-wrap: pretty }
+.sm .inspire .film-name, .sm .inspire .film-use { line-height: 1.4 }
+@media (min-width: 1001px) and (max-width: 1740px) {
+  /* Leave each side of the sky clear throughout the kite's flight. */
+  .sm .an-features { max-width: 710px; margin-block: 12px 18px; column-gap: 12px }
+}
+@media (min-width: 901px) and (max-width: 1100px) {
+  .sm .sm-top:has(nav) { padding-top: 14px }
+}
+@media (min-width: 1001px) and (max-width: 1230px) {
+  .sm .sm-meadow-hero .an-length legend { float: none; min-height: auto; margin-bottom: 8px }
+  .sm .sm-meadow-hero .an-length-info small:first-of-type { display: flex; margin: 0; padding: 0; border: none }
+}
+@media (max-width: 1000px) {
+  /* Above the editor, give the two figures a full-width scene of their own. */
+  .sm .sm-meadow-hero {
+    min-height: 0;
+    background-color: var(--a7s-paper);
+    padding-block: 0;
+  }
+  .sm-meadow { top: 0; bottom: auto; background: var(--sky); mask-image: none }
+  .sm .an-intro {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: calc(100cqw * 660 / 1440);
+    width: 54%;
+    padding-bottom: 5cqw;
+  }
+  .sm .an-intro h1 { font-size: 5.4cqw; max-width: 9em; letter-spacing: -.04em }
+  .sm .an-intro[data-meadow-title] h1 { color: var(--accent) }
+  .sm .an-intro[data-meadow-title] h1::first-line { color: var(--ink) }
+  .sm .an-intro p { font-size: clamp(14px, 2cqw, 18px) }
+  .sm .an-features { width: 94%; gap: 6px 14px; margin-block: 16px }
+  .sm .sm-meadow-hero .an-panel { width: min(790px, 100% - 40px) }
+}
+@media (max-width: 660px) {
+  .sm .sm-top { min-height: 68px; padding-block: 10px; column-gap: 6px }
+  .sm .sm-top .sm-account { gap: 8px }
+  .sm .sm-top .sm-language span { display: none }
+  .sm .sm-top .sm-language, .sm .sm-top .sm-theme-toggle { width: 32px; height: 34px }
+  .sm .sm-top .sm-sign-in { padding: 7px 14px; font-size: 14px }
+  .sm .sm-motion-toggle {
+    width: 30px;
+    height: 30px;
+    right: 7px;
+    top: calc(100cqw * 660 / 1440 - 36px);
+  }
+  .sm .sm-top .sm-profile > div { width: min(278px, 100cqw - 76px) }
+  .sm .an-intro {
+    display: block;
+    width: 100%;
+    padding: 0;
+  }
+  .sm .an-intro h1 {
+    min-height: calc(100cqw * 660 / 1440);
+    padding: 11cqw 0 0;
+    max-width: 56%;
+    font-size: 6.25cqw;
+  }
+  .sm .an-intro p { width: 94%; font-size: 15px; color: var(--ink); margin-top: 14px }
+  .sm .an-features { gap: 4px 12px; margin-block: 10px 17px }
+  .sm .an-feature { font-size: 12px }
+  .sm .sm-meadow-hero .an-panel { width: calc(100% - 24px); padding: 0 15px 18px }
+  .sm .sm-meadow-hero .an-steps { height: 62px; gap: 10px; font-size: 15px }
+  .sm .sm-meadow-hero .an-prompt-label { font-size: 16px }
+  .sm .sm-meadow-hero .an-prompt textarea { padding: 12px 14px 34px; font-size: 16px; height: 138px }
+  .sm .sm-meadow-hero .an-length legend { min-height: 24px }
+  .sm .sm-meadow-hero .an-length-info small:first-of-type { display: flex; margin: 0; padding: 0; border: none }
+  .sm .sm-meadow-hero .an-length .an-go { min-height: 48px }
+  .sm .inspire .guide-intro { margin-top: 30px; text-align: start; font-size: 15px }
+}
+@media (max-width: 400px) {
+  .sm .sm-top .sm-account { gap: 4px }
+  .sm .sm-top .sm-sign-in { padding-inline: 10px }
+  .sm .sm-top .sm-credits { padding-inline: 5px }
+  .sm .sm-meadow-hero .an-steps::before { max-width: 48px }
+  .sm .sm-meadow-hero .an-examples { gap: 6px }
+}
+@media (max-width: 360px) {
+  .sm .sm-top .sm-credits svg { display: none }
+  .sm .sm-top .sm-credits b { font-size: 13px }
+  .sm .sm-top .sm-language, .sm .sm-top .sm-theme-toggle { width: 29px; height: 30px }
+  .sm .sm-top .sm-credits { padding-inline: 3px }
+  .sm .sm-meadow-hero .an-trial-offer { font-size: 13px; column-gap: 4px }
+  .sm .sm-meadow-hero .an-trial-title { gap: 4px }
+  .sm .sm-meadow-hero .an-trial-credits { padding-left: 24px }
+  .sm .sm-top .sm-account { gap: 2px }
+  .sm .sm-top .sm-guest .sm-sign-in { padding-inline: 7px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sm .sm-meadow-hero { transition: background-color .45s ease }
+}

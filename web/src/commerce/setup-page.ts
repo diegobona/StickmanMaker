@@ -7,9 +7,31 @@ export function commerceSetupPage(request: Request) {
   return new Response(`<!doctype html><html lang="${language}"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>${copy.setup}</title><style>
-body{max-width:48rem;margin:2rem auto;padding:0 1rem;font:15px/1.65 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#1D1C1A;background:#FAF8F3}
-h1{font:600 36px/1.2 Newsreader,"Songti SC",Georgia,serif;letter-spacing:-.035em}p{color:#5C5852}
-a{color:#8F2429;text-underline-offset:3px}pre{padding:20px;border:1px solid rgba(29,28,26,.11);background:#F2EFE7;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+:root {
+  color-scheme: dark;
+  --a7s-paper: #0c1f28;
+  --a7s-surface: #142b35;
+  --a7s-ink: #edfaf7;
+  --a7s-ink-muted: #adc4c8;
+  --a7s-hairline: #2c4852;
+  --a7s-seal: #66e1c3;
+  --a7s-seal-text: #67e1c5;
+  --a7s-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --a7s-paper: #fcfefb;
+  --a7s-surface: #fff;
+  --a7s-ink: #102f37;
+  --a7s-ink-muted: #506970;
+  --a7s-hairline: #cddeda;
+  --a7s-seal: #08796b;
+  --a7s-seal-text: #057367;
+}
+body{max-width:48rem;margin:2rem auto;padding:0 1rem;font:15px/1.65 var(--a7s-sans);color:var(--a7s-ink);background:var(--a7s-paper)}
+h1{font:600 36px/1.2 var(--a7s-sans);letter-spacing:-.035em}p{color:var(--a7s-ink-muted)}
+a{color:var(--a7s-seal-text);text-underline-offset:3px}a:focus-visible{outline:2px solid var(--a7s-seal);outline-offset:2px}
+pre{padding:20px;border:1px solid var(--a7s-hairline);background:var(--a7s-surface);border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 </style><main><a href="/account?lang=${language}">← ${copy.navigation}</a><h1>${copy.setup}</h1>
 <p>${copy.setupLocal}</p><pre>pnpm install
 node commerce/local.mjs</pre>

@@ -95,8 +95,11 @@ export function LanguageSwitch() {
     <button type="button" ref={toggle} className="sm-language" aria-label={label} title={label}
       aria-expanded={open} onClick={() => setOpen(!open)}>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" aria-hidden="true">
-        <path d="M2 5h12M8 2v3m4 0c-1 5-4.5 9-9 11M5 8c1 2.5 3 5 6 6.5M12 21l5-12 5 12m-8-4h6"/>
+        <circle cx="12" cy="12" r="9.5" />
+        <ellipse cx="12" cy="12" rx="4.2" ry="9.5" />
+        <path d="M2.5 12h19" />
       </svg>
+      <span aria-hidden="true">{lang === 'en' ? 'EN' : '中文'}</span>
     </button>
     {open && <div className="sm-locales">
       {(['en','zh'] as const).map(code => <button type="button" key={code} lang={code}

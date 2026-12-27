@@ -2,7 +2,7 @@
 .starter-commerce-nav, .starter-account {
   color: var(--a7s-ink, #1D1C1A);
 }
-.starter-commerce-nav, .starter-account header, .starter-account fieldset,
+.starter-commerce-nav, .starter-account fieldset,
 .starter-account article, .commerce-price, .commerce-account-controls {
   display: flex; align-items: center; flex-wrap: wrap; gap: .6rem .9rem;
 }
@@ -22,20 +22,21 @@
   max-width: 1120px; padding: 10px 28px 80px; margin: auto; overflow-wrap: anywhere;
 }
 .starter-account header {
-  justify-content: space-between; min-height: 56px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: clamp(8px, 2vw, 16px); align-items: center; min-height: 66px;
   padding-bottom: 10px; border-bottom: 1px solid var(--a7s-hairline, rgba(29, 28, 26, 0.11));
 }
+.starter-account .commerce-return { justify-self: start; line-height: 1.3; }
 .starter-account header select {
-  border-color: transparent; background: transparent; color: var(--a7s-ink-muted, #5C5852);
-  font-size: 13.5px;
+  border-color: var(--a7s-hairline); background: var(--a7s-paper); color: var(--a7s-ink);
+  padding: 6px 10px; min-height: 38px; border-radius: 999px; font-size: 14px;
 }
-.starter-account header select:hover { color: var(--a7s-ink, #1D1C1A); }
+.starter-account header select:hover { border-color: var(--a7s-seal); }
 
 .commerce-eyebrow {
   display: inline-block;
-  font-family: var(--a7s-mono, monospace);
-  font-size: 12px;
-  letter-spacing: .06em;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--a7s-seal-text, #8F2429);
 }
 
@@ -44,7 +45,7 @@
   margin: 8px 0 0;
   font-family: var(--a7s-serif, Georgia, serif);
   font-size: clamp(32px, 3.6vw, 44px);
-  font-weight: 600;
+  font-weight: 750;
   letter-spacing: -.035em;
   line-height: 1.16;
 }
@@ -58,7 +59,7 @@
   color: var(--a7s-ink-muted, #5C5852); font-size: 14px; line-height: 1.65;
 }
 
-/* Asymmetric Two-Column Auth Frontispiece (45% Frameless Form / 55% Vellum Folio) */
+/* Sign-in and account benefits */
 .commerce-auth-spread {
   display: grid;
   grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
@@ -72,7 +73,7 @@
   padding: 20px 0; text-align: left; max-width: 440px; width: 100%; margin: 0;
 }
 .commerce-login h1 {
-  margin: 0; font-family: var(--a7s-serif, Georgia, serif);
+  margin: 0; font-family: inherit; font-weight: 750;
   font-size: clamp(30px, 3.2vw, 42px); line-height: 1.16; letter-spacing: -.032em;
 }
 .commerce-login p { line-height: 1.68; text-wrap: pretty; }
@@ -83,13 +84,14 @@
 .starter-account .commerce-login :is(button, input) {
   width: 100%; min-height: 46px; border-radius: 10px;
 }
-.starter-account .commerce-login button.commerce-primary {
-  border-radius: 999px; font-weight: 560;
-}
 .starter-account .commerce-login button.commerce-oauth {
-  background: var(--a7s-surface, #FFFDF9);
-  border: 1px solid var(--a7s-hairline-strong, rgba(29, 28, 26, 0.24));
-  border-radius: 999px; font-weight: 550;
+  background: var(--a7s-ink);
+  color: var(--a7s-on-ink);
+  border: 1px solid var(--a7s-ink);
+  border-radius: 999px; font-weight: 600;
+}
+.starter-account .commerce-login button.commerce-oauth:hover:not(:disabled) {
+  background: var(--a7s-ink-hover); border-color: var(--a7s-ink-hover);
 }
 .commerce-auth-links {
   display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 2px;
@@ -109,11 +111,11 @@
   display: grid; gap: 12px;
 }
 
-/* Right Vellum Editorial Folio Panel */
 .commerce-folio {
-  background: var(--a7s-vellum, #F2EFE7);
-  border: 1px solid var(--a7s-hairline, rgba(29, 28, 26, 0.11));
-  border-radius: 4px;
+  background: var(--a7s-surface);
+  border: 1px solid var(--a7s-hairline);
+  border-radius: 24px;
+  box-shadow: var(--a7s-shadow);
   padding: clamp(28px, 4vw, 48px);
   display: flex; flex-direction: column; justify-content: space-between; gap: 28px;
   position: relative; overflow: hidden;
@@ -138,13 +140,13 @@
   padding: 13px 0; border-bottom: 1px solid var(--a7s-hairline, rgba(29, 28, 26, 0.11));
 }
 .commerce-folio-list li > span {
-  font-family: var(--a7s-serif, Georgia, serif); font-style: italic;
+  font-weight: 700; font-variant-numeric: tabular-nums;
   font-size: 16px; color: var(--a7s-seal-text, #8F2429);
 }
 .commerce-folio-list strong { display: block; font-size: 14px; font-weight: 560; color: var(--a7s-ink, #1D1C1A); }
 .commerce-folio-list small { display: block; font-size: 12.5px; color: var(--a7s-ink-muted, #5C5852); margin-top: 2px; }
 
-/* Big Serif Editorial Credit Ledger Strip */
+/* Account credits */
 .commerce-ledger-strip {
   display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
   gap: 20px 32px;
@@ -187,7 +189,7 @@
 }
 .starter-account .commerce-hint a { display: inline-block; padding: 8px 0; color: var(--a7s-seal-text, #8F2429); font-weight: 560; }
 
-/* Frameless Publication Settings Layout: Left Crimson Bookmark Rail + Right Horizontal Rules */
+/* Account settings */
 .commerce-layout {
   display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: clamp(28px, 4.5vw, 64px); align-items: start;
 }
@@ -240,9 +242,9 @@
 }
 .commerce-balance ul { flex-basis: 100%; margin: 4px 0 0; padding-left: 18px; color: var(--a7s-ink, #1D1C1A); }
 .commerce-breakdown { flex-basis: 100%; }
-.commerce-warning {
-  flex-basis: 100%; color: var(--a7s-seal-text, #8F2429);
-  font-weight: 550; padding-left: 12px; border-left: 2px solid var(--a7s-seal, #8F2429);
+.starter-account .commerce-warning {
+  flex-basis: 100%; color: var(--a7s-warning);
+  font-weight: 550; padding-left: 12px; border-left: 2px solid currentColor;
 }
 
 .starter-account .commerce-account-controls fieldset, .starter-account .commerce-panels article { justify-content: space-between; }
@@ -263,32 +265,32 @@
 .commerce-price strong { font-family: var(--a7s-serif, Georgia, serif); font-size: 22px; font-weight: 600; }
 
 .starter-account label { display: grid; gap: 6px; min-width: 0; flex: auto; font-size: 13.5px; color: var(--a7s-ink, #1D1C1A); }
-.starter-account :is(input, select, button) {
+.starter-account :is(input, select, button:not(:where(.sm-theme-toggle))) {
   min-height: 42px; min-width: 0; max-width: 100%; padding: 8px 13px;
   border: 1px solid var(--a7s-hairline, rgba(29, 28, 26, 0.11));
   border-radius: 10px; background: var(--a7s-surface, #FFFDF9);
   color: var(--a7s-ink, #1D1C1A);
 }
 .starter-account :is(input, select):focus { outline: none; border-color: var(--a7s-seal, #8F2429); }
-.starter-account button:hover:not(:disabled) {
+.starter-account button:hover:not(:disabled, :where(.sm-theme-toggle)) {
   background: var(--a7s-wash, rgba(29, 28, 26, 0.05));
   border-color: var(--a7s-hairline-strong, rgba(29, 28, 26, 0.24));
 }
-.starter-account .commerce-panels button.commerce-primary {
-  color: var(--a7s-on-ink, #FAF8F3); background: var(--a7s-ink, #1D1C1A);
-  border-color: var(--a7s-ink, #1D1C1A); border-radius: 999px; padding-inline: 20px; font-weight: 550;
+.starter-account :is(.commerce-panels, .commerce-login) button.commerce-primary {
+  color: var(--a7s-on-ink); background: var(--a7s-seal);
+  border-color: var(--a7s-seal); border-radius: 14px; padding-inline: 20px; font-weight: 650;
 }
-.starter-account .commerce-panels button.commerce-primary:hover:not(:disabled) {
-  background: var(--a7s-ink, #1D1C1A); opacity: .86;
+.starter-account :is(.commerce-panels, .commerce-login) button.commerce-primary:hover:not(:disabled) {
+  background: var(--a7s-ink-hover); border-color: var(--a7s-ink-hover);
 }
 .starter-account .commerce-panels button.commerce-danger {
-  color: var(--a7s-seal-text, #8F2429);
-  border-color: color-mix(in srgb, var(--a7s-seal, #8F2429) 45%, transparent);
+  color: var(--a7s-danger);
+  border-color: color-mix(in srgb, var(--a7s-danger) 55%, transparent);
   background: transparent;
 }
 .starter-account .commerce-panels button.commerce-danger:hover:not(:disabled) {
-  background: var(--a7s-seal-soft, rgba(143, 36, 41, 0.07));
-  border-color: var(--a7s-seal, #8F2429);
+  background: color-mix(in srgb, var(--a7s-danger) 12%, transparent);
+  border-color: var(--a7s-danger);
 }
 
 .starter-account output {

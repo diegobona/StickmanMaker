@@ -19,6 +19,8 @@ import type { CastVersion } from './cast.ts'
 import { LibraryProvider, LibraryPage } from './RoleLibrary.tsx'
 import './creator.css'
 import './mint.css'
+import './meadow.css'
+import { ThemeToggle } from '../components/ThemeToggle'
 
 type Scope = ActiveSpace & { welcome?: boolean; profile?: {name?: string; email?: string; picture?: string} }
 type Item = { id: string; title: string; state: string; stage: string }
@@ -706,8 +708,9 @@ export function Creator() {
         </a>
         {!scope && <div className="sm-account sm-guest">
           {pricingLink}
-          <button type="button" className="sm-sign-in" onPointerEnter={prepareLogin} onFocus={prepareLogin} onClick={openLogin} disabled={status === 'loading'}>{signInLabel}</button>
           <LanguageSwitch />
+          <ThemeToggle lang={lang} />
+          <button type="button" className="sm-sign-in" onPointerEnter={prepareLogin} onFocus={prepareLogin} onClick={openLogin} disabled={status === 'loading'}>{signInLabel}</button>
         </div>}
         {scope && <>
           <nav aria-label={ui('主菜单')}>
@@ -720,6 +723,7 @@ export function Creator() {
             {pricingLink}
           </nav>
           <div className="sm-account">
+            <ThemeToggle lang={lang} />
             <CreditOffer key={scope.accountId} trigger={creditOffer} scope={scope} local={status === 'local'} credits={credits} />
             <details className="sm-profile" ref={accountMenu}
               onKeyDown={event => {

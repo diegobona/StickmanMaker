@@ -1,6 +1,7 @@
 import { useLocation } from '@tanstack/react-router'
 import { useEffect, useState, type ReactNode } from 'react'
 import { initAnalytics } from '../analytics'
+import { ThemeToggle } from '../components/ThemeToggle'
 import { languageNames, type Locale } from '../i18n'
 import { publicHref, publicLocale, switchPublicLocale } from '../locale-paths'
 import { routeLanguage } from '../route-head'
@@ -106,6 +107,7 @@ export function MarketingLayout({
                 <option key={code} value={code}>{label}</option>
               ))}
             </select>
+            <ThemeToggle lang={locale} />
             {hasCommerceModule && (
               <a className="mkt-btn" href={`/account${suffix}`}>{copy.nav.account}</a>
             )}

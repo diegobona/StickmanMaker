@@ -9,7 +9,7 @@
 .sm .st-tabs button{font-size:14px;flex:1;padding:8px 2px;white-space:nowrap}
 .sm .st-tabs button[aria-pressed=true]{color:var(--a7s-on-ink);background:var(--a7s-ink)}
 .sm .st-work p,.sm .st-work small{font-size:14px;color:var(--a7s-ink-muted);display:block}
-.sm .st-work [role=alert]{color:var(--a7s-seal)}
+.sm .st-work [role=alert]{color:var(--a7s-danger)}
 .sm .st-work textarea{min-height:142px;margin-bottom:10px}
 .st-settings{margin:16px 0 0;padding-top:16px;border-top:1px solid var(--a7s-hairline);gap:14px;font-size:14px}
 .st-settings select,.st-add{background:var(--a7s-surface);color:var(--a7s-ink);border:1px solid var(--a7s-hairline-strong);border-radius:7px;cursor:pointer;font:inherit;padding:6px 8px}
