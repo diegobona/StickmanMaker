@@ -46,6 +46,18 @@ def heartbeat_only(info, error):
             and not info.get('provider_code') and not info.get('finish'))
 
 
+def interrupted_stream(info, error):
+    """A confirmed read failure mid-response, never a refusal or invalid tool."""
+    if (info.get('http_status')!=200 or not info.get('request_id')
+            or info.get('content_type','').split(';')[0].strip()!='text/event-stream'
+            or not info.get('characters') or info.get('unrecognized_lines')
+            or info.get('done') or info.get('finish')):
+        return False
+    if isinstance(error, ReplyError):
+        return str(error)=='provider' and info.get('provider_code')=='read_response_body_failed'
+    return not info.get('provider_code') and isinstance(error, (http.client.IncompleteRead,ConnectionError,TimeoutError))
+
+
 def event(label, **data):
     print(json.dumps(dict(at=round(time.time(),2),event=label,**data),ensure_ascii=False),flush=True)
 
@@ -277,7 +289,7 @@ class Job:
             raise Paused('duplicate request')
         return self._request(body,step,reserve,payload,last,split_of=split_of,history=history,transfer=transfer)
 
-    def _request(self,body,step,reserve,payload,last,*,retry_of=None,split_of=None,history=None,transfer=None):
+    def _request(self,body,step,reserve,payload,last,*,retry_of=None,retry_reason=None,split_of=None,history=None,transfer=None):
         label='turn-%03d'%(int(last.stem[5:])+1 if last else 1)
         raw_reserve=reserve
         limit=payload['max_tokens']
@@ -318,6 +330,7 @@ class Job:
             info['previewTransfer']=transfer
         if retry_of:
             info['retryOf']=retry_of
+            info['retryReason']=retry_reason
         if split_of:
             info['splitOf']=split_of
         if self.notify:
@@ -329,13 +342,15 @@ class Job:
                 info['rawReserveCny']=raw_reserve
         save(receipt,info)
         if self.notify:
-            self.notify("上次只收到心跳，正在重试当前请求" if retry_of else
+            self.notify("正在从中断处继续制作" if retry_reason=='interrupted_stream' else
+                        "上次只收到心跳，正在重试当前请求" if retry_of else
                         f"Helium 自主制作 · 第 {int(label[5:])} 轮")
         event(label,phase='request',bytes=len(body),previews=len(info['previews']))
         req=urllib.request.Request('https://api.tu-zi.com/v1/chat/completions',body,
             headers={'Authorization':'Bearer '+self.key.decode(),'Content-Type':'application/json',
                      'User-Agent':'StickmanPilot/1.0'})
-        heartbeat=truncated=False
+        retry=None
+        truncated=False
         defer=False
         try:
             with studio_api.connect(req,info) as resp:
@@ -349,16 +364,24 @@ class Job:
                 # advance. Broken streams, retries and final replies still wait.
                 defer=bool(self.notify and info.get('request_id') and msg.get('tool_calls')
                            and not (self.root/'charges'/receipt.name).exists())
-        except (ReplyError,http.client.IncompleteRead) as exc:
+        except (ReplyError,http.client.IncompleteRead,ConnectionError,TimeoutError) as exc:
             info['transportError']=type(exc).__name__
             if (self.notify and isinstance(exc,ReplyError) and str(exc)=='output_limit'
                     and info.get('finish')=='length' and info.get('done')
                     and not split_of and not retry_of and not (self.root/'movie.mp4').exists()):
                 truncated=True
             elif self.notify and heartbeat_only(info,exc):
-                heartbeat=True
+                retry='heartbeat_only'
                 info['emptyReason']='heartbeat_only'
                 self.notify("服务商只返回心跳，正在核对本次费用")
+            elif (self.notify and not retry_of and interrupted_stream(info,exc)
+                  and not (self.root/'movie.mp4').exists()
+                  and not any(ledger.read(p).get('retryReason')=='interrupted_stream'
+                              for p in workshop.turns(self.root))):
+                # The job lock serializes requests. Turn receipts survive a
+                # manual resume, so the film gets only one such recovery.
+                retry='interrupted_stream'
+                self.notify("本轮回复中断，正在核对费用")
             else:
                 raise
         except (OSError,http.client.HTTPException) as exc:
@@ -381,16 +404,19 @@ class Job:
             notice=dict(role='user',content=sdk_state.split_notice())
             messages=payload['messages'][:-1] if self.portraits else payload['messages']
             return self.submit(dict(payload,messages=[*messages,notice]),split_of=label,history=history)
-        if heartbeat:
-            # Still inside the same SDK turn and job lock. No assistant message
-            # or tool has been issued. A retry gets its own claim and receipt.
+        if retry:
+            # reconcile() above must succeed first. Only retry this unissued
+            # model call, under the same film reservation and original deadline.
+            # Never submit a new film/resume or replay a partial tool call.
             if retry_of:
                 raise Paused('heartbeat repeated')
             if not self.deadline and not self.available(reserve):
                 raise workshop.Stop('剩余预算不足以预留下一步费用')
-            self.notify("仅收到心跳，已核账，将在剩余预算内重试一次")
+            self.notify("本轮回复中断，已核账，将在剩余预算内重试一次" if retry=='interrupted_stream' else
+                        "仅收到心跳，已核账，将在剩余预算内重试一次")
             time.sleep(ledger.bounded_timeout(self.deadline,EMPTY_RETRY_DELAY))
-            return self._request(body,step,raw_reserve,payload,receipt,retry_of=label,split_of=split_of,history=history,transfer=transfer)
+            return self._request(body,step,raw_reserve,payload,receipt,retry_of=label,retry_reason=retry,
+                                 split_of=split_of,history=history,transfer=transfer)
         reply=stream_result(msg,info)
         if self.notify:
             workshop.settled(self.root,held=self.inflight,

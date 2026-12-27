@@ -7,6 +7,7 @@ from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
+import shlex
 import tempfile
 import time
 import unittest
@@ -21,6 +22,7 @@ import sdk_film
 import sdk_state
 import studio_run
 from runner import save
+from story_cues import story_cues
 from studio_api import connect as transport_connect
 from test_studio import stream
 from test_artwork import image_reply
@@ -59,6 +61,7 @@ class Site(unittest.TestCase):
         self.late=0
         self.cuts=set()
         self.empty=set()
+        self.refunded=set()
         self.heartbeat=b': ping\n\n'
         self.enterContext(patch('sdk_session.EMPTY_RETRY_DELAY',0))
         self.combined=False
@@ -101,10 +104,20 @@ class Site(unittest.TestCase):
         self.bill('image-01',.02)
         return image_reply('image-01')
 
+    def mock_voice(self,tone='440'):
+        # Production delivery now checks every cue and the matching dry voice.
+        cues=story_cues(self.body['script'],self.body['characters'])
+        for cue in cues:
+            cue.update(start=0,end=1 if cue['kind']=='speech' else 10)
+        return ('echo '+shlex.quote(json.dumps(cues,ensure_ascii=False))+' > story-timing.json; '
+                'ffmpeg -y -loglevel error -f lavfi -i sine=frequency='+tone+':sample_rate=24000 -t 1 voice-1.wav; ')
+
     def connect(self,req,info):
         self.requests.append(json.loads(req.data))
         n=len(self.requests)
-        if self.late!=n:
+        if n in self.refunded:
+            save(self.folder/'charges'/(info['label']+'.json'),dict(state='refunded',request_id=info['label'],cny=0))
+        elif self.late!=n:
             self.bill(info['label'],self.call_fee)
         if n in self.empty:
             result=io.BytesIO(self.heartbeat)
@@ -123,9 +136,9 @@ class Site(unittest.TestCase):
                 tool,args='prepare_assets',dict(prompts=['test','test'],command='echo first > layout.txt')
         if n==2:
             checks=''.join(f'test -s ref-{i:02d}.png; ' for i in range(len(self.body['images'])))
-            cmd=('set -e; '+checks+'test -s image-01.png; '
+            cmd=('set -e; '+checks+'test -s image-01.png; '+self.mock_voice()+
                  'ffmpeg -loglevel error -f lavfi -i testsrc2=size=180x320:rate=24 '
-                 '-f lavfi -i sine=frequency=440 -t 10 -c:v libx264 -c:a aac movie.mp4; '
+                 '-f lavfi -i sine=frequency=440:sample_rate=24000 -t 10 -c:v libx264 -c:a aac movie.mp4; '
                  'ffmpeg -loglevel error -i movie.mp4 -frames:v 1 out.png')
             tool,args='run_and_preview',dict(command=cmd,path='/work/out.png')
             if self.combined:
@@ -225,6 +238,78 @@ class Site(unittest.TestCase):
         self.assertFalse((self.folder/'turn-002.issued').exists())
         self.assertEqual(ledger.read(self.folder/'calls/turn-003.json')['retryOf'],'turn-002')
         self.assertEqual(len(list(self.folder.glob('exec-*.json'))),1)
+
+    def interrupt(self, turns, code='read_response_body_failed'):
+        # A tool call started, then the provider sent an SSE error instead
+        # of a finish event. No part of the command may be issued to the SDK.
+        self.empty=set(turns)
+        call=dict(index=0,id='broken',type='function',
+                  function=dict(name='shell',arguments='{"command":"touch accidental'))
+        delta=dict(choices=[dict(delta=dict(tool_calls=[call]))])
+        self.heartbeat+=b''.join(b'data: '+json.dumps(event).encode()+b'\n\n'
+                                 for event in (delta,dict(error=dict(code=code))))
+
+    def test_stream_recovery_keeps_job_and_completed_assets(self):
+        self.interrupt([2])
+        self.refunded={2}
+        self.call_fee=.005
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertTrue(job.get('movie'),job)
+        self.assertEqual((job['id'],job['attempt'],job['imageCount'],job['sdkRetries']),(self.ident,0,1,1))
+        self.assertEqual((job['cost']['refunded'],job['cost']['pending']),(1,0))
+        self.assertEqual(len(self.requests),4)
+        self.assertEqual(self.requests[1]['tools'],self.requests[2]['tools'])
+        self.assertEqual(images(self.requests[1]),images(self.requests[2]))
+        self.assertNotIn('accidental',str(self.requests[2]))
+        self.assertTrue((self.folder/'turn-002.partial.json').is_file())
+        self.assertFalse((self.folder/'turn-002.issued').exists())
+        self.assertFalse((self.folder/'turn-002.json').exists())
+        self.assertFalse((self.folder/'work/accidental').exists())
+        self.assertEqual(ledger.read(self.folder/'calls/turn-003.json')['retryOf'],'turn-002')
+        self.assertEqual(len(list(self.folder.glob('exec-*.json'))),1)
+
+    def test_stream_recovery_no_second_retry_on_later_turn(self):
+        self.interrupt([1,3])
+        self.refunded={1,3}
+        self.http('film',self.body)
+        job=self.finished()
+        self.assertFalse(job.get('movie'))
+        self.assertEqual((len(self.requests),job['imageCount'],job['sdkRetries']),(3,1,1))
+
+    def test_stream_recovery_once_across_restart(self):
+        self.interrupt([1,2,3])
+        self.call_fee=0
+        self.http('film',self.body)
+        first=self.finished()
+        self.assertEqual(len(self.requests),2)
+        self.assertFalse(first.get('movie'))
+        self.assertEqual(first['resumeMode'],'sdk')
+        self.assertEqual(self.http('resume',dict(id=self.ident,attempt=0,engine='antigravity'))[0],202)
+        second=self.finished()
+        self.assertEqual(len(self.requests),3)
+        self.assertEqual(second['sdkRetries'],1)
+        self.assertFalse(second.get('movie'))
+
+    def test_stream_recovery_requires_receipt(self):
+        self.interrupt([1])
+        self.late=1
+        self.http('film',self.body)
+        self.assertEqual(self.finished()['cost']['pending'],1)
+        self.assertEqual(len(self.requests),1)
+
+    def test_stream_recovery_does_not_retry_provider_refusal(self):
+        self.interrupt([1],code='content_filter')
+        self.http('film',self.body)
+        self.assertFalse(self.finished().get('movie'))
+        self.assertEqual(len(self.requests),1)
+
+    def test_stream_recovery_respects_remaining_budget(self):
+        self.interrupt([1])
+        self.call_fee=.30
+        self.http('film',self.body)
+        self.assertIn('预算',self.finished()['stage'])
+        self.assertEqual(len(self.requests),1)
 
     def test_two_empty_streams_pause_and_keep_assets(self):
         # Leave room for the final response plus the expanded SDK tool schema.
@@ -818,8 +903,8 @@ class Site(unittest.TestCase):
         self.assertNotEqual(job.get('resumeMode'),'offline')
 
     def test_encoded_sheet_and_silence_report(self):
-        cmd=("ffmpeg -loglevel error -f lavfi -i testsrc2=size=180x320:rate=24 "
-             "-f lavfi -i sine=frequency=440 -af 'volume=0:enable=gte(t\\,6)' -t 10 "
+        cmd=(self.mock_voice()+"ffmpeg -loglevel error -f lavfi -i testsrc2=size=180x320:rate=24 "
+             "-f lavfi -i sine=frequency=440:sample_rate=24000 -af 'volume=0:enable=gte(t\\,6)' -t 10 "
              "-c:v libx264 -c:a aac movie.mp4")
         self.actions[2]=('shell',dict(command=cmd))
         self.http('film',self.body)
@@ -835,7 +920,9 @@ class Site(unittest.TestCase):
         self.assertAlmostEqual(end,10,delta=.1)
         self.assertEqual(hashlib.sha256(previews(self.requests[2])[-1]).hexdigest(),report['sheet'])
         self.assertIn('连续静音',str(self.requests[2]['messages']))
-        self.assertIn('仅修正实质问题',str(self.requests[2]['messages']))
+        self.assertIn('没有需要修正的实质问题时，及时结束',str(self.requests[2]['messages']))
+        self.assertTrue(any('符合要求就简短交付' in str(m['content'])
+                            for m in self.requests[2]['messages'] if m['role']=='tool'))
 
     def test_compare_views_and_crop(self):
         self.call_fee=.005
@@ -1063,7 +1150,8 @@ class Site(unittest.TestCase):
         self.call_fee=.005
         script="""set -e
 test ! -e /work/movie.mp4 || rm /work/movie.mp4
-ffmpeg -loglevel error -f lavfi -i testsrc2=size=180x320:rate=24 -f lavfi -i sine=frequency=$(cat tone) -t 10 -c:v libx264 -c:a aac movie.mp4
+"""+self.mock_voice('$(cat tone)')+"""
+ffmpeg -loglevel error -f lavfi -i testsrc2=size=180x320:rate=24 -f lavfi -i sine=frequency=$(cat tone):sample_rate=24000 -t 10 -c:v libx264 -c:a aac movie.mp4
 """
         self.actions[1]=('shell',dict(command="echo 440 > tone; cat > build.sh <<'END'\n"+script+"END"))
         self.actions[2]=('export_movie',dict(argv=['bash','build.sh'],inputs=['build.sh','/work/tone']))
